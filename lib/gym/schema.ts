@@ -443,10 +443,10 @@ export async function notifyFinanceAndManagementForGym(
     );
 
     const roleUsers = await executor<{ id: string }>(
-      `SELECT id::text AS id
-       FROM users
-       WHERE role IN ('finance', 'admin', 'manager')
-         AND COALESCE(is_active, true) = true`,
+      `SELECT u.id::text AS id
+       FROM users u
+       WHERE u.role::text IN ('finance', 'admin', 'manager')
+         AND COALESCE((NULLIF(to_jsonb(u)->>'is_active', ''))::boolean, true) = true`,
     ).catch(() => ({ rows: [] as Array<{ id: string }> }));
 
     for (const row of roleUsers.rows) {

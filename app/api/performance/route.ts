@@ -14,8 +14,8 @@ const RESOLVED_EVENTS_CTE = `
   WITH resolved_events AS (
     SELECT
       pe.id,
-      COALESCE(sp.id, u.id, pe.staff_id)::text AS staff_id,
-      COALESCE(sp.user_id, u.id, pe.user_id)::text AS user_id,
+      COALESCE(sp.id::text, u.id::text, pe.staff_id::text) AS staff_id,
+      COALESCE(sp.user_id::text, u.id::text, pe.user_id::text) AS user_id,
       COALESCE(
         NULLIF(TRIM(CONCAT_WS(' ', sp.first_name, sp.last_name)), ''),
         NULLIF(TRIM(u.name), ''),
@@ -23,10 +23,10 @@ const RESOLVED_EVENTS_CTE = `
         'Staff Member'
       ) AS staff_name,
       COALESCE(
-        NULLIF(sp.department, ''),
+        NULLIF(to_jsonb(sp)->>'department', ''),
         CASE
-          WHEN u.role IN ('frontDesk', 'housekeeping', 'hotelManager') THEN 'Hotel'
-          WHEN u.role IN ('restaurantFrontDesk', 'waiterWaitress', 'kitchen', 'restaurantManager', 'staff') THEN 'Restaurant'
+          WHEN u.role::text IN ('frontDesk', 'housekeeping', 'hotelManager') THEN 'Hotel'
+          WHEN u.role::text IN ('restaurantFrontDesk', 'waiterWaitress', 'kitchen', 'restaurantManager', 'staff') THEN 'Restaurant'
           ELSE 'Operations'
         END
       ) AS department,
@@ -35,13 +35,17 @@ const RESOLVED_EVENTS_CTE = `
       COALESCE(pe.completed_at, pe.created_at, CURRENT_TIMESTAMP) AS completed_at,
       pe.metadata
     FROM performance_events pe
-    LEFT JOIN staff_profiles sp
-      ON sp.id = pe.staff_id
-      OR sp.user_id = pe.staff_id
-      OR (pe.user_id IS NOT NULL AND sp.user_id = pe.user_id)
+    LEFT JOIN LATERAL (
+      SELECT s.id, s.user_id, s.first_name, s.last_name, to_jsonb(s)->>'department' AS department
+      FROM staff_profiles s
+      WHERE s.id::text = pe.staff_id::text
+         OR s.user_id::text = pe.staff_id::text
+         OR (pe.user_id IS NOT NULL AND s.user_id::text = pe.user_id::text)
+      LIMIT 1
+    ) sp ON true
     LEFT JOIN users u
-      ON u.id = COALESCE(sp.user_id, pe.user_id, pe.staff_id)
-    WHERE pe.verification_status = 'verified'
+      ON u.id::text = COALESCE(sp.user_id::text, pe.user_id::text, pe.staff_id::text)
+    WHERE COALESCE(pe.verification_status, 'verified') = 'verified'
       AND (timezone('Africa/Accra', COALESCE(pe.completed_at, pe.created_at, CURRENT_TIMESTAMP)))::date BETWEEN $1::date AND $2::date
   )
 `;
@@ -163,21 +167,21 @@ export async function GET(request: Request) {
          FROM (
            SELECT sp.id::text AS staff_id,
                   CONCAT_WS(' ', sp.first_name, sp.last_name) AS staff_name,
-                  COALESCE(NULLIF(sp.department, ''), 'Operations') AS department
+                  COALESCE(NULLIF(to_jsonb(sp)->>'department', ''), 'Operations') AS department
            FROM staff_profiles sp
-           WHERE COALESCE(sp.is_active, true) = true
+           WHERE COALESCE((NULLIF(to_jsonb(sp)->>'is_active', ''))::boolean, true) = true
            UNION ALL
            SELECT u.id::text AS staff_id,
                   COALESCE(NULLIF(TRIM(u.name), ''), u.email) AS staff_name,
                   CASE
-                    WHEN u.role IN ('frontDesk', 'housekeeping', 'hotelManager') THEN 'Hotel'
-                    WHEN u.role IN ('restaurantFrontDesk', 'waiterWaitress', 'kitchen', 'restaurantManager', 'staff') THEN 'Restaurant'
+                    WHEN u.role::text IN ('frontDesk', 'housekeeping', 'hotelManager') THEN 'Hotel'
+                    WHEN u.role::text IN ('restaurantFrontDesk', 'waiterWaitress', 'kitchen', 'restaurantManager', 'staff') THEN 'Restaurant'
                     ELSE 'Operations'
                   END AS department
            FROM users u
-           WHERE COALESCE(u.is_active, true) = true
-             AND u.role <> 'admin'
-             AND NOT EXISTS (SELECT 1 FROM staff_profiles sp2 WHERE sp2.user_id = u.id)
+           WHERE COALESCE((NULLIF(to_jsonb(u)->>'is_active', ''))::boolean, true) = true
+             AND u.role::text <> 'admin'
+             AND NOT EXISTS (SELECT 1 FROM staff_profiles sp2 WHERE sp2.user_id::text = u.id::text)
          ) directory
          ${scope ? "WHERE department = $1" : ""}
          ORDER BY staff_name ASC`,

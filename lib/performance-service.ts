@@ -32,13 +32,17 @@ export async function ensurePerformanceSchema(
      )`,
     `ALTER TABLE performance_events ADD COLUMN IF NOT EXISTS user_id UUID`,
     `ALTER TABLE performance_events ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP`,
+    `ALTER TABLE performance_events ADD COLUMN IF NOT EXISTS verification_status VARCHAR(50) DEFAULT 'verified'`,
+    `ALTER TABLE performance_events ADD COLUMN IF NOT EXISTS verified_by UUID`,
     `ALTER TABLE performance_events ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb`,
+    `ALTER TABLE performance_events ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP`,
     `ALTER TABLE performance_events ALTER COLUMN points TYPE NUMERIC(10, 2) USING points::numeric`,
     `ALTER TABLE performance_events DROP CONSTRAINT IF EXISTS performance_events_staff_id_fkey`,
     `ALTER TABLE performance_events DROP CONSTRAINT IF EXISTS performance_events_verified_by_fkey`,
     `UPDATE performance_events
-     SET completed_at = COALESCE(completed_at, created_at, CURRENT_TIMESTAMP)
-     WHERE completed_at IS NULL`,
+     SET completed_at = COALESCE(completed_at, created_at, CURRENT_TIMESTAMP),
+         verification_status = COALESCE(verification_status, 'verified')
+     WHERE completed_at IS NULL OR verification_status IS NULL`,
     `CREATE INDEX IF NOT EXISTS idx_performance_events_source ON performance_events(source_type, source_id)`,
     `CREATE INDEX IF NOT EXISTS idx_performance_events_staff ON performance_events(staff_id, completed_at DESC)`,
   ];
