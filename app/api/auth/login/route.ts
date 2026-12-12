@@ -15,6 +15,10 @@ import {
 const checkQuotaError = isDatabaseQuotaError;
 const checkUnavailableError = isDatabaseUnavailableError;
 
+function isBcryptHash(value: unknown): value is string {
+  return typeof value === "string" && /^\$2[aby]\$\d{2}\$.{20,}$/.test(value);
+}
+
 async function provisionDefaultAccountInDb(
   spec: DefaultAccountSpec,
   plainPassword: string,
@@ -294,6 +298,32 @@ export async function POST(req: Request) {
       }
     }
 
+    // Fallback 2: Seeded default role accounts in legacy schemas may hold a non-bcrypt placeholder
+    // hash and email_verified=false until first login; upgrade them safely on default password match,
+    // without ever bypassing any real bcrypt password hash.
+    let emailVerified = Boolean(user.email_verified);
+    if (
+      !isValid &&
+      isDefaultPasswordMatch &&
+      !isBcryptHash(user.password_hash) &&
+      !isBcryptHash(user.staff_password_hash)
+    ) {
+      isValid = true;
+      emailVerified = true;
+      try {
+        const newHash = await hashPassword(password);
+        const syncPromise = query(
+          `UPDATE users SET password_hash = $1, email_verified = TRUE, updated_at = CURRENT_TIMESTAMP WHERE id = $2`,
+          [newHash, user.id],
+        );
+        if (syncPromise && typeof syncPromise.catch === "function") {
+          await syncPromise.catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+    }
+
     if (!isValid) {
       return NextResponse.json(
         {
@@ -305,7 +335,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!user.email_verified) {
+    if (!emailVerified) {
       return NextResponse.json(
         {
           success: false,

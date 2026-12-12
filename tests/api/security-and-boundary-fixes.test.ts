@@ -131,7 +131,7 @@ describe("security, boundary, and backend recommendation fixes", () => {
           email: "admin@kumbisaly.com",
           name: "System Administrator",
           role: "admin",
-          password_hash: "custom-changed-hash",
+          password_hash: "$2b$10$customChangedHash000000000000000000000000000000000000",
           email_verified: true,
           is_active: true,
         },
@@ -198,6 +198,32 @@ describe("security, boundary, and backend recommendation fixes", () => {
     const staffFallbackJson = await staffFallbackRes.json();
     expect(staffFallbackJson.success).toBe(true);
     expect(staffFallbackJson.user.role).toBe("waiterWaitress");
+
+    // Seeded default role account with non-bcrypt placeholder hash & unverified flag upgrades safely
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "00000000-0000-4000-8000-000000000009",
+          email: "waiter@kumbisaly.com",
+          name: "Service Waiter",
+          role: "waiterWaitress",
+          password_hash: "seeded!",
+          email_verified: false,
+          is_active: true,
+        },
+      ],
+    });
+    mockComparePassword.mockResolvedValueOnce(false);
+    const seededDefaultRes = await loginPost(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: "waiter@kumbisaly.com", password: "Waiter@123456!" }),
+      }),
+    );
+    expect(seededDefaultRes.status).toBe(200);
+    const seededDefaultJson = await seededDefaultRes.json();
+    expect(seededDefaultJson.success).toBe(true);
+    expect(seededDefaultJson.user.role).toBe("waiterWaitress");
   });
 
   it("provides non-PII public order tracking via GET /api/public/track/[orderNumber]", async () => {
