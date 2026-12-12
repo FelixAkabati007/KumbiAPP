@@ -3,6 +3,7 @@ import { query } from "@/lib/db";
 import { comparePassword, hashPassword, signToken } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { isDatabaseQuotaError, isDatabaseUnavailableError } from "@/lib/db/errors";
+import { activeFlagDistinctExpr } from "@/lib/db/user-sql";
 import { recordAndCheckLoginAttempt } from "@/lib/rate-limit";
 import { loginSchema } from "@/lib/validations/auth";
 import {
@@ -142,12 +143,13 @@ export async function POST(req: Request) {
            u.role,
            u.password_hash,
            sp.password_hash AS staff_password_hash,
-           COALESCE(u.email_verified, TRUE) AS email_verified,
-           COALESCE(u.is_active, TRUE) AS is_active
+           COALESCE((NULLIF(to_jsonb(u)->>'email_verified', ''))::boolean, TRUE) AS email_verified,
+           ${activeFlagDistinctExpr("u")} AS is_active
          FROM users u
          LEFT JOIN staff_profiles sp
            ON sp.user_id = u.id OR LOWER(sp.business_email) = LOWER(u.email)
          WHERE LOWER(u.email) = LOWER($1)
+         ORDER BY ${activeFlagDistinctExpr("sp")} DESC
          LIMIT 1`,
         [cleanEmail],
       );
@@ -268,7 +270,10 @@ export async function POST(req: Request) {
       );
     }
 
-    let isValid = await comparePassword(password, user.password_hash);
+    let isValid =
+      typeof user.password_hash === "string" && user.password_hash.length > 0
+        ? await comparePassword(password, user.password_hash)
+        : false;
 
     // Fallback 1: Check staff_profiles.password_hash if password was reset via staff password manager
     if (!isValid && user.staff_password_hash) {

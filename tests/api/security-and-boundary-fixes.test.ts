@@ -170,6 +170,34 @@ describe("security, boundary, and backend recommendation fixes", () => {
     expect(deactivatedRes.status).toBe(401);
     const deactivatedJson = await deactivatedRes.json();
     expect(deactivatedJson.code).toBe("account_deactivated");
+
+    // Empty/null users.password_hash must fall back cleanly to staff_profiles.password_hash
+    mockQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          id: "u-staff-1",
+          email: "staff@kumbisaly.com",
+          name: "Staff Member",
+          role: "waiterWaitress",
+          password_hash: null,
+          staff_password_hash: "staff-hash",
+          email_verified: true,
+          is_active: true,
+        },
+      ],
+    });
+    mockComparePassword.mockResolvedValueOnce(true);
+
+    const staffFallbackRes = await loginPost(
+      new Request("http://localhost/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: "staff@kumbisaly.com", password: "ValidStaffPassword123!" }),
+      }),
+    );
+    expect(staffFallbackRes.status).toBe(200);
+    const staffFallbackJson = await staffFallbackRes.json();
+    expect(staffFallbackJson.success).toBe(true);
+    expect(staffFallbackJson.user.role).toBe("waiterWaitress");
   });
 
   it("provides non-PII public order tracking via GET /api/public/track/[orderNumber]", async () => {
