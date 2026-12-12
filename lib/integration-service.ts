@@ -8,7 +8,7 @@ import { addSaleData, getMenuItems } from "./data";
 import { transactionLogger } from "./services/transaction-logger";
 import type { OrderItem, MenuItem } from "./types";
 import type { AppSettings } from "./settings";
-import { calculateTaxes } from "./tax";
+import { calculateTaxes } from "./tax-calc";
 
 export interface SystemStatus {
   cashDrawer: {
@@ -446,11 +446,7 @@ class IntegrationService {
           (item) => item.barcode === normalized || item.id === normalized,
         );
       } catch {
-        // Fallback to built-in catalog if menu fetch fails
-      }
-
-      if (!menuItem) {
-        menuItem = this.findMenuItemByBarcode(normalized);
+        // Live catalog lookup failed; do not inject hardcoded mock items.
       }
 
       if (menuItem) {
@@ -657,43 +653,6 @@ class IntegrationService {
 
   isHealthy(): boolean {
     return this.status.overall.isHealthy;
-  }
-
-  // Mock method for finding menu items by barcode
-  private findMenuItemByBarcode(barcode: string): MenuItem | undefined {
-    // In a real implementation, this would query the menu/inventory database
-    const mockMenuItems: MenuItem[] = [
-      {
-        id: "gh-001",
-        name: "Jollof Rice with Chicken",
-        description:
-          "Traditional Ghanaian jollof rice served with grilled chicken",
-        price: 25.0,
-        category: "ghanaian",
-        barcode: "049000028911",
-        inStock: true,
-      },
-      {
-        id: "bev-001",
-        name: "Coca Cola",
-        description: "Refreshing cola beverage",
-        price: 5.0,
-        category: "beverages",
-        barcode: "049000028912",
-        inStock: true,
-      },
-      {
-        id: "cont-001",
-        name: "Grilled Chicken Breast",
-        description: "Tender grilled chicken breast with herbs",
-        price: 35.0,
-        category: "continental",
-        barcode: "049000028913",
-        inStock: true,
-      },
-    ];
-
-    return mockMenuItems.find((item) => item.barcode === barcode);
   }
 
   // Cleanup

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
-export default function VerifyEmailPage() {
+function VerifyEmailContent() {
   const params = useSearchParams();
   const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
   const [message, setMessage] = useState<string>("");
@@ -25,7 +25,7 @@ export default function VerifyEmailPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ token, email }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (res.ok && data.success) {
           setStatus("success");
           setMessage("Email verified! Redirecting...");
@@ -41,7 +41,7 @@ export default function VerifyEmailPage() {
         setMessage("Network error during verification.");
       }
     };
-    verify();
+    void verify();
   }, [token, email]);
 
   return (
@@ -59,5 +59,19 @@ export default function VerifyEmailPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function VerifyEmailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center p-4">
+          <p className="text-sm text-muted-foreground">Verifying your email, please wait...</p>
+        </div>
+      }
+    >
+      <VerifyEmailContent />
+    </Suspense>
   );
 }

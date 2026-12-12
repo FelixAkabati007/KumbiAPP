@@ -51,7 +51,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { hasPermission, type UserRole } from "@/lib/roles";
 import type { TaxConfiguration } from "@/lib/settings";
-import { calculateTaxes, defaultTaxConfiguration } from "@/lib/tax";
+import { calculateTaxes, defaultTaxConfiguration } from "@/lib/tax-calc";
 
 interface GymPlan {
   id: string;

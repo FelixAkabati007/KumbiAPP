@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
+import { useOptionalAuth } from "@/components/auth-provider";
 import { useOptionalRealtime } from "@/components/realtime-provider";
+import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 
 interface SystemState {
   [key: string]: string;
@@ -8,6 +11,9 @@ interface SystemState {
 const POLL_INTERVAL = 180_000; // SSE handles instant updates; 3m fallback conserves Neon compute hours
 
 export function useSystemSync() {
+  const pathname = usePathname();
+  const auth = useOptionalAuth();
+  const isAuthenticatedWorkspace = Boolean(auth?.user) && !isPublicUnauthenticatedPath(pathname);
   const realtime = useOptionalRealtime();
   const isSseConnected = Boolean(realtime?.connected);
   const [versions, setVersions] = useState<SystemState>({});
@@ -19,6 +25,9 @@ export function useSystemSync() {
   sseConnectedRef.current = isSseConnected;
 
   useEffect(() => {
+    if (!isAuthenticatedWorkspace) {
+      return;
+    }
     isMounted.current = true;
     const controller = new AbortController();
     let requestInFlight = false;
@@ -71,7 +80,7 @@ export function useSystemSync() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnline);
     };
-  }, []);
+  }, [isAuthenticatedWorkspace]);
 
   return { versions, lastChecked };
 }

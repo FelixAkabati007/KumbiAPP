@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { requireRole } from "@/lib/api-auth";
+import { API_PERMISSIONS } from "@/lib/roles";
 
 export interface ApiUnitEntry {
   value: string;
@@ -121,6 +123,9 @@ const UNIT_DESCRIPTIONS: Record<string, string> = {
 };
 
 export async function GET() {
+  const access = await requireRole(...API_PERMISSIONS["/api/units"]);
+  if (access.error) return access.error;
+
   return NextResponse.json(
     UNIT_CATEGORIES.map((category) => ({
       ...category,

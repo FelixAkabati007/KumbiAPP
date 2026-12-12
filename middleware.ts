@@ -7,12 +7,11 @@ import {
   type UserRole,
 } from "@/lib/roles";
 
-function getJwtSecret(): string {
-  return (
-    process.env.JWT_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "your-secret-key-change-me"
-  );
+function getJwtSecret(): string | null {
+  const configured = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") return null;
+  return "your-secret-key-change-me";
 }
 
 const DEBUG_TEST_ROUTES = [
@@ -84,11 +83,13 @@ export async function middleware(req: NextRequest) {
     if (apiAllowedRoles) {
       // Allow internal server-to-server realtime publish with x-internal-realtime-key
       const internalKey = req.headers.get("x-internal-realtime-key");
+      const jwtSecret = getJwtSecret();
       const validInternalCall =
         normalizedApiPath === "/api/realtime" &&
         req.method === "POST" &&
+        Boolean(jwtSecret) &&
         internalKey &&
-        internalKey === getJwtSecret();
+        internalKey === jwtSecret;
 
       const validCronCall =
         normalizedApiPath === "/api/attendance/auto-checkout" &&
@@ -97,12 +98,12 @@ export async function middleware(req: NextRequest) {
 
       if (!validInternalCall && !validCronCall) {
         const token = req.cookies.get("auth_token")?.value;
-        if (!token) {
+        if (!token || !jwtSecret) {
           return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
 
         try {
-          const secret = new TextEncoder().encode(getJwtSecret());
+          const secret = new TextEncoder().encode(jwtSecret);
           const { payload } = await jwtVerify(token, secret);
           const userRole = payload.role as UserRole;
 
@@ -143,9 +144,8 @@ export async function middleware(req: NextRequest) {
     }
   }
 
-  // 2. Check for Protected Page Routes (including debug/test routes in production)
+  // 2. Check for Protected Page Routes (always restrict debug/test routes to admin)
   const isDebugRoute =
-    process.env.NODE_ENV === "production" &&
     DEBUG_TEST_ROUTES.some((route) => originalPathname.startsWith(route));
   const allowedRoles: UserRole[] | null = isDebugRoute
     ? ["admin"]
@@ -153,7 +153,8 @@ export async function middleware(req: NextRequest) {
 
   if (allowedRoles) {
     const token = req.cookies.get("auth_token")?.value;
-    if (!token) {
+    const jwtSecret = getJwtSecret();
+    if (!token || !jwtSecret) {
       const url = req.nextUrl.clone();
       url.pathname = "/login";
       url.searchParams.set("from", originalPathname);
@@ -161,7 +162,7 @@ export async function middleware(req: NextRequest) {
     }
 
     try {
-      const secret = new TextEncoder().encode(getJwtSecret());
+      const secret = new TextEncoder().encode(jwtSecret);
       const { payload } = await jwtVerify(token, secret);
       const userRole = payload.role as UserRole;
 

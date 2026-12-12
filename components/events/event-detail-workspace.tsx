@@ -235,15 +235,18 @@ export function EventDetailWorkspace({
         .catch(() => undefined);
     void loadWorkspace();
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       void loadWorkspace();
       void fetch("/api/events", { cache: "no-store" })
-        .then((response) => response.json())
-        .then((data) =>
+        .then((response) => (response.ok ? response.json() : null))
+        .then((data) => {
+          if (!active || !data) return;
           setEvent(
             (data.events ?? []).find((item: EventRecord) => item.id === eventId) ??
               null,
-          ),
-        );
+          );
+        })
+        .catch(() => undefined);
     }, 15000);
     return () => {
       active = false;

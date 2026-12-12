@@ -14,6 +14,8 @@ import { Award, BarChart3, Loader2, Plus, RefreshCw, Users } from "lucide-react"
 import { DashboardPageShell } from "@/components/layout/dashboard-page-shell";
 import { useAuth } from "@/components/auth-provider";
 import { useOptionalRealtime } from "@/components/realtime-provider";
+import { RoleGuard } from "@/components/role-guard";
+import { ALL_USER_ROLES } from "@/lib/roles";
 
 type Staff = { staff_id: string; staff_name: string; department: string; points: string; events: number; last_activity: string | null };
 type Event = { id: string; points: string; source_type: string; completed_at: string; metadata: { reason?: string; category?: string } | null; staff_name: string; department: string };
@@ -113,6 +115,7 @@ export default function PerformancePage() {
   }
 
   return (
+    <RoleGuard section="reports" allowedRoles={ALL_USER_ROLES}>
     <DashboardPageShell
       eyebrow="Operations intelligence"
       title="Staff Performance"
@@ -315,5 +318,6 @@ export default function PerformancePage() {
         </Dialog>
       </div>
     </DashboardPageShell>
+    </RoleGuard>
   );
 }

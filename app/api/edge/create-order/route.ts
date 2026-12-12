@@ -1,10 +1,20 @@
 import { NextResponse } from "next/server";
-import { query } from "@/lib/db";
+import { transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
 
-// POST /api/edge/create-order
-// Replaces Supabase Edge Function with direct Neon database insertion via Next.js API Route
+interface EdgeOrderItem {
+  menu_item_id?: string;
+  name?: string;
+  category?: string;
+  qty: number;
+  price?: number;
+  notes?: string;
+}
 
+/**
+ * POST /api/edge/create-order
+ * Atomically persists a kitchen order and its line items into `kitchenorders` and `kitchen_orderitems`.
+ */
 export async function POST(req: Request) {
   try {
     const { error } = await requirePermission("pos");
@@ -19,72 +29,69 @@ export async function POST(req: Request) {
       table,
       customer,
       payment_method,
-    } = body;
+    } = body as {
+      items?: EdgeOrderItem[];
+      order_number?: string;
+      total?: number;
+      type?: string;
+      table?: string;
+      customer?: string;
+      payment_method?: string;
+    };
 
-    // Basic validation
     if (!items || !Array.isArray(items) || items.length === 0) {
-      return NextResponse.json(
-        { error: "Invalid order items" },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Invalid order items" }, { status: 400 });
     }
 
-    // Start transaction (simplified as a series of queries for this example,
-    // real implementation should use a transaction block if lib/db supports it or raw SQL BEGIN/COMMIT)
-
-    // 1. Insert into kitchenorders
-    // Note: Adjusting columns to match database-schema.sql
-    const orderRes = await query(
-      `INSERT INTO public.kitchenorders 
-       (ordernumber, total, ordertype, tablenumber, customername, paymentmethod, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
-       RETURNING id`,
-      [
-        order_number || `ORD-${Date.now()}`,
-        total || 0,
-        type || "dine-in",
-        table || null,
-        customer || "Guest",
-        payment_method || "cash",
-      ],
-    );
-
-    const orderId = orderRes.rows[0]?.id;
-
-    if (!orderId) {
-      throw new Error("Failed to create order record");
-    }
-
-    // 2. Insert order items
-    // Assuming a table public.order_items_kitchen or similar exists,
-    // or mapping to public.orderitems if that's the intended table.
-    // Based on schema, public.orderitems links to public.orders, not kitchenorders.
-    // We will use a placeholder query for items to demonstrate the pattern.
-
-    for (const item of items) {
-      await query(
-        `INSERT INTO public.orderitems (orderid, productid, quantity, price)
-         VALUES ($1, $2, $3, $4)`,
+    const orderId = await transaction(async (client) => {
+      const orderRes = await client.query<{ id: string }>(
+        `INSERT INTO public.kitchenorders
+         (ordernumber, total, ordertype, tablenumber, customername, paymentmethod, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+         RETURNING id`,
         [
-          orderId,
-          item.menu_item_id, // Assuming menu_item_id maps to productid
-          item.qty,
-          item.price || 0,
+          order_number || `ORD-${Date.now()}`,
+          total || 0,
+          type || "dine-in",
+          table || null,
+          customer || "Guest",
+          payment_method || "cash",
         ],
       );
-    }
+
+      const createdId = orderRes.rows[0]?.id;
+      if (!createdId) {
+        throw new Error("Failed to create order record");
+      }
+
+      for (const item of items) {
+        const qty = Number(item.qty);
+        if (!Number.isFinite(qty) || qty <= 0) {
+          throw new Error("Invalid item quantity");
+        }
+        await client.query(
+          `INSERT INTO public.kitchen_orderitems
+           (kitchenorderid, menuitemid, name, price, category, quantity, notes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            createdId,
+            item.menu_item_id || null,
+            item.name || "Menu Item",
+            Number(item.price || 0),
+            item.category || "general",
+            qty,
+            item.notes || null,
+          ],
+        );
+      }
+
+      return createdId;
+    });
 
     return NextResponse.json({ success: true, orderId });
   } catch (err: unknown) {
     console.error("create-order error", err);
-    let message = String(err);
-    if (err && typeof err === "object") {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const e: any = err;
-        if (typeof e.message === "string") message = e.message;
-      } catch {}
-    }
+    const message = err instanceof Error ? err.message : String(err);
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

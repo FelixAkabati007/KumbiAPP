@@ -17,10 +17,8 @@ interface AvatarManagerProps {
 }
 
 const PREDEFINED_AVATARS: string[] = [
-  "/placeholder-user.jpg",
-  "/placeholder-user.jpg",
-  "/placeholder-user.jpg",
-  "/placeholder-user.jpg",
+  "/avatar-man.png",
+  "/avatar-lady.png",
   "/placeholder-user.jpg",
 ];
 
@@ -279,10 +277,10 @@ export function AvatarManager({ onAvatarChange }: AvatarManagerProps) {
           />
         </div>
 
-        <div className="grid grid-cols-5 gap-2" aria-label="Predefined avatars">
+        <div className="grid grid-cols-3 gap-2" aria-label="Predefined avatars">
           {PREDEFINED_AVATARS.map((a, i) => (
             <button
-              key={i}
+              key={a}
               type="button"
               onClick={() => pickPredefined(a)}
               className="rounded-md border border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900 p-1 hover:bg-orange-100 dark:hover:bg-orange-800 focus:outline-none focus:ring-2 focus:ring-orange-400"

@@ -16,6 +16,8 @@ import {
   type IntegrationEvent,
 } from "@/lib/integration-service";
 import { usePathname } from "next/navigation";
+import { useOptionalAuth } from "@/components/auth-provider";
+import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 import { useToast } from "@/hooks/use-toast";
 
 interface IntegrationContextType {
@@ -30,21 +32,19 @@ const IntegrationContext = createContext<IntegrationContextType | undefined>(
   undefined,
 );
 
-const AUTH_PATHS = ["/login", "/signup", "/sign-up", "/forgot-password", "/reset-password"];
-
 export function IntegrationProvider({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id ?? null;
   const [isInitialized, setIsInitialized] = useState(false);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [events, setEvents] = useState<IntegrationEvent[]>([]);
   const { toast } = useToast();
-  const isAuthPage = Boolean(
-    pathname && AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)),
-  );
+  const isAuthPage = isPublicUnauthenticatedPath(pathname);
 
   const initialize = useCallback(
     async (options?: { notifyOnFailure?: boolean }): Promise<boolean> => {
@@ -82,7 +82,7 @@ export function IntegrationProvider({
   };
 
   useEffect(() => {
-    if (typeof window === "undefined" || isAuthPage) return;
+    if (typeof window === "undefined" || !userId || isAuthPage) return;
 
     // Background initialize on mount without disruptive global toast
     initialize({ notifyOnFailure: false });
@@ -104,7 +104,7 @@ export function IntegrationProvider({
       unsubscribeStatus();
       unsubscribeEvents();
     };
-  }, [initialize, isAuthPage]);
+  }, [initialize, userId, isAuthPage]);
 
   const value: IntegrationContextType = {
     isInitialized,

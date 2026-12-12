@@ -8,6 +8,7 @@ import {
   clearOfflineCachedUser,
   initOfflineSyncListeners,
 } from "@/lib/offline-storage";
+import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 import { unsubscribeDevicePushOnLogout } from "@/lib/notifications";
 
 interface AppUser {
@@ -106,13 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [checkAuth]);
 
   useEffect(() => {
-    const isPublicAuthPage =
-      pathname === "/login" ||
-      pathname === "/signup" ||
-      pathname === "/sign-up" ||
-      pathname === "/forgot-password" ||
-      pathname === "/reset-password";
-    if (isPublicAuthPage) {
+    if (isPublicUnauthenticatedPath(pathname)) {
       setUser(null);
       setIsLoading(false);
       return;
@@ -253,4 +248,8 @@ export function useAuth() {
     throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
+}
+
+export function useOptionalAuth() {
+  return useContext(AuthContext) ?? null;
 }

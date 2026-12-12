@@ -1,3 +1,4 @@
+import { activeFlagExpr } from "@/lib/db/user-sql";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { query, transaction } from "@/lib/db";
@@ -19,7 +20,10 @@ const PRESERVED = ["users", "staff_profiles", "attendance_feature_permissions", 
 async function requireAdmin() {
   const session = await getSession();
   if (!session) throw new Error("Unauthorized");
-  const result = await query<{ role: string }>("SELECT role::text FROM users WHERE id = $1 AND is_active = true", [session.id]);
+  const result = await query<{ role: string }>(
+    `SELECT u.role::text AS role FROM users u WHERE u.id = $1 AND ${activeFlagExpr("u")}`,
+    [session.id],
+  );
   if (result.rows[0]?.role !== "admin") throw new Error("Admin access required");
   return session.id;
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { query, transaction } from "@/lib/db"
 import { requireFinanceAccess } from "@/lib/api-auth"
+import { activeFlagExpr } from "@/lib/db/user-sql"
 
 const profileSchema = z.object({
   staffProfileId: z.string().uuid(),
@@ -39,10 +40,10 @@ export async function GET() {
   if (auth.error) return auth.error
   try {
     const [profiles, records, runs, staff] = await Promise.all([
-      query(`SELECT cp.*, sp.first_name, sp.last_name, sp.position FROM compensation_profiles cp JOIN staff_profiles sp ON sp.id = cp.staff_profile_id WHERE cp.is_active = true ORDER BY sp.last_name, sp.first_name`),
+      query(`SELECT cp.*, sp.first_name, sp.last_name, sp.position FROM compensation_profiles cp JOIN staff_profiles sp ON sp.id = cp.staff_profile_id WHERE ${activeFlagExpr("cp")} ORDER BY sp.last_name, sp.first_name`),
       query(`SELECT pr.*, sp.first_name, sp.last_name, COALESCE(jsonb_agg(pd ORDER BY pd.deduction_type) FILTER (WHERE pd.id IS NOT NULL), '[]'::jsonb) AS deduction_lines FROM payroll_records pr JOIN staff_profiles sp ON sp.id = pr.staff_profile_id LEFT JOIN payroll_deductions pd ON pd.payroll_record_id = pr.id GROUP BY pr.id, sp.first_name, sp.last_name ORDER BY pr.pay_period_end DESC, sp.last_name LIMIT 200`),
       query(`SELECT * FROM payroll_runs ORDER BY pay_period_end DESC LIMIT 50`),
-      query(`SELECT id, first_name, last_name, position FROM staff_profiles WHERE is_active = true ORDER BY last_name, first_name`),
+      query(`SELECT sp.id, sp.first_name, sp.last_name, sp.position FROM staff_profiles sp WHERE ${activeFlagExpr("sp")} ORDER BY sp.last_name, sp.first_name`),
     ])
     return NextResponse.json({ profiles: profiles.rows, records: records.rows, runs: runs.rows, staff: staff.rows })
   } catch (error) {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 
 export async function GET() {
   try {
@@ -8,10 +9,10 @@ export async function GET() {
     if (error) return error;
 
     const result = await query(
-      `SELECT u.id, u.name, u.email, u.role
-       FROM users u
-       WHERE u.role = 'housekeeping' AND u.is_active = true
-       ORDER BY u.name ASC`,
+       `SELECT u.id, u.name, u.email, u.role::text AS role
+        FROM users u
+        WHERE u.role::text = 'housekeeping' AND ${activeFlagExpr("u")}
+        ORDER BY u.name ASC`,
     );
 
     return NextResponse.json(result.rows, {

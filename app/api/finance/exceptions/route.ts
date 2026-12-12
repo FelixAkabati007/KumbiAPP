@@ -53,6 +53,22 @@ export async function PATCH(request: Request) {
         originalSource: typeof metadata.originalSource === "string" ? metadata.originalSource : typeof metadata.source === "string" ? metadata.source : null,
       };
       await client.query(`UPDATE transaction_logs SET metadata = $1::jsonb WHERE transaction_id = $2`, [JSON.stringify(nextMetadata), transactionId]);
+      const ledgerPatch = JSON.stringify({
+        source,
+        classificationResolvedAt: nextMetadata.classificationResolvedAt,
+        classificationResolvedBy: access.session.id,
+        classificationReason: reason,
+        originalSource: nextMetadata.originalSource,
+      });
+      await client.query(
+        `UPDATE canonical_financial_ledger
+         SET source = $1,
+             metadata = COALESCE(metadata, '{}'::jsonb) || $2::jsonb
+         WHERE event_key = $3
+            OR entity_id::text = $3
+            OR COALESCE(metadata->>'orderNumber', '') = $3`,
+        [source, ledgerPatch, transactionId],
+      );
       await client.query(`INSERT INTO audit_logs (user_id, action, entity_type, entity_id, details) VALUES ($1, 'RESOLVE_FINANCE_CLASSIFICATION', 'TRANSACTION', $2, $3::jsonb)`, [access.session.id, transactionId, JSON.stringify({ transactionId, assignedSource: source, reason, originalSource: nextMetadata.originalSource, resolvedAt: canonicalNow })]);
       return { transactionId, source, reason };
     });

@@ -1,5 +1,5 @@
 import type { TaxConfiguration } from "@/lib/settings";
-import { calculateTaxes } from "@/lib/tax";
+import { calculateTaxes } from "@/lib/tax-calc";
 import {
   levyRowsHtml,
   graFiscalHeaderHtml,

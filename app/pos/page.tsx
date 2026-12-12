@@ -67,7 +67,7 @@ import {
 } from "@/lib/integration-service";
 import { hasPermission, UserRole } from "@/lib/roles";
 import { cacheRecentReceipt, enqueueOfflineOrder, getOfflineInventory, setOfflineInventory } from "@/lib/offline-storage";
-import { calculateTaxes } from "@/lib/tax";
+import { calculateTaxes } from "@/lib/tax-calc";
 import {
   levyRows,
   levyRowsHtml,

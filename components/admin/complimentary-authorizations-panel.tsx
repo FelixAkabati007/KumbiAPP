@@ -106,7 +106,9 @@ export function ComplimentaryAuthorizationsPanel() {
 
   useEffect(() => {
     void load();
-    const refresh = window.setInterval(() => void load(), 5000);
+    const refresh = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 5000);
     void fetch("/api/hotels/rooms?status=available,dirty,cleaning")
       .then((response) => (response.ok ? response.json() : []))
       .then((data) => setRooms(Array.isArray(data) ? data : []));

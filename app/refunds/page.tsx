@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -453,7 +453,9 @@ function RefundsPageContent() {
 export default function RefundsPage() {
   return (
     <RoleGuard section="refunds">
-      <RefundsPageContent />
+      <Suspense fallback={null}>
+        <RefundsPageContent />
+      </Suspense>
     </RoleGuard>
   );
 }

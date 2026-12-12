@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
 import { propertyDayExpression } from "@/lib/operational-day";
+import { backfillCanonicalFinancialLedger } from "@/lib/finance-backfill";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +33,8 @@ export async function GET(request: Request) {
     }
     return stale.rows.length;
   });
+
+  await backfillCanonicalFinancialLedger(true);
 
   const pending = await query(`SELECT count(*)::int AS count FROM operational_outbox WHERE status = 'pending'`);
   return NextResponse.json({ staleAttendanceClosed: result, pendingOutbox: pending.rows[0]?.count ?? 0 });

@@ -109,17 +109,33 @@ export default function EnvTestPage() {
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="text-center p-4 bg-green-50 dark:bg-green-900/20 rounded-lg">
-                <div className="text-2xl font-bold text-green-600 dark:text-green-400">
-                  {validationResult?.errors?.length === 0 ? "✅" : "❌"}
+              <div
+                className={`text-center p-4 rounded-lg ${
+                  validationResult?.errors?.length === 0
+                    ? "bg-green-50 dark:bg-green-900/20"
+                    : "bg-red-50 dark:bg-red-900/20"
+                }`}
+              >
+                <div className="text-2xl font-bold">
+                  {validationResult === null
+                    ? "⏳"
+                    : validationResult.errors.length === 0
+                      ? "✅"
+                      : "❌"}
                 </div>
-                <div className="text-sm font-medium text-green-800 dark:text-green-200">
-                  Production Ready
+                <div className="text-sm font-medium">
+                  {validationResult === null
+                    ? "Checking Environment"
+                    : validationResult.errors.length === 0
+                      ? "Production Ready"
+                      : "Configuration Incomplete"}
                 </div>
-                <div className="text-xs text-green-600 dark:text-green-400">
-                  {validationResult?.errors?.length === 0
-                    ? "No critical errors"
-                    : `${validationResult?.errors?.length} critical errors`}
+                <div className="text-xs text-muted-foreground">
+                  {validationResult === null
+                    ? "Validating environment..."
+                    : validationResult.errors.length === 0
+                      ? "No critical errors"
+                      : `${validationResult.errors.length} critical errors`}
                 </div>
               </div>
               <div className="text-center p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
 import { publishRealtime } from "@/lib/realtime";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 
 async function generateTicketNumber(): Promise<string> {
   const result = await query(
@@ -100,9 +101,9 @@ export async function POST(request: NextRequest) {
     let routedRecipient = assignedTo || null;
     if (session.role === "housekeeping" && !routedRecipient) {
       const recipientResult = await query(
-        `SELECT id FROM users
-         WHERE is_active = true AND role IN ('manager', 'admin')
-         ORDER BY CASE role WHEN 'manager' THEN 0 ELSE 1 END, last_login DESC NULLS LAST, created_at ASC
+        `SELECT u.id FROM users u
+         WHERE ${activeFlagExpr("u")} AND u.role::text IN ('manager', 'admin')
+         ORDER BY CASE u.role::text WHEN 'manager' THEN 0 ELSE 1 END, u.last_login DESC NULLS LAST, u.created_at ASC
          LIMIT 1`,
       );
       routedRecipient = recipientResult.rows[0]?.id || null;

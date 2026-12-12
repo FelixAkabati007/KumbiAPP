@@ -1,7 +1,6 @@
 import type React from "react";
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeController } from "@/components/theme/theme-controller";
@@ -37,8 +36,6 @@ if (
     console.warn("Failed to patch broken localStorage:", e);
   }
 }
-
-const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: {
@@ -98,7 +95,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.className} bg-background text-foreground min-h-screen relative`} suppressHydrationWarning data-kumbi-app="root">
+      <body className="font-sans antialiased bg-background text-foreground min-h-screen relative" suppressHydrationWarning data-kumbi-app="root">
         <DomSanitizer />
         <AuthProvider>
           <GlobalErrorHandler />
@@ -118,7 +115,7 @@ export default function RootLayout({
                       <ErrorBoundary>
                         <RouteRuntime>{children}</RouteRuntime>
                         <Toaster />
-                        <SpeedInsights />
+                        {process.env.VERCEL === "1" ? <SpeedInsights /> : null}
                       </ErrorBoundary>
                     </ReceiptSettingsProvider>
                   </IntegrationProvider>

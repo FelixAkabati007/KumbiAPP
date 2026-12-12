@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getReleasePayload, publishSoftwareUpdate, SoftwareUpdate } from "@/lib/software-updates";
 import { requireRole } from "@/lib/api-auth";
+import { ALL_USER_ROLES } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
+    const access = await requireRole(...ALL_USER_ROLES);
+    if (access.error) return access.error;
+
     const clientBuild = request.nextUrl.searchParams.get("build");
     const payload = await getReleasePayload(clientBuild);
     return NextResponse.json(payload, {

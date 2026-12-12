@@ -109,6 +109,7 @@ export function SignInForm() {
 
       <Form {...form}>
         <form
+          method="post"
           noValidate
           autoComplete="on"
           onSubmit={form.handleSubmit(onSubmit)}

@@ -20,7 +20,7 @@ const destinations: Array<{ section: AppSection; label: string; description: str
   { section: "rooms", label: "Rooms", description: "Manage hotel rooms", href: "/hotels/rooms" },
   { section: "reservations", label: "Reservations", description: "Manage guest reservations", href: "/hotels/reservations" },
   { section: "housekeeping", label: "Housekeeping", description: "Coordinate housekeeping tasks", href: "/hotels/housekeeping" },
-  { section: "maintenance", label: "Maintenance", description: "Resolve maintenance issues", href: "/maintenance" },
+  { section: "maintenance", label: "Maintenance", description: "Resolve maintenance issues", href: "/operations" },
   { section: "operations", label: "Operations", description: "Coordinate operational work", href: "/operations" },
   { section: "events", label: "Event Organization", description: "Plan and coordinate events", href: "/events" },
   { section: "gym", label: "Gym & Fitness", description: "Book gym sessions, memberships, and settlements", href: "/gym" },
@@ -32,7 +32,15 @@ export function GlobalSearch({ role }: { role?: string | null }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const userRole = role as UserRole;
-  const permitted = useMemo(() => destinations.filter((item) => rolePermissions[userRole]?.[item.section]), [userRole]);
+  const destinationsList = useMemo(() => {
+    const maintenanceHref = rolePermissions[userRole]?.operations
+      ? "/operations"
+      : "/hotels/housekeeping";
+    return destinations.map((item) =>
+      item.section === "maintenance" ? { ...item, href: maintenanceHref } : item,
+    );
+  }, [userRole]);
+  const permitted = useMemo(() => destinationsList.filter((item) => rolePermissions[userRole]?.[item.section]), [destinationsList, userRole]);
   const results = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return permitted;

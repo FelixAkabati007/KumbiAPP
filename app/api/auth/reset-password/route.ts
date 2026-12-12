@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { getDatabaseUnavailablePayload } from "@/lib/db/errors";
 import { hashPassword } from "@/lib/auth";
 import { updateStaffPassword } from "@/lib/password-manager";
 import crypto from "crypto";
@@ -75,8 +76,15 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     console.error("Reset password error:", error);
+    const dbUnavailable = getDatabaseUnavailablePayload(error);
+    if (dbUnavailable) {
+      return NextResponse.json(
+        { success: false, error: dbUnavailable.error, code: dbUnavailable.code },
+        { status: dbUnavailable.status }
+      );
+    }
     return NextResponse.json(
-      { success: false, error: "Something went wrong" },
+      { success: false, error: "Something went wrong", code: "server_error" },
       { status: 500 }
     );
   }

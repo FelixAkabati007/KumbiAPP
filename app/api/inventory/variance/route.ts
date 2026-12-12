@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { publishRealtime } from "@/lib/realtime";
 import { updateSystemState } from "@/lib/system-sync";
 import { ensureInventoryVariancesTable } from "@/lib/db/ensure-variance-table";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 
 const MAX_EVIDENCE_SIZE = 5 * 1024 * 1024;
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -113,7 +114,7 @@ export async function POST(request: NextRequest) {
 
     // 2. Notify all active General Managers, Admins, and Restaurant Managers
     const managers = await query(
-      `SELECT id, email, role FROM users WHERE role IN ('admin', 'manager', 'restaurantManager') AND is_active = true`
+      `SELECT u.id, u.email, u.role::text AS role FROM users u WHERE u.role::text IN ('admin', 'manager', 'restaurantManager') AND ${activeFlagExpr("u")}`
     );
 
     const formattedReason = reason.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());

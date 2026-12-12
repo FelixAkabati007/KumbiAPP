@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/api-auth";
 import { syncOverdueRoomCharges, syncShortStayRoomCharges } from "@/lib/services/hotel-folio";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 
 // Check-out guest from room
 export async function POST(request: NextRequest) {
@@ -246,7 +247,7 @@ export async function POST(request: NextRequest) {
         `INSERT INTO notifications (recipient_user_id, title, message, type)
          SELECT u.id, $1::text, $2::text, 'housekeeping'
          FROM users u
-         WHERE u.role IN ('housekeeping', 'admin', 'manager') AND u.is_active = true
+         WHERE u.role::text IN ('housekeeping', 'admin', 'manager') AND ${activeFlagExpr("u")}
            AND NOT EXISTS (
              SELECT 1 FROM notifications n
              WHERE n.recipient_user_id::text = u.id::text AND n.type = 'housekeeping'

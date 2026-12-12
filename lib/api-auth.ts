@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { propertyDayExpression } from "@/lib/operational-day";
 import { query } from "@/lib/db";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 import { canPerformAction, hasPermission, isAdmin, managementRoles, type AppSection, type CrudAction, type UserRole } from "@/lib/roles";
 
 export type ApiSession = {
@@ -158,7 +159,7 @@ export async function getManagerialAccess(area: ManagerialArea): Promise<
   const coveredRole = managerialAreaRoles[area];
   const hasDedicatedManager = Boolean(
     (await query(
-      `SELECT EXISTS (SELECT 1 FROM users WHERE role = $1 AND is_active = true) AS has_manager`,
+      `SELECT EXISTS (SELECT 1 FROM users u WHERE u.role::text = $1::text AND ${activeFlagExpr("u")}) AS has_manager`,
       [coveredRole],
     )).rows[0]?.has_manager,
   );

@@ -1,42 +1,88 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { SalesData, OrderItem } from "@/lib/types";
-import { findSaleByOrderNumber } from "@/lib/data";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { LogoDisplay } from "@/components/logo-display";
 
+interface TrackedItem {
+  name: string;
+  quantity: number;
+  price: number;
+}
+
+interface TrackedOrder {
+  orderNumber: string;
+  status: string;
+  orderType: string;
+  total: number;
+  date: string;
+  items: TrackedItem[];
+}
+
 interface TrackOrderPageProps {
-  // Next.js can provide params/searchParams as Promises in type definitions.
-  // Support both resolved objects and Promises to satisfy Next.js PageProps.
   params?: Promise<{ orderNumber?: string; [key: string]: unknown }>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
 export default function TrackOrderPage({ params }: TrackOrderPageProps) {
-  const [sale, setSale] = useState<SalesData | null>(null);
+  const [order, setOrder] = useState<TrackedOrder | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [orderNumber, setOrderNumber] = useState<string>("");
 
   useEffect(() => {
     let canceled = false;
     setLoading(true);
+    setErrorMessage(null);
 
     const resolveParams = async () => {
       const resolved = await params;
       const orderNum =
-        typeof resolved?.orderNumber === "string" ? resolved.orderNumber : "";
-      const found = (await findSaleByOrderNumber(orderNum)) || null;
+        typeof resolved?.orderNumber === "string" ? resolved.orderNumber.trim() : "";
+
       if (!canceled) {
         setOrderNumber(orderNum);
-        setSale(found);
-        setLoading(false);
+      }
+
+      if (!orderNum) {
+        if (!canceled) {
+          setOrder(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/public/track/${encodeURIComponent(orderNum)}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) {
+          if (!canceled) {
+            if (res.status >= 500) {
+              setErrorMessage("Order tracking is temporarily unavailable. Please try again.");
+            }
+            setOrder(null);
+            setLoading(false);
+          }
+          return;
+        }
+        const data = (await res.json()) as TrackedOrder;
+        if (!canceled) {
+          setOrder(data);
+          setLoading(false);
+        }
+      } catch {
+        if (!canceled) {
+          setErrorMessage("Unable to reach the tracking service.");
+          setOrder(null);
+          setLoading(false);
+        }
       }
     };
 
-    resolveParams();
+    void resolveParams();
 
     return () => {
       canceled = true;
@@ -51,23 +97,29 @@ export default function TrackOrderPage({ params }: TrackOrderPageProps) {
     );
   }
 
-  if (!sale) {
+  if (!order) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen">
+      <div className="flex flex-col items-center justify-center min-h-screen p-4">
         <Card className="max-w-md w-full p-6 text-center">
           <CardHeader>
-            <CardTitle>Order Not Found</CardTitle>
+            <CardTitle>{errorMessage ? "Tracking Unavailable" : "Order Not Found"}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="mb-4">
-              No order found for{" "}
-              <span className="font-mono bg-orange-100 px-2 py-1 rounded">
-                {orderNumber || ""}
-              </span>
-              .
+            <p className="mb-4 text-sm text-muted-foreground">
+              {errorMessage ? (
+                errorMessage
+              ) : (
+                <>
+                  No order found for{" "}
+                  <span className="font-mono bg-orange-100 px-2 py-1 rounded">
+                    {orderNumber || ""}
+                  </span>
+                  .
+                </>
+              )}
             </p>
-            <Link href="/receipt">
-              <Button>Back to Receipt Search</Button>
+            <Link href="/login">
+              <Button variant="outline">Back to Sign In</Button>
             </Link>
           </CardContent>
         </Card>
@@ -86,54 +138,47 @@ export default function TrackOrderPage({ params }: TrackOrderPageProps) {
           <div className="mb-4 flex flex-col gap-2 text-sm">
             <div>
               <span className="font-semibold">Order Number:</span>{" "}
-              <span className="font-mono">{sale.orderNumber}</span>
+              <span className="font-mono">{order.orderNumber}</span>
+            </div>
+            <div>
+              <span className="font-semibold">Status:</span>{" "}
+              <span className="capitalize font-medium">{order.status}</span>
             </div>
             <div>
               <span className="font-semibold">Date:</span>{" "}
-              {new Date(sale.date).toLocaleDateString()}{" "}
+              {new Date(order.date).toLocaleDateString()}{" "}
               <span className="ml-2 font-semibold">Time:</span>{" "}
-              {new Date(sale.date).toLocaleTimeString()}
-            </div>
-            <div>
-              <span className="font-semibold">Payment Method:</span>{" "}
-              {sale.paymentMethod}
+              {new Date(order.date).toLocaleTimeString()}
             </div>
             <div>
               <span className="font-semibold">Order Type:</span>{" "}
-              {sale.orderType}
+              {order.orderType}
             </div>
-            {sale.customerName && (
-              <div>
-                <span className="font-semibold">Customer:</span>{" "}
-                {sale.customerName}
-              </div>
-            )}
-            {sale.tableNumber && (
-              <div>
-                <span className="font-semibold">Table:</span> {sale.tableNumber}
-              </div>
-            )}
             <div>
               <span className="font-semibold">Total:</span> ₵
-              {sale.total?.toFixed(2)}
+              {order.total.toFixed(2)}
             </div>
           </div>
-          <div className="mb-2 font-semibold">Items:</div>
-          <ul className="mb-4 space-y-1">
-            {sale.items.map((item: OrderItem, idx: number) => (
-              <li
-                key={idx}
-                className="flex justify-between text-xs border-b border-orange-100 py-1"
-              >
-                <span>
-                  {item.name} x{item.quantity}
-                </span>
-                <span>₵{(item.price * item.quantity).toFixed(2)}</span>
-              </li>
-            ))}
-          </ul>
-          <Link href="/receipt">
-            <Button variant="outline">Back to Receipt Search</Button>
+          {order.items.length > 0 && (
+            <>
+              <div className="mb-2 font-semibold">Items:</div>
+              <ul className="mb-4 space-y-1">
+                {order.items.map((item, idx) => (
+                  <li
+                    key={`${item.name}-${idx}`}
+                    className="flex justify-between text-xs border-b border-orange-100 py-1"
+                  >
+                    <span>
+                      {item.name} x{item.quantity}
+                    </span>
+                    <span>₵{(item.price * item.quantity).toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <Link href="/login">
+            <Button variant="outline">Back to Sign In</Button>
           </Link>
         </CardContent>
       </Card>

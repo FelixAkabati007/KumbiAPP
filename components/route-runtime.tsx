@@ -2,22 +2,21 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { useOptionalAuth } from "@/components/auth-provider";
 import { InstallAppPrompt } from "@/components/install-app-prompt";
 import { RealtimeProvider } from "@/components/realtime-provider";
 import { SystemSyncListener } from "@/components/system-sync-listener";
 import { GlobalNotificationSync } from "@/components/global-notification-sync";
-
-const AUTH_ROUTES = ["/login", "/signup", "/forgot-password", "/reset-password", "/auth"];
-
-function isAuthRoute(pathname: string) {
-  return AUTH_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`));
-}
+import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 
 export function RouteRuntime({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const lightweight = isAuthRoute(pathname);
+  const auth = useOptionalAuth();
+  const lightweight = !auth?.user || isPublicUnauthenticatedPath(pathname);
 
-  if (lightweight) return <>{children}</>;
+  if (lightweight) {
+    return <RealtimeProvider>{children}</RealtimeProvider>;
+  }
 
   return (
     <RealtimeProvider>

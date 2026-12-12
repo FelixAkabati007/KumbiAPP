@@ -43,7 +43,7 @@ export async function GET(request: Request) {
         SELECT id::text AS source_id, transaction_id::text AS order_number, amount, status,
           CASE
             WHEN LOWER(COALESCE(metadata->>'department', metadata->>'source', '')) LIKE 'gym%' THEN 'gym'
-            ELSE LOWER(COALESCE(metadata->>'source', CASE WHEN metadata->>'orderType' IS NOT NULL THEN 'restaurant' ELSE 'restaurant' END))
+            ELSE LOWER(COALESCE(metadata->>'source', 'restaurant'))
           END AS source,
           LOWER(COALESCE(payment_method, 'unknown')) AS payment_method,
           COALESCE(metadata->>'customerName', metadata->>'guestName', customer_id::text) AS customer_name,

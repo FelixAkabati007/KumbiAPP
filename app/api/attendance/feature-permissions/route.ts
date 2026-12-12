@@ -2,6 +2,49 @@ import { NextResponse } from "next/server";
 import { getClient, query } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { managementRoles, type UserRole } from "@/lib/roles";
+import { activeFlagExpr } from "@/lib/db/user-sql";
+
+const STAFF_DEPARTMENT_SQL = `COALESCE(
+  NULLIF(TRIM(to_jsonb(sp)->>'department'), ''),
+  CASE
+    WHEN u.role::text IN ('frontDesk', 'housekeeping', 'hotelManager') THEN 'Hotel'
+    WHEN u.role::text IN ('kitchen', 'restaurantFrontDesk', 'waiterWaitress', 'restaurantManager') THEN 'Restaurant'
+    WHEN u.role::text IN ('operationsManager') THEN 'Operations'
+    ELSE 'Restaurant'
+  END
+)`;
+
+const STAFF_CLASSIFICATION_SQL = `COALESCE(
+  NULLIF(TRIM(to_jsonb(sp)->>'job_classification'), ''),
+  NULLIF(TRIM(to_jsonb(sp)->>'position'), ''),
+  CASE
+    WHEN u.role::text = 'kitchen' THEN 'Chef'
+    WHEN u.role::text = 'frontDesk' THEN 'Reception'
+    WHEN u.role::text = 'restaurantFrontDesk' THEN 'Restaurant Front Desk / POS'
+    WHEN u.role::text = 'waiterWaitress' THEN 'Waiter/Waitress'
+    WHEN u.role::text = 'housekeeping' THEN 'Housekeeping'
+    WHEN u.role::text = 'hotelManager' THEN 'Hotel Manager'
+    WHEN u.role::text = 'restaurantManager' THEN 'Restaurant Manager'
+    WHEN u.role::text = 'operationsManager' THEN 'Operations Manager'
+    WHEN u.role::text = 'finance' THEN 'Finance'
+    ELSE 'Staff'
+  END
+)`;
+
+const STAFF_PERMISSION_PROJECTION_SQL = `SELECT u.id AS staff_id,
+            COALESCE(NULLIF(TRIM(u.name), ''), CONCAT_WS(' ', NULLIF(TRIM(sp.first_name), ''), NULLIF(TRIM(sp.last_name), '')), u.email, 'Staff member') AS staff_name,
+            ${STAFF_DEPARTMENT_SQL} AS department,
+            ${STAFF_CLASSIFICATION_SQL} AS job_classification,
+            COALESCE(NULLIF(TRIM(to_jsonb(sp)->>'position'), ''), u.role::text) AS position,
+            u.role::text AS role,
+            COALESCE(afp.leave_requests_enabled, true) AS leave_requests_enabled,
+            COALESCE(afp.planned_absence_enabled, true) AS planned_absence_enabled,
+            COALESCE(afp.attendance_exceptions_enabled, true) AS attendance_exceptions_enabled
+     FROM users u
+     LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+     LEFT JOIN attendance_feature_permissions afp ON afp.staff_id::text = u.id::text`;
+
+const ACTIVE_NON_ADMIN_WHERE_SQL = `${activeFlagExpr("u")} AND u.role::text NOT IN ('admin')`;
 
 const permissionFields = ["leave_requests_enabled", "planned_absence_enabled", "attendance_exceptions_enabled"] as const;
 type PermissionField = (typeof permissionFields)[number];
@@ -68,43 +111,8 @@ export async function GET(request: Request) {
 
   // Managers querying full staff permissions list with department and classification sync
   const result = await query(
-    `SELECT u.id AS staff_id,
-            COALESCE(NULLIF(TRIM(u.name), ''), CONCAT_WS(' ', NULLIF(TRIM(sp.first_name), ''), NULLIF(TRIM(sp.last_name), '')), u.email, 'Staff member') AS staff_name,
-            COALESCE(
-              NULLIF(TRIM(sp.department), ''),
-              CASE
-                WHEN u.role IN ('frontDesk', 'housekeeping', 'hotelManager') THEN 'Hotel'
-                WHEN u.role IN ('kitchen', 'restaurantFrontDesk', 'waiterWaitress', 'restaurantManager') THEN 'Restaurant'
-                WHEN u.role IN ('operationsManager') THEN 'Operations'
-                ELSE 'Restaurant'
-              END
-            ) AS department,
-            COALESCE(
-              NULLIF(TRIM(sp.job_classification), ''),
-              NULLIF(TRIM(sp.position), ''),
-              CASE
-                WHEN u.role = 'kitchen' THEN 'Chef'
-                WHEN u.role = 'frontDesk' THEN 'Reception'
-                WHEN u.role = 'restaurantFrontDesk' THEN 'Restaurant Front Desk / POS'
-                WHEN u.role = 'waiterWaitress' THEN 'Waiter/Waitress'
-                WHEN u.role = 'housekeeping' THEN 'Housekeeping'
-                WHEN u.role = 'hotelManager' THEN 'Hotel Manager'
-                WHEN u.role = 'restaurantManager' THEN 'Restaurant Manager'
-                WHEN u.role = 'operationsManager' THEN 'Operations Manager'
-                WHEN u.role = 'finance' THEN 'Finance'
-                ELSE 'Staff'
-              END
-            ) AS job_classification,
-            COALESCE(NULLIF(TRIM(sp.position), ''), u.role::text) AS position,
-            u.role::text AS role,
-            COALESCE(afp.leave_requests_enabled, true) AS leave_requests_enabled,
-            COALESCE(afp.planned_absence_enabled, true) AS planned_absence_enabled,
-            COALESCE(afp.attendance_exceptions_enabled, true) AS attendance_exceptions_enabled
-     FROM users u
-     LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-     LEFT JOIN attendance_feature_permissions afp ON afp.staff_id = u.id
-     WHERE u.is_active = true
-       AND u.role NOT IN ('admin')
+    `${STAFF_PERMISSION_PROJECTION_SQL}
+     WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
      ORDER BY staff_name`,
   );
 
@@ -184,79 +192,79 @@ export async function PATCH(request: Request) {
       const dept = (body.department || "all").toLowerCase();
       if (dept === "all") {
         target = await client.query<{ id: string }>(
-          `SELECT u.id FROM users u WHERE u.is_active = true AND u.role NOT IN ('admin')`,
+          `SELECT u.id FROM users u WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}`,
         );
       } else if (dept === "hotel_restaurant") {
         target = await client.query<{ id: string }>(
           `SELECT u.id FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.is_active = true AND u.role NOT IN ('admin')
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
              AND (
-               LOWER(COALESCE(sp.department, '')) LIKE '%hotel%'
-               OR LOWER(COALESCE(sp.department, '')) LIKE '%restaurant%'
-               OR u.role IN ('frontDesk', 'housekeeping', 'kitchen', 'restaurantFrontDesk', 'waiterWaitress')
+               LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%hotel%'
+               OR LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%restaurant%'
+               OR u.role::text IN ('frontDesk', 'housekeeping', 'kitchen', 'restaurantFrontDesk', 'waiterWaitress')
              )`,
         );
       } else if (dept === "hotel_operations") {
         target = await client.query<{ id: string }>(
           `SELECT u.id FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.is_active = true AND u.role NOT IN ('admin')
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
              AND (
-               LOWER(COALESCE(sp.department, '')) LIKE '%hotel%'
-               OR LOWER(COALESCE(sp.department, '')) LIKE '%operation%'
-               OR u.role IN ('frontDesk', 'housekeeping', 'operationsManager')
+               LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%hotel%'
+               OR LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%operation%'
+               OR u.role::text IN ('frontDesk', 'housekeeping', 'operationsManager')
              )`,
         );
       } else if (dept === "hotel") {
         target = await client.query<{ id: string }>(
           `SELECT u.id FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.is_active = true AND u.role NOT IN ('admin')
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
              AND (
-               LOWER(COALESCE(sp.department, '')) LIKE '%hotel%'
-               OR u.role IN ('frontDesk', 'housekeeping', 'hotelManager')
+               LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%hotel%'
+               OR u.role::text IN ('frontDesk', 'housekeeping', 'hotelManager')
              )`,
         );
       } else if (dept === "restaurant") {
         target = await client.query<{ id: string }>(
           `SELECT u.id FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.is_active = true AND u.role NOT IN ('admin')
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
              AND (
-               LOWER(COALESCE(sp.department, '')) LIKE '%restaurant%'
-               OR u.role IN ('kitchen', 'restaurantFrontDesk', 'waiterWaitress', 'restaurantManager')
+               LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%restaurant%'
+               OR u.role::text IN ('kitchen', 'restaurantFrontDesk', 'waiterWaitress', 'restaurantManager')
              )`,
         );
       } else if (dept === "operations") {
         target = await client.query<{ id: string }>(
           `SELECT u.id FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.is_active = true AND u.role NOT IN ('admin')
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
              AND (
-               LOWER(COALESCE(sp.department, '')) LIKE '%operation%'
-               OR u.role IN ('operationsManager')
+               LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%operation%'
+               OR u.role::text IN ('operationsManager')
              )`,
         );
       } else if (dept === "unassigned") {
         target = await client.query<{ id: string }>(
           `SELECT u.id FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.is_active = true AND u.role NOT IN ('admin')
-             AND NULLIF(TRIM(sp.department), '') IS NULL`,
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
+             AND NULLIF(TRIM(to_jsonb(sp)->>'department'), '') IS NULL`,
         );
       } else {
         target = await client.query<{ id: string }>(
           `SELECT u.id FROM users u
-           LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-           WHERE u.is_active = true AND u.role NOT IN ('admin')
-             AND LOWER(COALESCE(sp.department, '')) = $1`,
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE ${ACTIVE_NON_ADMIN_WHERE_SQL}
+             AND LOWER(COALESCE(to_jsonb(sp)->>'department', '')) = $1`,
           [dept],
         );
       }
     } else {
       target = await client.query<{ id: string }>(
-        `SELECT u.id FROM users u WHERE u.id = ANY($1::uuid[]) AND u.is_active = true`,
+        `SELECT u.id FROM users u WHERE u.id = ANY($1::uuid[]) AND ${activeFlagExpr("u")}`,
         [requestedIds],
       );
     }
@@ -287,41 +295,7 @@ export async function PATCH(request: Request) {
 
     const ids = target.rows.map((row) => row.id);
     const refreshed = await query(
-      `SELECT u.id AS staff_id,
-              COALESCE(NULLIF(TRIM(u.name), ''), CONCAT_WS(' ', NULLIF(TRIM(sp.first_name), ''), NULLIF(TRIM(sp.last_name), '')), u.email, 'Staff member') AS staff_name,
-              COALESCE(
-                NULLIF(TRIM(sp.department), ''),
-                CASE
-                  WHEN u.role IN ('frontDesk', 'housekeeping', 'hotelManager') THEN 'Hotel'
-                  WHEN u.role IN ('kitchen', 'restaurantFrontDesk', 'waiterWaitress', 'restaurantManager') THEN 'Restaurant'
-                  WHEN u.role IN ('operationsManager') THEN 'Operations'
-                  ELSE 'Restaurant'
-                END
-              ) AS department,
-              COALESCE(
-                NULLIF(TRIM(sp.job_classification), ''),
-                NULLIF(TRIM(sp.position), ''),
-                CASE
-                  WHEN u.role = 'kitchen' THEN 'Chef'
-                  WHEN u.role = 'frontDesk' THEN 'Reception'
-                  WHEN u.role = 'restaurantFrontDesk' THEN 'Restaurant Front Desk / POS'
-                  WHEN u.role = 'waiterWaitress' THEN 'Waiter/Waitress'
-                  WHEN u.role = 'housekeeping' THEN 'Housekeeping'
-                  WHEN u.role = 'hotelManager' THEN 'Hotel Manager'
-                  WHEN u.role = 'restaurantManager' THEN 'Restaurant Manager'
-                  WHEN u.role = 'operationsManager' THEN 'Operations Manager'
-                  WHEN u.role = 'finance' THEN 'Finance'
-                  ELSE 'Staff'
-                END
-              ) AS job_classification,
-              COALESCE(NULLIF(TRIM(sp.position), ''), u.role::text) AS position,
-              u.role::text AS role,
-              COALESCE(afp.leave_requests_enabled, true) AS leave_requests_enabled,
-              COALESCE(afp.planned_absence_enabled, true) AS planned_absence_enabled,
-              COALESCE(afp.attendance_exceptions_enabled, true) AS attendance_exceptions_enabled
-       FROM users u
-       LEFT JOIN staff_profiles sp ON sp.user_id = u.id
-       LEFT JOIN attendance_feature_permissions afp ON afp.staff_id = u.id
+      `${STAFF_PERMISSION_PROJECTION_SQL}
        WHERE u.id = ANY($1::uuid[])
        ORDER BY staff_name`,
       [ids],

@@ -1,3 +1,4 @@
+import { activeFlagDistinctExpr } from "@/lib/db/user-sql";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { query, transaction } from "@/lib/db";
@@ -9,9 +10,22 @@ const priorities = ["low", "normal", "high", "urgent"] as const;
 type Department = (typeof departments)[number];
 
 async function recipientsFor(department: Department, role: string) {
-  if (role === "manager") return query<{ id: string }>(`SELECT id FROM users WHERE role = 'admin' AND is_active IS DISTINCT FROM false`, []);
-  if (department === "finance") return query<{ id: string }>(`SELECT id FROM users WHERE role IN ('manager','admin') AND is_active IS DISTINCT FROM false`, []);
-  return query<{ id: string }>(`SELECT id FROM users WHERE role IN ('manager','admin') AND is_active IS DISTINCT FROM false`, []);
+  if (role === "manager") {
+    return query<{ id: string }>(
+      `SELECT u.id FROM users u WHERE u.role::text = 'admin' AND ${activeFlagDistinctExpr("u")}`,
+      [],
+    );
+  }
+  if (department === "finance") {
+    return query<{ id: string }>(
+      `SELECT u.id FROM users u WHERE u.role::text IN ('manager','admin') AND ${activeFlagDistinctExpr("u")}`,
+      [],
+    );
+  }
+  return query<{ id: string }>(
+    `SELECT u.id FROM users u WHERE u.role::text IN ('manager','admin') AND ${activeFlagDistinctExpr("u")}`,
+    [],
+  );
 }
 
 export async function GET() {

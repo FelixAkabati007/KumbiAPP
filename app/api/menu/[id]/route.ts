@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { requireCapability } from "@/lib/api-auth";
+import { requireCapability, requireSession } from "@/lib/api-auth";
 import { updateSystemState } from "@/lib/system-sync";
 import { logAudit } from "@/lib/audit";
 import { publishRealtime } from "@/lib/realtime";
@@ -31,6 +31,9 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const { error } = await requireSession();
+    if (error) return error;
+
     const { id } = await params;
     const res = await query<MenuRow>(
       `

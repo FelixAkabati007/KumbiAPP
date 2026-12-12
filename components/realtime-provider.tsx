@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useOptionalAuth } from "@/components/auth-provider";
+import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 
 type RealtimeEvent = { topic: string; resource?: string | null; at?: string };
 type RealtimeContextValue = { connected: boolean; lastEvent: RealtimeEvent | null; publish: (event: RealtimeEvent) => Promise<void> };
@@ -10,6 +12,9 @@ const RealtimeContext = createContext<RealtimeContextValue | null>(null);
 
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const auth = useOptionalAuth();
+  const isAuthenticatedWorkspace = Boolean(auth?.user) && !isPublicUnauthenticatedPath(pathname);
   const [connected, setConnected] = useState(false);
   const [lastEvent, setLastEvent] = useState<RealtimeEvent | null>(null);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -20,6 +25,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
+    if (!isAuthenticatedWorkspace) {
+      setConnected(false);
+      return;
+    }
     let source: EventSource | null = null;
     let fallback: ReturnType<typeof setInterval> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,9 +80,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnline);
     };
-  }, [router, scheduleRefresh]);
+  }, [router, scheduleRefresh, isAuthenticatedWorkspace]);
 
-  const publish = useCallback(async (event: RealtimeEvent) => { await fetch("/api/realtime", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(event) }); }, []);
+  const publish = useCallback(async (event: RealtimeEvent) => {
+    if (!isAuthenticatedWorkspace) return;
+    await fetch("/api/realtime", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(event) });
+  }, [isAuthenticatedWorkspace]);
   const value = useMemo(() => ({ connected, lastEvent, publish }), [connected, lastEvent, publish]);
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>;
 }

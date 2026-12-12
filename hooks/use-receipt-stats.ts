@@ -62,8 +62,8 @@ export function useReceiptStats() {
   const ordersVersion = versions["orders"];
 
   const fetchStats = useCallback(async () => {
-    // Skip fetch for kitchen role as they don't need financial stats
-    if (user?.role === "kitchen") {
+    // Skip fetch when signed out or for kitchen role as they don't need financial stats
+    if (!user || user?.role === "kitchen") {
       setLoading(false);
       return;
     }

@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { requireSession } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -20,6 +21,9 @@ async function getChangeToken() {
 }
 
 export async function GET(request: Request) {
+  const { error } = await requireSession();
+  if (error) return error;
+
   const stream = new ReadableStream({
     async start(controller) {
       let closed = false;

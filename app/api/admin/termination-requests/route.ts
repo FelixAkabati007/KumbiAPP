@@ -1,3 +1,4 @@
+import { activeFlagExpr } from "@/lib/db/user-sql";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { query, transaction } from "@/lib/db";
@@ -21,7 +22,9 @@ export async function POST(request: Request) {
   if (!staffIds.length || reason.length < 20 || reason.length > 10000) return NextResponse.json({ error: "Select at least one staff account and provide a reason of at least 20 characters." }, { status: 400 });
   const result = await transaction(async (client) => {
     const inserted = await client.query(`INSERT INTO staff_termination_cases (requested_by, reason, target_staff_ids, requesting_manager_role) VALUES ($1, $2, $3::jsonb, $4) RETURNING id`, [session.id, reason, JSON.stringify(staffIds), session.role]);
-    const recipients = await client.query(`SELECT id FROM users WHERE role IN ('admin', 'manager') AND is_active = true`);
+    const recipients = await client.query(
+      `SELECT u.id FROM users u WHERE u.role::text IN ('admin', 'manager') AND ${activeFlagExpr("u")}`,
+    );
     for (const recipient of recipients.rows) {
       await client.query(`INSERT INTO notifications (recipient_user_id, title, message, type) VALUES ($1, $2, $3, $4)`, [recipient.id, "Staff termination request", `${session.role === "manager" ? "A manager" : "An administrator"} submitted a confidential termination request for review.`, "termination_request"]);
     }

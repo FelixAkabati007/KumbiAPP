@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireRole } from "@/lib/api-auth";
 import { getDatabaseBlob } from "@/lib/blob-storage";
+import { API_PERMISSIONS } from "@/lib/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
+    const access = await requireRole(...API_PERMISSIONS["/api/blob"]);
+    if (access.error) return access.error;
+
     const pathname = request.nextUrl.searchParams.get("pathname");
     if (!pathname) {
       return NextResponse.json({ error: "Missing pathname parameter" }, { status: 400 });

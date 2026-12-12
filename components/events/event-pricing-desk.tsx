@@ -5,7 +5,7 @@ import { CheckCircle2, Plus, ReceiptText, Sparkles, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { calculateTaxes } from "@/lib/tax";
+import { calculateTaxes } from "@/lib/tax-calc";
 import { useSettings } from "@/components/settings-provider";
 
 type QuoteItem = {

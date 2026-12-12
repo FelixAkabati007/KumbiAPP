@@ -3,6 +3,8 @@
 import type React from "react";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
+import { useOptionalAuth } from "@/components/auth-provider";
+import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 import { fetchSettings, getSettings, saveSettings, type AppSettings } from "@/lib/settings";
 
 interface SettingsContextType {
@@ -13,16 +15,14 @@ interface SettingsContextType {
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
 
-const PUBLIC_AUTH_PATHS = ["/login", "/signup", "/sign-up", "/forgot-password", "/reset-password"];
-
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const auth = useOptionalAuth();
+  const userId = auth?.user?.id ?? null;
   const [settings, setSettings] = useState<AppSettings>(() => getSettings(true));
-  const isAuthPage = Boolean(
-    pathname && PUBLIC_AUTH_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)),
-  );
+  const isAuthPage = isPublicUnauthenticatedPath(pathname);
 
-  // Load settings from server on mount (skipping unauthenticated auth routes to preserve Neon scale-to-zero)
+  // Load settings from server on mount only for authenticated non-public sessions.
   useEffect(() => {
     let cancelled = false;
 
@@ -41,7 +41,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    if (isAuthPage) {
+    if (!userId || isAuthPage) {
       return () => {
         cancelled = true;
       };
@@ -53,12 +53,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthPage]);
+  }, [userId, isAuthPage]);
 
   // Re-fetch settings whenever they're saved elsewhere (e.g. the Settings page),
   // so any already-mounted consumer (Receipt, Kitchen, header logo, etc.) picks up
   // the change immediately without needing a full page reload or navigation.
   useEffect(() => {
+    if (!userId || isAuthPage) return;
     let cancelled = false;
     const refresh = () => {
       fetchSettings().then((saved) => {
@@ -72,7 +73,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("settingsUpdated", refresh);
       window.removeEventListener("storage", refresh);
     };
-  }, []);
+  }, [userId, isAuthPage]);
 
   const updateSettings = useCallback((newSettings: Partial<AppSettings>) => {
     setSettings((prev) => {

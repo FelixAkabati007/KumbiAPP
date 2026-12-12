@@ -9,6 +9,7 @@ import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { getInventoryUnitSqlExpression } from "@/lib/inventory-units";
 import { putBlob } from "@/lib/blob-storage";
 import { ensureTopUpReviewSchema } from "@/lib/db/ensure-topup-schema";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 
 const inventoryUnitSql = getInventoryUnitSqlExpression("purchase_unit");
 
@@ -185,7 +186,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
       // Notify active General Managers, Admins, and Restaurant Managers
       const managers = await query(
-        `SELECT id, email, role FROM users WHERE role IN ('admin', 'manager', 'restaurantManager') AND is_active = true`
+        `SELECT u.id, u.email, u.role::text AS role FROM users u WHERE u.role::text IN ('admin', 'manager', 'restaurantManager') AND ${activeFlagExpr("u")}`
       );
 
       const staffName = session.name || session.email;

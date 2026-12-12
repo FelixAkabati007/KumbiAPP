@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, Suspense } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +17,7 @@ import { useSearchParams } from "next/navigation";
 import { RoleGuard } from "@/components/role-guard";
 import { useReceiptStats } from "@/hooks/use-receipt-stats";
 import { useAuth } from "@/components/auth-provider";
-import { calculateTaxes } from "@/lib/tax";
+import { calculateTaxes } from "@/lib/tax-calc";
 import {
   levyRows,
   STATUTORY_LEVIES_HEADER,
@@ -51,7 +51,9 @@ interface ReceiptData {
 export default function ReceiptPage() {
   return (
     <RoleGuard section="receipt">
-      <ReceiptContent />
+      <Suspense fallback={null}>
+        <ReceiptContent />
+      </Suspense>
     </RoleGuard>
   );
 }
@@ -910,7 +912,7 @@ function ReceiptContent() {
                         size="sm"
                         className="ml-2 rounded-2xl bg-orange-500 text-white"
                       >
-                        <Link href="/hotels">
+                        <Link href="/hotels/check-in">
                           Hotel Desk
                         </Link>
                       </Button>

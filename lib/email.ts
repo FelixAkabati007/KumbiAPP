@@ -46,13 +46,12 @@ export async function sendEmail({ to, subject, text, html }: SendEmailParams) {
 
   if (SMTP_HOST && SMTP_PORT && SMTP_USER && SMTP_PASS) {
     // Minimal SMTP over fetch is non-trivial; require nodemailer if SMTP is needed.
-    // For now, warn and fallback to preview.
+    // Fail closed rather than falsely reporting delivery success.
     console.warn(
-      "SMTP configuration provided but SMTP client not implemented; falling back to preview."
+      "SMTP configuration provided but SMTP client is not installed; configure RESEND_API_KEY for live email delivery."
     );
     const preview = { to, subject, text, html };
-    console.info("[Email Preview]", preview);
-    return { success: true, preview };
+    return { success: false, preview, error: "SMTP_TRANSPORT_NOT_SUPPORTED" };
   }
 
   // Do not report success when no delivery provider is configured.

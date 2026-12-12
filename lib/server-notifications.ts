@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 import { publishRealtime } from "@/lib/realtime";
 import {
   ensureWebPushSchema,
@@ -66,10 +67,10 @@ export async function getAdminAndGeneralManagerUserIds(
   await ensureNotificationsSchema(executor);
 
   const res = await executor<{ id: string; role: string }>(
-    `SELECT id::text AS id, role::text AS role
-     FROM users
-     WHERE role::text IN ('admin', 'manager')
-       AND COALESCE(is_active, true) = true`,
+    `SELECT u.id::text AS id, u.role::text AS role
+     FROM users u
+     WHERE u.role::text IN ('admin', 'manager')
+       AND ${activeFlagExpr("u")}`,
   ).catch(() => ({ rows: [] as Array<{ id: string; role: string }> }));
 
   const ids = new Set<string>();

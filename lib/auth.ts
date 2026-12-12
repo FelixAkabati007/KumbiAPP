@@ -3,11 +3,12 @@ import jwt from "jsonwebtoken";
 import { cookies } from "next/headers";
 
 export function getJwtSecret(): string {
-  return (
-    process.env.JWT_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "your-secret-key-change-me"
-  );
+  const configured = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("JWT_SECRET or NEXTAUTH_SECRET must be set in production");
+  }
+  return "your-secret-key-change-me";
 }
 
 export type JwtPayloadData = {

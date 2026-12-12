@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 
 // Get all housekeeping tasks
 export async function GET(request: NextRequest) {
@@ -74,7 +75,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (assignedTo) {
-      const staffResult = await query(`SELECT id FROM users WHERE id = $1 AND role = 'housekeeping' AND is_active = true`, [assignedTo]);
+      const staffResult = await query(
+        `SELECT u.id FROM users u WHERE u.id::text = $1::text AND u.role::text = 'housekeeping' AND ${activeFlagExpr("u")}`,
+        [assignedTo],
+      );
       if (staffResult.rowCount !== 1) {
         return NextResponse.json({ error: "Assigned account must be an active housekeeping user" }, { status: 400 });
       }

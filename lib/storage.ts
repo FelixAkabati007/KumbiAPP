@@ -5,58 +5,62 @@ type UploadOptions = {
   metadata?: Record<string, string> | null;
 };
 
-// Mock storage implementation (e.g. for S3/R2)
-export async function storageUpload(
-  bucket: string,
-  path: string,
-  _content: Blob | File | ArrayBuffer | Uint8Array,
-  _options?: UploadOptions
-) {
-  void _content;
-  void _options;
-  // console.log(`[Mock Storage] Uploading to ${bucket}/${path}`, options);
-  return { path, fullPath: `${bucket}/${path}` };
+const STORAGE_UNCONFIGURED_MESSAGE =
+  "S3/R2 object storage is not configured; use Vercel Blob storage (lib/blob-storage.ts) instead.";
+
+function unconfiguredStorageError(): Error {
+  return new Error(STORAGE_UNCONFIGURED_MESSAGE);
 }
 
-export async function storageDownload(_bucket: string, _path: string) {
+export async function storageUpload(
+  _bucket: string,
+  _path: string,
+  _content: Blob | File | ArrayBuffer | Uint8Array,
+  _options?: UploadOptions,
+): Promise<{ path: string; fullPath: string }> {
   void _bucket;
   void _path;
-  // console.log(`[Mock Storage] Downloading from ${bucket}/${path}`);
-  return new Blob(["Mock content"]);
+  void _content;
+  void _options;
+  throw unconfiguredStorageError();
 }
 
-export async function storageRemove(_bucket: string, paths: string[]) {
-  // console.log(`[Mock Storage] Removing from ${bucket}`, paths);
-  return paths.map((p) => ({ path: p }));
+export async function storageDownload(_bucket: string, _path: string): Promise<Blob> {
+  void _bucket;
+  void _path;
+  throw unconfiguredStorageError();
 }
 
-export async function storageList(_bucket: string, _prefix = "", _limit = 100) {
+export async function storageRemove(_bucket: string, _paths: string[]): Promise<Array<{ path: string }>> {
+  void _bucket;
+  void _paths;
+  throw unconfiguredStorageError();
+}
+
+export async function storageList(_bucket: string, _prefix = "", _limit = 100): Promise<unknown[]> {
+  void _bucket;
   void _prefix;
   void _limit;
-  // console.log(
-  //   `[Mock Storage] Listing ${bucket} prefix=${prefix} limit=${_limit}`,
-  // );
-  return [];
+  throw unconfiguredStorageError();
 }
 
 export async function storageSignedUrl(
-  bucket: string,
-  path: string,
-  _expiresIn = 60
-) {
+  _bucket: string,
+  _path: string,
+  _expiresIn = 60,
+): Promise<string> {
+  void _bucket;
+  void _path;
   void _expiresIn;
-  // console.log(
-  //   `[Mock Storage] Signed URL for ${bucket}/${path} expiresIn=${_expiresIn}`,
-  // );
-  return `https://example.com/mock-storage/${bucket}/${path}?token=mock`;
+  throw unconfiguredStorageError();
 }
 
 export async function storageUpdate(
   bucket: string,
   path: string,
   content: Blob | File | ArrayBuffer | Uint8Array,
-  options?: UploadOptions
-) {
+  options?: UploadOptions,
+): Promise<{ path: string; fullPath: string }> {
   return storageUpload(bucket, path, content, {
     ...(options ?? {}),
     upsert: true,

@@ -13,7 +13,7 @@ export function RoleGuard({
 }: {
   children: React.ReactNode;
   section: AppSection;
-  allowedRoles?: UserRole[];
+  allowedRoles?: readonly UserRole[];
 }) {
   const { user, isLoading } = useAuth();
   const router = useRouter();

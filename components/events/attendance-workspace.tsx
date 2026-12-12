@@ -9,9 +9,14 @@ export function AttendanceWorkspace({ eventId }: { eventId: string }) {
   const [loading, setLoading] = useState(false);
 
   const load = async () => {
-    const response = await fetch(`/api/attendance?eventId=${encodeURIComponent(eventId)}`, { cache: "no-store" });
-    const data = await response.json();
-    setRecords(data.attendance ?? []);
+    try {
+      const response = await fetch(`/api/attendance?eventId=${encodeURIComponent(eventId)}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      setRecords(data.attendance ?? []);
+    } catch {
+      // ignore transient reload failures
+    }
   };
 
   useEffect(() => { void load(); }, [eventId]);

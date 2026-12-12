@@ -1,3 +1,4 @@
+import { activeFlagExpr } from "@/lib/db/user-sql";
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireRole } from "@/lib/api-auth";
@@ -126,8 +127,8 @@ export async function POST() {
            'A staff member was automatically marked absent after 24 hours without checking in. Review the attendance exception queue.',
            'attendance_absence'
          FROM users u
-         WHERE u.role IN ('admin', 'manager', 'operationsManager', 'restaurantManager', 'hotelManager')
-           AND u.is_active = true`,
+         WHERE u.role::text IN ('admin', 'manager', 'operationsManager', 'restaurantManager', 'hotelManager')
+           AND ${activeFlagExpr("u")}`,
       ).catch(() => undefined);
       const { publishRealtime } = await import("@/lib/realtime");
       await publishRealtime("notifications.updated", "attendance_absence").catch(() => undefined);

@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useOptionalAuth } from "@/components/auth-provider";
+import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 
 interface SyncEvent {
   id: string;
@@ -14,6 +16,9 @@ interface SyncEvent {
 export function useSync(intervalMs = 5000) {
   const [lastSyncTime, setLastSyncTime] = useState<string>(new Date().toISOString());
   const router = useRouter();
+  const pathname = usePathname();
+  const auth = useOptionalAuth();
+  const isAuthenticatedWorkspace = Boolean(auth?.user) && !isPublicUnauthenticatedPath(pathname);
   
   // Use a ref to track the last sync time to avoid closure staleness in interval
   const lastSyncTimeRef = useRef(lastSyncTime);
@@ -23,7 +28,9 @@ export function useSync(intervalMs = 5000) {
   }, [lastSyncTime]);
 
   useEffect(() => {
+    if (!isAuthenticatedWorkspace) return;
     const poll = async () => {
+      if (document.hidden || !navigator.onLine) return;
       try {
         const res = await fetch(`/api/sync?since=${lastSyncTimeRef.current}`);
         if (!res.ok) return;
@@ -50,7 +57,7 @@ export function useSync(intervalMs = 5000) {
 
     const interval = setInterval(poll, intervalMs);
     return () => clearInterval(interval);
-  }, [intervalMs, router]);
+  }, [intervalMs, router, isAuthenticatedWorkspace]);
 }
 
 function handleEvent(event: SyncEvent, router: { refresh: () => void }) {

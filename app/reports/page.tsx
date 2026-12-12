@@ -30,7 +30,7 @@ import { LogoDisplay } from "@/components/logo-display";
 import type { SalesData, OrderItem, RefundRequest } from "@/lib/types";
 import { RoleGuard } from "@/components/role-guard";
 import { useSettings } from "@/components/settings-provider";
-import { calculateTaxes } from "@/lib/tax";
+import { calculateTaxes } from "@/lib/tax-calc";
 import * as XLSX from "xlsx";
 
 const SalesCharts = dynamic(() => import("@/components/reports/sales-charts"), {
@@ -194,100 +194,6 @@ function ReportsPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
-
-  /* Demo sales generation removed: reports must reflect Neon-backed transactions only. */
-  /*
-        date: new Date().toISOString(),
-        items: [
-          {
-            id: "gh-001",
-            name: "Jollof Rice",
-            quantity: 2,
-            price: 25,
-            category: "ghanaian",
-            description: "",
-            inStock: true,
-          } as OrderItem,
-          {
-            id: "bev-001",
-            name: "Coca Cola",
-            quantity: 1,
-            price: 5,
-            category: "beverages",
-            description: "",
-            inStock: true,
-          } as OrderItem,
-        ],
-        total: 55,
-        orderType: "dine-in",
-        tableNumber: "3",
-        customerName: "Kwame Mensah",
-        paymentMethod: "cash",
-      },
-      {
-        id: "sale-002",
-        orderNumber: "ORD-20241203-102",
-        date: new Date().toISOString(),
-        items: [
-          {
-            id: "cont-001",
-            name: "Grilled Chicken",
-            quantity: 1,
-            price: 35,
-            category: "continental",
-            description: "",
-            inStock: true,
-          } as OrderItem,
-          {
-            id: "side-001",
-            name: "French Fries",
-            quantity: 2,
-            price: 10,
-            category: "sides",
-            description: "",
-            inStock: true,
-          } as OrderItem,
-        ],
-        total: 55,
-        orderType: "takeout",
-        customerName: "Ama Boateng",
-        paymentMethod: "card",
-      },
-      {
-        id: "sale-003",
-        orderNumber: "ORD-20241203-103",
-        date: new Date().toISOString(),
-        items: [
-          {
-            id: "bev-002",
-            name: "Sprite",
-            quantity: 3,
-            price: 5,
-            category: "beverages",
-            description: "",
-            inStock: true,
-          } as OrderItem,
-          {
-            id: "dess-001",
-            name: "Chocolate Cake",
-            quantity: 1,
-            price: 15,
-            category: "desserts",
-            description: "",
-            inStock: true,
-          } as OrderItem,
-        ],
-        total: 30,
-        orderType: "delivery",
-        customerName: "John Smith",
-        paymentMethod: "mobile",
-      },
-    ];
-    await Promise.all(demoSales.map(addSaleData));
-    loadData();
-  }
-
-  */
 
   const filteredData = useMemo(() => {
     let filtered = [...data];

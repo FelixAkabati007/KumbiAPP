@@ -2,7 +2,7 @@
 
 import React from "react";
 import type { TaxConfiguration } from "@/lib/settings";
-import type { TaxCalculationResult } from "@/lib/tax";
+import type { TaxCalculationResult } from "@/lib/tax-calc";
 import { levyRows, STATUTORY_LEVIES_HEADER } from "@/lib/levy-presentation";
 
 export interface StatutoryLevyTotalsSectionProps {

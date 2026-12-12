@@ -12,8 +12,11 @@ const nextConfig = {
   },
   // Keep output file tracing stable when multiple lockfiles exist
   outputFileTracingRoot: process.cwd(),
-  // Standalone tracing is for self-hosted Docker builds; Vercel handles serverless output natively.
-  output: process.env.NODE_ENV === "production" && !process.env.VERCEL ? "standalone" : undefined,
+  // Opt-in standalone tracing for self-hosted Docker builds; standard Node (`next start`) and Vercel use default output.
+  output:
+    process.env.NEXT_OUTPUT_STANDALONE === "1" || process.env.DOCKER_BUILD === "true"
+      ? "standalone"
+      : undefined,
   // Performance optimizations
   experimental: {
     webpackMemoryOptimizations: true,

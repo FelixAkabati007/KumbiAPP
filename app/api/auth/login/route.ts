@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { comparePassword, hashPassword, signToken } from "@/lib/auth";
 import { cookies } from "next/headers";
+import { isDatabaseQuotaError, isDatabaseUnavailableError } from "@/lib/db/errors";
 import { recordAndCheckLoginAttempt } from "@/lib/rate-limit";
 import { loginSchema } from "@/lib/validations/auth";
 import {
@@ -10,38 +11,8 @@ import {
   type DefaultAccountSpec,
 } from "@/lib/default-accounts";
 
-function checkQuotaError(err: unknown): boolean {
-  const msg =
-    err instanceof Error
-      ? err.message.toLowerCase()
-      : String((err as { message?: unknown })?.message ?? err ?? "").toLowerCase();
-  return (
-    msg.includes("exceeded the quota") ||
-    msg.includes("exceeded the compute time quota") ||
-    msg.includes("exceeded the data transfer quota") ||
-    msg.includes("compute time limit") ||
-    msg.includes("project size limit")
-  );
-}
-
-function checkUnavailableError(err: unknown): boolean {
-  if (checkQuotaError(err)) return true;
-  const pgErr = err as { code?: string; message?: string };
-  const msg = String(pgErr?.message ?? "").toLowerCase();
-  return (
-    pgErr?.code === "57P01" ||
-    pgErr?.code === "57P02" ||
-    pgErr?.code === "57P03" ||
-    pgErr?.code === "08001" ||
-    pgErr?.code === "08003" ||
-    pgErr?.code === "08006" ||
-    msg.includes("neon database connection string is not defined") ||
-    msg.includes("econnrefused") ||
-    msg.includes("enotfound") ||
-    msg.includes("connection terminated") ||
-    msg.includes("timeout")
-  );
-}
+const checkQuotaError = isDatabaseQuotaError;
+const checkUnavailableError = isDatabaseUnavailableError;
 
 async function provisionDefaultAccountInDb(
   spec: DefaultAccountSpec,
@@ -286,7 +257,7 @@ export async function POST(req: Request) {
       is_active?: boolean;
     };
 
-    if (user.is_active === false && !isDefaultPasswordMatch) {
+    if (user.is_active === false) {
       return NextResponse.json(
         {
           success: false,
@@ -318,23 +289,6 @@ export async function POST(req: Request) {
       }
     }
 
-    // Fallback 2: If this is a canonical default account and matches its known default password
-    if (!isValid && isDefaultPasswordMatch) {
-      isValid = true;
-      try {
-        const newHash = await hashPassword(password);
-        const syncPromise = query(
-          `UPDATE users SET password_hash = $1, email_verified = TRUE, is_active = TRUE WHERE id = $2`,
-          [newHash, user.id],
-        );
-        if (syncPromise && typeof syncPromise.catch === "function") {
-          await syncPromise.catch(() => {});
-        }
-      } catch {
-        // ignore
-      }
-    }
-
     if (!isValid) {
       return NextResponse.json(
         {
@@ -346,7 +300,7 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!user.email_verified && !isDefaultPasswordMatch) {
+    if (!user.email_verified) {
       return NextResponse.json(
         {
           success: false,
