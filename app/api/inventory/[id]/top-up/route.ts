@@ -193,7 +193,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const notifTitle = `Stock Topped Up: ${result.item.name}`;
       const notifMessage = `${staffName} (${session.role}) topped up ${result.item.name} (+${enteredQuantity} ${result.item.unit}, new balance: ${result.item.quantity} ${result.item.unit})${hasPriceChange ? ` with packaging price set to GHS ${purchasePackagingPrice}` : ""}${reason ? `. Reason: ${reason}` : ""}`;
 
+      const dedupeKey = `inventory_topup:${result.audit.id}`;
       const notifMetadata = {
+        dedupeKey,
         auditId: result.audit.id,
         inventoryItemId: id,
         itemName: result.item.name,
@@ -215,8 +217,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         try {
           await query(
             `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
-             VALUES ($1, $2, $3, 'inventory_topup', $4)`,
-            [manager.id, notifTitle, notifMessage, JSON.stringify(notifMetadata)]
+             SELECT $1, $2, $3, 'inventory_topup', $4
+             WHERE NOT EXISTS (
+               SELECT 1 FROM notifications n
+               WHERE n.recipient_user_id::text = $1::text
+                 AND n.type = 'inventory_topup'
+                 AND n.metadata->>'dedupeKey' = $5::text
+             )`,
+            [manager.id, notifTitle, notifMessage, JSON.stringify(notifMetadata), dedupeKey]
           );
         } catch {
           await query(

@@ -1,7 +1,7 @@
 "use client";
 
 import useSWR from "swr";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Bell,
   BellRing,
@@ -18,11 +18,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import {
-  playNotificationSound,
-  requestDeviceNotificationPermissionAndSubscribe,
-  syncAppIconBadge,
-} from "@/lib/notifications";
+import { requestDeviceNotificationPermissionAndSubscribe } from "@/lib/notifications";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -96,7 +92,6 @@ export function NotificationBell() {
     return notifications.filter((item) => !item.read_at).length;
   }, [data?.unreadCount, notifications]);
 
-  const previousUnreadCount = useRef(unreadCount);
   const [filter, setFilter] = useState<"all" | "topup" | "attendance">("all");
   const [permissionNeeded, setPermissionNeeded] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
@@ -110,25 +105,6 @@ export function NotificationBell() {
       setPermissionNeeded(Notification.permission === "default");
     }
   }, []);
-
-  useEffect(() => {
-    void syncAppIconBadge(unreadCount);
-  }, [unreadCount]);
-
-  useEffect(() => {
-    if (unreadCount > previousUnreadCount.current) {
-      const newest = notifications.find((item) => !item.read_at);
-      if (
-        newest?.type === "shift_reminder" ||
-        newest?.type === "inventory_topup" ||
-        newest?.type === "attendance_check_in" ||
-        newest?.type === "attendance_check_out"
-      ) {
-        playNotificationSound();
-      }
-    }
-    previousUnreadCount.current = unreadCount;
-  }, [notifications, unreadCount]);
 
   const topUpCount = useMemo(
     () => notifications.filter((n) => n.type === "inventory_topup").length,

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 import { getSession } from "@/lib/auth";
 import { managementRoles, type UserRole } from "@/lib/roles";
 
@@ -64,11 +65,28 @@ export async function POST(request: Request) {
       body.handoverNotes?.trim().slice(0, 2000) || "",
     ],
   );
+  const permId = String(result.rows[0]?.id ?? "");
+  const dedupeKey = `permission_request:${permId}`;
   await query(
-    `INSERT INTO notifications (recipient_user_id, title, message, type)
-     SELECT id, 'New attendance permission request', $1, 'attendance_permission_request'
-     FROM users WHERE role = ANY($2::text[])`,
-    [`A staff member requested permission from ${body.startDate} to ${body.endDate}.`, managementRoles],
+    `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
+     SELECT u.id, 'New attendance permission request', $1, 'attendance_permission_request', $4::jsonb
+     FROM users u
+     WHERE u.role::text = ANY($2::text[])
+       AND u.id::text <> $3::text
+       AND ${activeFlagExpr("u")}
+       AND NOT EXISTS (
+         SELECT 1 FROM notifications n
+         WHERE n.recipient_user_id::text = u.id::text
+           AND n.type = 'attendance_permission_request'
+           AND n.metadata->>'dedupeKey' = $5::text
+       )`,
+    [
+      `A staff member requested permission from ${body.startDate} to ${body.endDate}.`,
+      managementRoles,
+      session.id,
+      JSON.stringify({ dedupeKey, permissionRequestId: permId }),
+      dedupeKey,
+    ],
   );
   const { publishRealtime } = await import("@/lib/realtime");
   await publishRealtime("notifications.updated", String(result.rows[0]?.id ?? "permission_request")).catch(() => undefined);

@@ -114,16 +114,27 @@ export async function POST(request: NextRequest) {
       );
       return result.rows[0];
     });
+    const taskDedupeKey = `housekeeping_task:${String(task?.id ?? roomId)}`;
     await query(
-      `INSERT INTO notifications (recipient_user_id, title, message, type)
-       SELECT id, $1, $2, $3 FROM users
-       WHERE (role IN ('admin', 'manager') OR id = $5) AND id <> $4`,
+      `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
+       SELECT u.id, $1, $2, $3, $6::jsonb FROM users u
+       WHERE (u.role::text IN ('admin', 'manager', 'hotelManager') OR u.id = $5)
+         AND ${activeFlagExpr("u")}
+         AND u.id <> $4
+         AND NOT EXISTS (
+           SELECT 1 FROM notifications n
+           WHERE n.recipient_user_id::text = u.id::text
+             AND n.type = $3
+             AND n.metadata->>'dedupeKey' = $7::text
+         )`,
       [
         `New cleaning task for room ${roomId}`,
-        `${priority || "normal"} priority ${taskType} task assigned for housekeeping.` ,
+        `${priority || "normal"} priority ${taskType} task assigned for housekeeping.`,
         "housekeeping",
         session.id,
         assignedTo || null,
+        JSON.stringify({ dedupeKey: taskDedupeKey, roomId, taskId: task?.id ?? null }),
+        taskDedupeKey,
       ],
     );
     const { publishRealtime } = await import("@/lib/realtime");

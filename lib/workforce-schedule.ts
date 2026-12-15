@@ -794,8 +794,8 @@ export async function dispatchWorkforceShiftReminders(options?: {
     }
   }
 
-  // On live Neon DB, ensure canonical default workforce role accounts exist in `users` once per instance
-  // so Web Push / background sweeps can deliver reminders even before manual staff creation.
+  // On live Neon DB, only seed a canonical default workforce role account when
+  // that role has no active user yet, avoiding phantom duplicate reminder targets.
   if (isDefaultExecutor && !options?.staffOrUserId && !workforceDefaultAccountsSeeded) {
     try {
       const { DEFAULT_ROLE_ACCOUNTS } = await import("@/lib/default-accounts");
@@ -805,9 +805,12 @@ export async function dispatchWorkforceShiftReminders(options?: {
           `INSERT INTO users (id, email, name, role, password_hash, is_active)
            SELECT $1::uuid, $2::varchar, $3::varchar, $4, 'managed', true
            WHERE NOT EXISTS (
-             SELECT 1 FROM users WHERE id = $1::uuid OR LOWER(email) = LOWER($5::text)
+             SELECT 1 FROM users u
+             WHERE u.id = $1::uuid
+                OR LOWER(u.email) = LOWER($5::text)
+                OR (u.role::text = $6::text AND COALESCE((NULLIF(to_jsonb(u)->>'is_active', ''))::boolean, true) = true)
            )`,
-          [acct.id, acct.email, acct.name, acct.role, acct.email],
+          [acct.id, acct.email, acct.name, acct.role, acct.email, acct.role],
         ).catch(() => undefined);
       }
       workforceDefaultAccountsSeeded = true;
@@ -877,8 +880,8 @@ export async function dispatchWorkforceShiftReminders(options?: {
     );
     const message = `${schedule.schedule_name} starts in ${minsRemaining} minutes. Reporting time is ${formatScheduleTime12h(schedule.start_time)}.`;
     const ins = await executor(
-      `INSERT INTO notifications (recipient_user_id, title, message, type, created_at)
-       SELECT $1, 'Shift reminder', $2::text, 'shift_reminder', $4::timestamptz
+      `INSERT INTO notifications (recipient_user_id, title, message, type, created_at, push_sent_at)
+       SELECT $1, 'Shift reminder', $2::text, 'shift_reminder', $4::timestamptz, CURRENT_TIMESTAMP
        WHERE NOT EXISTS (
          SELECT 1 FROM notifications n
          WHERE n.recipient_user_id::text = $3::text

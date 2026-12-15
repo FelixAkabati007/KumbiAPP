@@ -166,16 +166,27 @@ export async function POST(request: NextRequest) {
           [roomId],
         );
       }
+      const ticketDedupeKey = `maintenance_ticket:${createdTicket.id}`;
       await client.query(
-        `INSERT INTO notifications (recipient_user_id, title, message, type)
-         SELECT id, $1, $2, $3 FROM users
-         WHERE (role IN ('admin', 'manager', 'hotelManager', 'operationsManager') OR id = $5) AND id <> $4`,
+        `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
+         SELECT u.id, $1, $2, $3, $6::jsonb FROM users u
+         WHERE (u.role::text IN ('admin', 'manager', 'hotelManager', 'operationsManager') OR u.id = $5)
+           AND ${activeFlagExpr("u")}
+           AND u.id <> $4
+           AND NOT EXISTS (
+             SELECT 1 FROM notifications n
+             WHERE n.recipient_user_id::text = u.id::text
+               AND n.type = $3
+               AND n.metadata->>'dedupeKey' = $7::text
+           )`,
         [
           `New maintenance ticket ${ticketNumber}`,
           `${severity || "normal"} priority ticket created for ${roomNumberLabel ? `Room ${roomNumberLabel}` : roomId ? `room ${roomId}` : "restaurant / shared area"}.`,
           "maintenance",
           session.id,
           routedRecipient,
+          JSON.stringify({ dedupeKey: ticketDedupeKey, ticketId: createdTicket.id }),
+          ticketDedupeKey,
         ],
       );
       await client.query(

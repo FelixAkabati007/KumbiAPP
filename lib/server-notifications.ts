@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { activeFlagExpr } from "@/lib/db/user-sql";
+import { DEFAULT_ROLE_ACCOUNTS } from "@/lib/default-accounts";
 import { publishRealtime } from "@/lib/realtime";
 import {
   ensureWebPushSchema,
@@ -47,6 +48,7 @@ export async function ensureNotificationsSchema(
     `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE`,
     `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE`,
     `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_reason VARCHAR(255)`,
+    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS push_sent_at TIMESTAMP WITH TIME ZONE`,
     `ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_recipient_user_id_fkey`,
   ];
 
@@ -158,12 +160,14 @@ export async function dispatchNotificationsRealtimeAndPush(
 ): Promise<{ delivered: number; attempted: number }> {
   await ensureNotificationsSchema(executor);
 
-  // 1. Broadcast SSE event immediately for all open browser tabs / active PWAs
-  await publishRealtime(
-    "notifications.updated",
-    options.resourceId || options.notificationId || options.type || "sync",
-    { skipWebPush: true },
-  ).catch(() => undefined);
+  // 1. Broadcast SSE event immediately when using the primary app DB pool
+  if (executor === (query as unknown as PushQueryExecutor)) {
+    await publishRealtime(
+      "notifications.updated",
+      options.resourceId || options.notificationId || options.type || "sync",
+      { skipWebPush: true },
+    ).catch(() => undefined);
+  }
 
   // 2. Locate Web Push device subscriptions for targeted users (or all subscribed users on broadcast)
   const targetUserIds = Array.from(new Set((options.recipientUserIds ?? []).filter(Boolean)));
@@ -177,16 +181,9 @@ export async function dispatchNotificationsRealtimeAndPush(
   }
 
   let subRows: SubRow[] = [];
-  if (targetUserIds.length > 0 && options.includeAdminAndGmRoles) {
-    const subRes = await executor<SubRow>(
-      `SELECT user_id, user_role, endpoint, p256dh, auth
-       FROM web_push_subscriptions
-       WHERE user_id = ANY($1::text[])
-          OR user_role IN ('admin', 'manager')`,
-      [targetUserIds],
-    ).catch(() => ({ rows: [] as SubRow[] }));
-    subRows = subRes.rows;
-  } else if (targetUserIds.length > 0) {
+  if (targetUserIds.length > 0) {
+    // Strictly target only the resolved recipient user IDs so excluded actors,
+    // deactivated admins, or single-user badge syncs never leak to other roles.
     const subRes = await executor<SubRow>(
       `SELECT user_id, user_role, endpoint, p256dh, auth
        FROM web_push_subscriptions
@@ -336,8 +333,8 @@ export async function notifyAdminsAndGeneralManagers(
     }
 
     const ins = await executor<{ id: string }>(
-      `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
-       VALUES ($1, $2::varchar, $3::text, $4::varchar, $5::jsonb)
+      `INSERT INTO notifications (recipient_user_id, title, message, type, metadata, push_sent_at)
+       VALUES ($1, $2::varchar, $3::text, $4::varchar, $5::jsonb, CURRENT_TIMESTAMP)
        RETURNING id::text AS id`,
       [
         recipientId,
@@ -378,6 +375,144 @@ export async function notifyAdminsAndGeneralManagers(
   };
 }
 
+export async function insertNotificationWithDedupe(
+  input: {
+    recipientUserId: string;
+    title: string;
+    message: string;
+    type: string;
+    dedupeKey?: string;
+    metadata?: Record<string, unknown>;
+    expiresAt?: string | null;
+    markPushSent?: boolean;
+  },
+  executor: PushQueryExecutor = query as unknown as PushQueryExecutor,
+): Promise<string | null> {
+  await ensureNotificationsSchema(executor);
+
+  const metadataPayload = {
+    ...(input.metadata ?? {}),
+    ...(input.dedupeKey ? { dedupeKey: input.dedupeKey } : {}),
+  };
+  const metadataJson = JSON.stringify(metadataPayload);
+
+  if (input.dedupeKey) {
+    const existing = await executor<{ id: string }>(
+      `SELECT id::text AS id
+       FROM notifications
+       WHERE recipient_user_id::text = $1::text
+         AND type = $2::varchar
+         AND metadata->>'dedupeKey' = $3::text
+       LIMIT 1`,
+      [input.recipientUserId, input.type.slice(0, 95), input.dedupeKey],
+    ).catch(() => ({ rows: [] as Array<{ id: string }> }));
+
+    if (existing.rows[0]?.id) {
+      return null;
+    }
+  }
+
+  const ins = await executor<{ id: string }>(
+    `INSERT INTO notifications (recipient_user_id, title, message, type, metadata, expires_at, push_sent_at)
+     VALUES ($1, $2::varchar, $3::text, $4::varchar, $5::jsonb, $6::timestamptz, CASE WHEN $7::boolean THEN CURRENT_TIMESTAMP ELSE NULL END)
+     RETURNING id::text AS id`,
+    [
+      input.recipientUserId,
+      input.title.slice(0, 250),
+      input.message,
+      input.type.slice(0, 95),
+      metadataJson,
+      input.expiresAt || null,
+      Boolean(input.markPushSent),
+    ],
+  ).catch((err) => {
+    console.warn("[notifications] Failed inserting deduplicated notification:", err);
+    return { rows: [] as Array<{ id: string }> };
+  });
+
+  return ins.rows[0]?.id ?? null;
+}
+
+export async function resolveNotificationRecipientIds(
+  session: { id: string; role: string; email?: string | null },
+  executor: PushQueryExecutor = query as unknown as PushQueryExecutor,
+): Promise<string[]> {
+  const ids = new Set<string>([String(session.id)]);
+  const sessionEmail = session.email?.trim().toLowerCase() ?? "";
+
+  // Only include a canonical built-in DEFAULT_* account ID if the active session
+  // IS that canonical account (by ID or email/alias), never for personal accounts
+  // sharing the same role.
+  for (const acct of DEFAULT_ROLE_ACCOUNTS) {
+    if (acct.role !== session.role) continue;
+    const emailMatches =
+      Boolean(sessionEmail) &&
+      (sessionEmail === acct.email.toLowerCase() ||
+        (acct.aliases ?? []).some((alias) => alias.toLowerCase() === sessionEmail));
+    if (String(session.id) === acct.id || emailMatches) {
+      ids.add(acct.id);
+    }
+  }
+
+  const linkedStaff = await executor<{ staff_id: string | null; user_id: string | null }>(
+    `SELECT id::text AS staff_id, user_id::text AS user_id
+     FROM staff_profiles
+     WHERE user_id::text = $1::text OR id::text = $1::text
+     LIMIT 2`,
+    [String(session.id)],
+  ).catch(() => ({ rows: [] as Array<{ staff_id: string | null; user_id: string | null }> }));
+
+  for (const row of linkedStaff.rows) {
+    if (row.staff_id) ids.add(row.staff_id);
+    if (row.user_id) ids.add(row.user_id);
+  }
+
+  return Array.from(ids);
+}
+
+export interface NotificationListRow {
+  id: string;
+  recipient_user_id?: string | null;
+  title: string;
+  message: string;
+  type: string;
+  read_at: string | null;
+  opened_at: string | null;
+  created_at: string;
+  metadata?: Record<string, unknown> | null;
+}
+
+export function deduplicateNotificationsForUser<T extends NotificationListRow>(
+  rows: T[],
+  primaryUserId: string,
+): T[] {
+  const chosenByKey = new Map<string, T>();
+
+  for (const row of rows) {
+    const rawDedupeKey =
+      row.metadata && typeof row.metadata.dedupeKey === "string"
+        ? row.metadata.dedupeKey.trim()
+        : "";
+    const key = rawDedupeKey
+      ? `dk:${row.type}:${rawDedupeKey}`
+      : `msg:${row.type}:${row.title}:${row.message}:${String(row.created_at ?? "").slice(0, 16)}`;
+
+    const existing = chosenByKey.get(key);
+    if (!existing) {
+      chosenByKey.set(key, row);
+      continue;
+    }
+
+    const existingIsPrimary = String(existing.recipient_user_id ?? "") === primaryUserId;
+    const candidateIsPrimary = String(row.recipient_user_id ?? "") === primaryUserId;
+    if (candidateIsPrimary && !existingIsPrimary) {
+      chosenByKey.set(key, row);
+    }
+  }
+
+  return Array.from(chosenByKey.values());
+}
+
 /**
  * Fans out Web Push alerts and current unread badge counts to subscribed devices
  * whenever any route inserts into `notifications` and publishes `notifications.updated`.
@@ -416,18 +551,21 @@ export async function pushRecentUnreadNotifications(
       message: string;
       type: string;
     }>(
-      `SELECT DISTINCT ON (recipient_user_id::text)
-         id::text AS id,
-         recipient_user_id::text AS user_id,
-         title,
-         message,
-         type
-       FROM notifications
-       WHERE recipient_user_id::text = ANY($1::text[])
-         AND read_at IS NULL
-         AND archived_at IS NULL
-         AND created_at >= CURRENT_TIMESTAMP - INTERVAL '60 seconds'
-       ORDER BY recipient_user_id::text, created_at DESC`,
+      `WITH claim AS (
+         SELECT DISTINCT ON (recipient_user_id::text) id
+         FROM notifications
+         WHERE recipient_user_id::text = ANY($1::text[])
+           AND read_at IS NULL
+           AND archived_at IS NULL
+           AND push_sent_at IS NULL
+           AND created_at >= CURRENT_TIMESTAMP - INTERVAL '60 seconds'
+         ORDER BY recipient_user_id::text, created_at DESC
+       )
+       UPDATE notifications n
+       SET push_sent_at = CURRENT_TIMESTAMP
+       FROM claim
+       WHERE n.id = claim.id
+       RETURNING n.id::text AS id, n.recipient_user_id::text AS user_id, n.title, n.message, n.type`,
       [userIds],
     ).catch(() => ({
       rows: [] as Array<{ id: string; user_id: string; title: string; message: string; type: string }>,

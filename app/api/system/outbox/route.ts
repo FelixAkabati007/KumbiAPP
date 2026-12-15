@@ -31,7 +31,7 @@ export async function POST() {
               CONCAT('Reservation ', marked.reservation_number, ' is due to check out in 20 minutes. Please ask the guest to prepare and leave the premises to avoid additional charges.'),
               'short_stay_checkout_reminder'
        FROM marked
-       JOIN users u ON u.role::text = 'reception' AND u.is_active = true
+       JOIN users u ON u.role::text = 'frontDesk' AND COALESCE(u.is_active, true) = true
        RETURNING id`,
     );
 

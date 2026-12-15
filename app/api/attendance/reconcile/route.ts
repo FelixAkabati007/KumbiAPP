@@ -121,14 +121,23 @@ export async function POST() {
     }
 
     if (created > 0) {
+      const dedupeKey = `attendance_absence:${yesterdayAccra}`;
       await query(
-        `INSERT INTO notifications (recipient_user_id, title, message, type)
+        `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
          SELECT u.id, 'Staff absence requires review',
            'A staff member was automatically marked absent after 24 hours without checking in. Review the attendance exception queue.',
-           'attendance_absence'
+           'attendance_absence',
+           $1::jsonb
          FROM users u
          WHERE u.role::text IN ('admin', 'manager', 'operationsManager', 'restaurantManager', 'hotelManager')
-           AND ${activeFlagExpr("u")}`,
+           AND ${activeFlagExpr("u")}
+           AND NOT EXISTS (
+             SELECT 1 FROM notifications n
+             WHERE n.recipient_user_id::text = u.id::text
+               AND n.type = 'attendance_absence'
+               AND n.metadata->>'dedupeKey' = $2::text
+           )`,
+        [JSON.stringify({ dedupeKey, reconciledDate: yesterdayAccra }), dedupeKey],
       ).catch(() => undefined);
       const { publishRealtime } = await import("@/lib/realtime");
       await publishRealtime("notifications.updated", "attendance_absence").catch(() => undefined);

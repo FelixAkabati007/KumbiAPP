@@ -121,7 +121,9 @@ export async function POST(request: NextRequest) {
     const notifTitle = `Stock Issue Reported: ${item.name}`;
     const notifMessage = `${reporterName} (${reporterRole}) reported ${quantity} ${item.unit} of ${item.name} as ${formattedReason}. Explanation: ${explanation}`;
 
+    const dedupeKey = `inventory_variance:${reportId}`;
     const notifMetadata = {
+      dedupeKey,
       varianceId: reportId,
       inventoryItemId,
       itemName: item.name,
@@ -136,8 +138,14 @@ export async function POST(request: NextRequest) {
       try {
         await query(
           `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
-           VALUES ($1, $2, $3, 'inventory_variance', $4)`,
-          [manager.id, notifTitle, notifMessage, JSON.stringify(notifMetadata)]
+           SELECT $1, $2, $3, 'inventory_variance', $4
+           WHERE NOT EXISTS (
+             SELECT 1 FROM notifications n
+             WHERE n.recipient_user_id::text = $1::text
+               AND n.type = 'inventory_variance'
+               AND n.metadata->>'dedupeKey' = $5::text
+           )`,
+          [manager.id, notifTitle, notifMessage, JSON.stringify(notifMetadata), dedupeKey]
         );
       } catch {
         await query(

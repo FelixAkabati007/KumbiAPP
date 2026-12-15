@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { activeFlagExpr } from "@/lib/db/user-sql";
 import { getSession } from "@/lib/auth";
 import { managementRoles, type UserRole } from "@/lib/roles";
 
@@ -65,11 +66,28 @@ export async function POST(request: Request) {
      VALUES ($1, $2, $3::date, $4::date, $5, $6) RETURNING *`,
     [session.id, body.leaveType, body.startDate, body.endDate, body.reason.trim().slice(0, 2000), body.medicalReportPath || null],
   );
+  const leaveId = String(result.rows[0]?.id ?? "");
+  const dedupeKey = `leave_request:${leaveId}`;
   await query(
-    `INSERT INTO notifications (recipient_user_id, title, message, type)
-     SELECT id, 'New leave request', $1, 'leave_request'
-     FROM users WHERE role = ANY($2::text[])`,
-    [`A staff member submitted a ${body.leaveType} leave request from ${body.startDate} to ${body.endDate}.`, managementRoles],
+    `INSERT INTO notifications (recipient_user_id, title, message, type, metadata)
+     SELECT u.id, 'New leave request', $1, 'leave_request', $4::jsonb
+     FROM users u
+     WHERE u.role::text = ANY($2::text[])
+       AND u.id::text <> $3::text
+       AND ${activeFlagExpr("u")}
+       AND NOT EXISTS (
+         SELECT 1 FROM notifications n
+         WHERE n.recipient_user_id::text = u.id::text
+           AND n.type = 'leave_request'
+           AND n.metadata->>'dedupeKey' = $5::text
+       )`,
+    [
+      `A staff member submitted a ${body.leaveType} leave request from ${body.startDate} to ${body.endDate}.`,
+      managementRoles,
+      session.id,
+      JSON.stringify({ dedupeKey, leaveRequestId: leaveId }),
+      dedupeKey,
+    ],
   );
   const { publishRealtime } = await import("@/lib/realtime");
   await publishRealtime("notifications.updated", String(result.rows[0]?.id ?? "leave_request")).catch(() => undefined);

@@ -19,6 +19,7 @@ interface NotificationItem {
   read_at: string | null;
   opened_at: string | null;
   created_at: string;
+  metadata?: { dedupeKey?: string } | null;
 }
 
 interface NotificationsResponse {
@@ -168,12 +169,23 @@ export function GlobalNotificationSync() {
       return;
     }
 
-    const unreadNew = notifications.filter(
+    const rawUnreadNew = notifications.filter(
       (item) =>
         !item.read_at &&
         !seenNotificationIds.current.has(item.id) &&
         !hasAlertedInSessionStorage(item.id)
     );
+    const seenBatchKeys = new Set<string>();
+    const unreadNew = rawUnreadNew.filter((item) => {
+      const dk = item.metadata?.dedupeKey?.trim();
+      const key = dk ? `${item.type}:${dk}` : item.id;
+      if (seenBatchKeys.has(key)) {
+        seenNotificationIds.current.add(item.id);
+        return false;
+      }
+      seenBatchKeys.add(key);
+      return true;
+    });
 
     if (unreadNew.length > 0) {
       unreadNew.forEach((item) => {
@@ -203,7 +215,7 @@ export function GlobalNotificationSync() {
               body: item.message,
               icon: "/favicon.ico?size=192",
               badge: "/favicon.ico?size=192",
-              tag: item.id,
+              tag: `kumbi-notif-${item.id}`,
             });
           } catch {
             // ignore

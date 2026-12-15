@@ -3,41 +3,15 @@ import { getSession } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { ensureTopUpReviewSchema } from "@/lib/db/ensure-topup-schema";
 import {
-  DEFAULT_ADMIN_USER_ID,
-  DEFAULT_GENERAL_MANAGER_USER_ID,
+  deduplicateNotificationsForUser,
   dispatchNotificationsRealtimeAndPush,
   ensureNotificationsSchema,
+  resolveNotificationRecipientIds,
+  type NotificationListRow,
 } from "@/lib/server-notifications";
-import { DEFAULT_ROLE_ACCOUNTS } from "@/lib/default-accounts";
 import { maybeDispatchDueWorkforceReminders } from "@/lib/workforce-schedule";
 
 export const dynamic = "force-dynamic";
-
-async function getRecipientCandidateIds(session: { id: string; role: string; email?: string | null }): Promise<string[]> {
-  const ids = new Set<string>([String(session.id)]);
-  if (session.role === "admin") ids.add(DEFAULT_ADMIN_USER_ID);
-  if (session.role === "manager") ids.add(DEFAULT_GENERAL_MANAGER_USER_ID);
-
-  const defaultForRole = DEFAULT_ROLE_ACCOUNTS.find((acct) => acct.role === session.role);
-  if (defaultForRole && (!session.email || session.email.toLowerCase() === defaultForRole.email.toLowerCase())) {
-    ids.add(defaultForRole.id);
-  }
-
-  const linkedStaff = await query<{ staff_id: string | null; user_id: string | null }>(
-    `SELECT id::text AS staff_id, user_id::text AS user_id
-     FROM staff_profiles
-     WHERE user_id::text = $1::text OR id::text = $1::text
-     LIMIT 2`,
-    [String(session.id)],
-  ).catch(() => ({ rows: [] as Array<{ staff_id: string | null; user_id: string | null }> }));
-
-  for (const row of linkedStaff.rows) {
-    if (row.staff_id) ids.add(row.staff_id);
-    if (row.user_id) ids.add(row.user_id);
-  }
-
-  return Array.from(ids);
-}
 
 export async function GET() {
   const session = await getSession();
@@ -48,7 +22,7 @@ export async function GET() {
     ensureTopUpReviewSchema(),
     maybeDispatchDueWorkforceReminders(),
   ]);
-  const candidateIds = await getRecipientCandidateIds(session);
+  const candidateIds = await resolveNotificationRecipientIds(session);
 
   await query(
     `INSERT INTO notification_logs (notification_id, recipient_user_id, title, message, type, created_at, opened_at, archived_at, archived_reason)
@@ -72,41 +46,31 @@ export async function GET() {
     [candidateIds],
   ).catch(() => null);
 
-  const [result, countResult] = await Promise.all([
-    query(
-      `SELECT id, title, message, type, read_at, opened_at, created_at, metadata
+  const result = await query<NotificationListRow>(
+    `SELECT id::text AS id, recipient_user_id::text AS recipient_user_id, title, message, type, read_at, opened_at, created_at, metadata
+     FROM notifications
+     WHERE recipient_user_id::text = ANY($1::text[])
+       AND archived_at IS NULL
+     ORDER BY created_at DESC
+     LIMIT 150`,
+    [candidateIds],
+  ).catch(async () =>
+    query<NotificationListRow>(
+      `SELECT id::text AS id, recipient_user_id::text AS recipient_user_id, title, message, type, read_at, opened_at, created_at
        FROM notifications
        WHERE recipient_user_id::text = ANY($1::text[])
          AND archived_at IS NULL
        ORDER BY created_at DESC
-       LIMIT 100`,
+       LIMIT 150`,
       [candidateIds],
-    ).catch(async () =>
-      query(
-        `SELECT id, title, message, type, read_at, opened_at, created_at
-         FROM notifications
-         WHERE recipient_user_id::text = ANY($1::text[])
-           AND archived_at IS NULL
-         ORDER BY created_at DESC
-         LIMIT 100`,
-        [candidateIds],
-      ),
     ),
-    query<{ unread_count: number }>(
-      `SELECT COUNT(*)::int AS unread_count
-       FROM notifications
-       WHERE recipient_user_id::text = ANY($1::text[])
-         AND read_at IS NULL
-         AND archived_at IS NULL`,
-      [candidateIds],
-    ).catch(() => ({ rows: [{ unread_count: 0 }] })),
-  ]);
+  );
 
-  const fallbackUnread = result.rows.filter((r) => !r.read_at).length;
-  const unreadCount = Math.max(Number(countResult.rows[0]?.unread_count ?? 0), fallbackUnread);
+  const notifications = deduplicateNotificationsForUser(result.rows, String(session.id)).slice(0, 100);
+  const unreadCount = notifications.filter((r) => !r.read_at).length;
 
   return NextResponse.json(
-    { notifications: result.rows, unreadCount },
+    { notifications, unreadCount },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
@@ -116,7 +80,7 @@ export async function PATCH(request: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   await ensureNotificationsSchema();
-  const candidateIds = await getRecipientCandidateIds(session);
+  const candidateIds = await resolveNotificationRecipientIds(session);
 
   const body = (await request.json().catch(() => null)) as {
     id?: string;
@@ -134,7 +98,7 @@ export async function PATCH(request: Request) {
       [candidateIds],
     );
   } else if (body?.id) {
-    await query(
+    const updated = await query<{ dedupe_key: string | null; notif_type: string | null }>(
       `UPDATE notifications
        SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP),
            read = true,
@@ -142,16 +106,34 @@ export async function PATCH(request: Request) {
            expires_at = COALESCE(expires_at, CURRENT_TIMESTAMP + INTERVAL '30 days')
        WHERE id::text = $1::text
          AND recipient_user_id::text = ANY($2::text[])
-         AND archived_at IS NULL`,
+         AND archived_at IS NULL
+       RETURNING metadata->>'dedupeKey' AS dedupe_key, type AS notif_type`,
       [body.id, candidateIds],
     );
+
+    const dedupeKey = updated.rows[0]?.dedupe_key;
+    const notifType = updated.rows[0]?.notif_type;
+    if (dedupeKey && notifType) {
+      await query(
+        `UPDATE notifications
+         SET read_at = COALESCE(read_at, CURRENT_TIMESTAMP),
+             read = true,
+             opened_at = COALESCE(opened_at, CURRENT_TIMESTAMP),
+             expires_at = COALESCE(expires_at, CURRENT_TIMESTAMP + INTERVAL '30 days')
+         WHERE recipient_user_id::text = ANY($1::text[])
+           AND type = $2::varchar
+           AND metadata->>'dedupeKey' = $3::text
+           AND archived_at IS NULL`,
+        [candidateIds, notifType, dedupeKey],
+      ).catch(() => null);
+    }
   } else {
     return NextResponse.json({ error: "Provide id or markAllRead" }, { status: 400 });
   }
 
   await dispatchNotificationsRealtimeAndPush({
-    recipientUserIds: candidateIds,
-    includeAdminAndGmRoles: session.role === "admin" || session.role === "manager",
+    recipientUserIds: [session.id],
+    includeAdminAndGmRoles: false,
     silent: true,
     type: "badge_sync",
     resourceId: body?.id || session.id,
@@ -188,8 +170,8 @@ export async function POST(request: Request) {
     opened_at: string | null;
     created_at: string;
   }>(
-    `INSERT INTO notifications (recipient_user_id, title, message, type)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO notifications (recipient_user_id, title, message, type, push_sent_at)
+     VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP)
      RETURNING id, title, message, type, read_at, opened_at, created_at`,
     [session.id, title, message, notifType],
   );
