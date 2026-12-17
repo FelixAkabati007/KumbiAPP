@@ -91,22 +91,20 @@ export async function POST(
       }));
       const preparedStock = await lockAndValidateDirectPosStock(client, deductibleItems);
 
-      for (const item of deductibleItems) {
-        await deductSingleOrderItemInventory(client, item, {
-          preparedStock,
-          orderNumber: requestId || orderNumberForMovement,
-          orderId: String(folio.id),
-          actorId: toSafeUuid(session.id),
-          sourceType: "hotel_restaurant_order",
-        });
-      }
-
       const total = selected.reduce((sum, item) => sum + Number(item.menuItem.price) * item.quantity, 0);
       const taxes = calculateTaxes(total, await getTaxConfiguration(), "rooms");
       const taxedTotal = roundMoney(taxes.total);
       const authorizationResult = await client.query(`SELECT id, status, valid_from, valid_until, folio_waived, approved_amount, COALESCE((SELECT SUM(amount_used) FROM complimentary_authorization_usage WHERE authorization_id = ca.id), 0) AS used_amount FROM complimentary_authorizations ca WHERE ca.reservation_id::text = $1::text AND ca.status = 'active' AND ca.valid_from <= NOW() AND ca.valid_until > NOW() AND ca.folio_waived = true AND ca.scope IN ('restaurant', 'both') ORDER BY ca.created_at DESC LIMIT 1 FOR UPDATE`, [params.data.reservationId]);
       const authorization = authorizationResult.rows[0];
-      const isWaived = Boolean(authorization && new Date(authorization.valid_until) > new Date() && Number(authorization.approved_amount) - Number(authorization.used_amount) >= taxedTotal);
+      const approvedCap = Number(authorization?.approved_amount || 0);
+      const hasRemainingBudget =
+        approvedCap <= 0 ||
+        approvedCap - Number(authorization?.used_amount || 0) >= taxedTotal;
+      const isWaived = Boolean(
+        authorization &&
+          new Date(authorization.valid_until) > new Date() &&
+          hasRemainingBudget,
+      );
       const paidAtOrderTotal = isWaived ? 0 : taxedTotal;
       const orderNumber = orderNumberForMovement;
       const customerName = `${folioDetails.first_name} ${folioDetails.last_name}`;
@@ -144,6 +142,16 @@ export async function POST(
            VALUES ($1, $2, $3, $4, $5, $6, 'pending', NULL, $7)`,
           [orderId, item.menuItem.id, item.menuItem.name, item.menuItem.price, item.menuItem.category_slug || "food", item.quantity, `Room ${folioDetails.room_number || "N/A"} · Guest folio`]
         );
+      }
+
+      for (const item of deductibleItems) {
+        await deductSingleOrderItemInventory(client, item, {
+          preparedStock,
+          orderNumber,
+          orderId: String(orderId),
+          actorId: toSafeUuid(session.id),
+          sourceType: "hotel_restaurant_order",
+        });
       }
 
       if (isWaived) {
