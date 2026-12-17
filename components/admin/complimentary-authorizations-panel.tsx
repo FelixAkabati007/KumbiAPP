@@ -63,14 +63,29 @@ export function ComplimentaryAuthorizationsPanel() {
     Array<{
       id: string;
       room_number: string;
+      room_type_id?: string;
       room_type_name: string;
       status: string;
       price: number;
     }>
   >([]);
+  const [pendingReservations, setPendingReservations] = useState<
+    Array<{
+      id: string;
+      reservation_number: string;
+      first_name: string;
+      last_name: string;
+      room_type_id: string;
+      room_type_name: string;
+      room_id?: string | null;
+      assigned_room_number?: string | null;
+      is_vip?: boolean;
+    }>
+  >([]);
+  const [linkedReservationId, setLinkedReservationId] = useState("");
   const [roomId, setRoomId] = useState("");
   const [stayNights, setStayNights] = useState("1");
-  const [activateStay, setActivateStay] = useState(true);
+  const [activateStay, setActivateStay] = useState(false);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<
@@ -119,15 +134,31 @@ export function ComplimentaryAuthorizationsPanel() {
     }
   };
 
-  useEffect(() => {
-    void load();
-    const refresh = window.setInterval(() => {
-      if (document.visibilityState === "visible") void load();
-    }, 5000);
+  const loadOptions = () => {
     void fetch("/api/hotels/rooms?status=available,dirty,cleaning")
       .then((response) => (response.ok ? response.json() : []))
       .then((data) => setRooms(Array.isArray(data) ? data : []));
-    return () => window.clearInterval(refresh);
+    void fetch("/api/hotels/reservations?status=confirmed")
+      .then((response) => (response.ok ? response.json() : []))
+      .then((data) =>
+        setPendingReservations(
+          Array.isArray(data) ? data.filter((r) => !r.is_vip) : [],
+        ),
+      );
+  };
+
+  useEffect(() => {
+    void load();
+    loadOptions();
+    const refresh = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 5000);
+    const handleReservationRefresh = () => loadOptions();
+    window.addEventListener("reservationUpdated", handleReservationRefresh);
+    return () => {
+      window.clearInterval(refresh);
+      window.removeEventListener("reservationUpdated", handleReservationRefresh);
+    };
   }, []);
 
   const viewAuthorization = async (id: string) => {
@@ -180,9 +211,10 @@ export function ComplimentaryAuthorizationsPanel() {
         validUntil,
         reason,
         ceoReference: reference,
+        reservationId: linkedReservationId || undefined,
         roomId: roomId || undefined,
-        stayNights: roomId ? Number(stayNights) : undefined,
-        activateStay,
+        stayNights: roomId && !linkedReservationId ? Number(stayNights) : undefined,
+        activateStay: Boolean(roomId && !linkedReservationId && activateStay),
       }),
     });
     const data = (await response.json().catch(() => ({}))) as Authorization & { error?: string };
@@ -190,10 +222,13 @@ export function ComplimentaryAuthorizationsPanel() {
       setMessage(data.error || "Unable to create authorization");
     else {
       const createdWithRoom = Boolean(roomId);
-      const checkedInNow = Boolean(roomId && activateStay);
+      const checkedInNow = Boolean(roomId && !linkedReservationId && activateStay);
+      const wasLinkedExisting = Boolean(linkedReservationId);
       setGuestName("");
+      setLinkedReservationId("");
       setRoomId("");
       setStayNights("1");
+      setActivateStay(false);
       setValidUntil(() => {
         const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
         const local = new Date(
@@ -206,9 +241,11 @@ export function ComplimentaryAuthorizationsPanel() {
       setMessage(
         checkedInNow
           ? "VIP authorization created and guest checked into the assigned room with accommodation exempted."
-          : createdWithRoom
-            ? "VIP authorization created. The assigned room and VIP / Complimentary Exemption payment option are ready in Check-In."
-            : "Authorization created and available for VIP / Complimentary Exemption in Check-In.",
+          : wasLinkedExisting
+            ? "VIP authorization linked to the existing reservation with Exemption payment method ready in Check-In."
+            : createdWithRoom
+              ? "VIP authorization created. The assigned room and VIP / Complimentary Exemption payment option are ready in Check-In."
+              : "Authorization created and available for VIP / Complimentary Exemption in Check-In.",
       );
       window.dispatchEvent(new Event("reservationUpdated"));
       window.dispatchEvent(new CustomEvent("complimentaryAuthorizationUpdated", { detail: data }));
@@ -272,19 +309,58 @@ export function ComplimentaryAuthorizationsPanel() {
             <option value="event">Event Organization</option>
           </select>
           <select
+            aria-label="Link existing confirmed reservation"
+            className="h-10 min-w-0 rounded-md border bg-background px-3 text-sm"
+            value={linkedReservationId}
+            onChange={(event) => {
+              const nextResId = event.target.value;
+              setLinkedReservationId(nextResId);
+              const matched = pendingReservations.find((r) => r.id === nextResId);
+              if (matched) {
+                setGuestName(`${matched.first_name} ${matched.last_name}`.trim());
+                setRoomId(matched.room_id || "");
+                setActivateStay(false);
+              } else {
+                setRoomId("");
+              }
+            }}
+          >
+            <option value="">New / unlinked VIP guest</option>
+            {pendingReservations.map((res) => (
+              <option key={res.id} value={res.id}>
+                {res.reservation_number} · {res.first_name} {res.last_name} · {res.room_type_name}
+                {res.assigned_room_number ? ` (Room ${res.assigned_room_number})` : ""}
+              </option>
+            ))}
+          </select>
+          <select
             aria-label="VIP room"
             className="h-10 min-w-0 rounded-md border bg-background px-3 text-sm"
             value={roomId}
             onChange={(event) => setRoomId(event.target.value)}
+            disabled={Boolean(
+              linkedReservationId &&
+                pendingReservations.find((r) => r.id === linkedReservationId)?.room_id,
+            )}
           >
-            <option value="">No room stay / link later</option>
-            {rooms.map((room) => (
-              <option key={room.id} value={room.id}>
-                Room {room.room_number} · {room.room_type_name} · {room.status}
-              </option>
-            ))}
+            <option value="">
+              {linkedReservationId
+                ? "Assign room at check-in (or pick matching room)"
+                : "No room stay / link later"}
+            </option>
+            {rooms
+              .filter((room) => {
+                if (!linkedReservationId) return true;
+                const linkedRes = pendingReservations.find((r) => r.id === linkedReservationId);
+                return !linkedRes || !room.room_type_id || room.room_type_id === linkedRes.room_type_id;
+              })
+              .map((room) => (
+                <option key={room.id} value={room.id}>
+                  Room {room.room_number} · {room.room_type_name} · {room.status}
+                </option>
+              ))}
           </select>
-          {roomId && (
+          {roomId && !linkedReservationId && (
             <Input
               aria-label="Stay nights"
               type="number"
@@ -295,7 +371,7 @@ export function ComplimentaryAuthorizationsPanel() {
               placeholder="Number of nights"
             />
           )}
-          {roomId && (
+          {roomId && !linkedReservationId && (
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

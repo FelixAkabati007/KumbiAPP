@@ -157,4 +157,68 @@ describe("complimentary authorization guest creation & RBAC", () => {
     );
     expect(adminRevoke.status).toBe(200);
   });
+
+  it("links an existing confirmed reservation cleanly and waives room charges for hotel/both scopes", async () => {
+    const route = await import("@/app/api/admin/complimentary-authorizations/route");
+    const futureIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+    mockGetSession.mockResolvedValue({ id: "fd1", role: "frontDesk", email: "fd@test.com" });
+    mockQuery
+      // SELECT existing confirmed reservation
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ id: "res-existing", guest_id: "g-1", room_id: "room-5", room_type_id: "rt-1" }],
+      })
+      // UPDATE guests SET is_vip = true
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+      // INSERT complimentary_authorizations
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [
+          {
+            id: "auth-linked",
+            guest_name: "Mr. Frimpong",
+            scope: "both",
+            reservation_id: "res-existing",
+            room_id: "room-5",
+            stay_nights: null,
+            room_waived: true,
+            folio_waived: true,
+            approved_amount: "0",
+            valid_until: futureIso,
+            reason: "Existing VIP booking",
+            ceo_reference: "CEO-1",
+            status: "active",
+            created_at: new Date().toISOString(),
+          },
+        ],
+      })
+      // INSERT complimentary_authorization_audit
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+
+    const res = await route.POST(
+      new Request("http://localhost/api/admin/complimentary-authorizations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          guestName: "Mr. Frimpong",
+          scope: "both",
+          reservationId: "res-existing",
+          roomId: "room-5",
+          validUntil: futureIso,
+          reason: "Existing VIP booking",
+          ceoReference: "CEO-1",
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body).toMatchObject({
+      id: "auth-linked",
+      reservation_id: "res-existing",
+      room_id: "room-5",
+      room_waived: true,
+    });
+  });
 });

@@ -104,16 +104,61 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
-    if (roomId && (!Number.isInteger(nights) || nights < 1 || nights > 90)) {
+    if (roomId && !reservationId && (!Number.isInteger(nights) || nights < 1 || nights > 90)) {
       return NextResponse.json(
         { error: "Stay nights must be between 1 and 90" },
         { status: 400 },
       );
     }
 
+    const waivesRoom = Boolean(roomId) || scope === "hotel" || scope === "both";
+
     const result = await transaction(async (client) => {
       let linkedReservationId = reservationId || null;
-      if (roomId && !linkedReservationId) {
+      let effectiveRoomId: string | null = roomId || null;
+      if (linkedReservationId) {
+        const existingRes = await client.query<{
+          id: string;
+          guest_id: string;
+          room_id: string | null;
+          room_type_id: string;
+        }>(
+          `SELECT id, guest_id, room_id, room_type_id
+           FROM reservations
+           WHERE id = $1::uuid AND status IN ('confirmed', 'pending')
+           FOR UPDATE`,
+          [linkedReservationId],
+        );
+        if (existingRes.rowCount !== 1) {
+          throw new Error("Selected reservation is not available for VIP authorization");
+        }
+        const targetRes = existingRes.rows[0];
+        await client.query(`UPDATE guests SET is_vip = true WHERE id = $1::uuid`, [
+          targetRes.guest_id,
+        ]);
+        if (targetRes.room_id) {
+          effectiveRoomId = targetRes.room_id;
+        } else if (roomId) {
+          const roomCheck = await client.query<{ id: string; room_type_id: string; status: string }>(
+            `SELECT id, room_type_id, status FROM rooms WHERE id = $1::uuid AND is_active = true FOR UPDATE`,
+            [roomId],
+          );
+          if (
+            !roomCheck.rows[0] ||
+            !["available", "dirty", "cleaning"].includes(roomCheck.rows[0].status)
+          ) {
+            throw new Error("Selected room is not available");
+          }
+          if (roomCheck.rows[0].room_type_id !== targetRes.room_type_id) {
+            throw new Error("Selected room does not match the linked reservation room type");
+          }
+          await client.query(
+            `UPDATE reservations SET room_id = $1::uuid, updated_at = now() WHERE id = $2::uuid`,
+            [roomId, linkedReservationId],
+          );
+          effectiveRoomId = roomId;
+        }
+      } else if (roomId && !linkedReservationId) {
         const room = await client.query(
           `SELECT r.id, r.room_type_id, r.status, COALESCE(r.price, rt.base_price) AS nightly_rate FROM rooms r JOIN room_types rt ON rt.id = r.room_type_id WHERE r.id = $1 AND r.is_active = true FOR UPDATE`,
           [roomId],
@@ -176,9 +221,9 @@ export async function POST(request: Request) {
           scope,
           linkedReservationId,
           orderId || null,
-          roomId || null,
-          roomId ? nights : null,
-          Boolean(roomId),
+          effectiveRoomId,
+          effectiveRoomId && !reservationId ? nights : null,
+          waivesRoom,
           scope === "restaurant" || scope === "both",
           calculatedAmount,
           validUntil,
@@ -192,20 +237,21 @@ export async function POST(request: Request) {
         [
           inserted.rows[0].id,
           auth.session.id,
-          activateStay
+          activateStay && !reservationId
             ? "authorized_and_checked_in"
             : linkedReservationId
               ? "authorized_and_booked"
               : "authorized",
           JSON.stringify({
-            roomId: roomId || null,
-            stayNights: roomId ? nights : null,
+            roomId: effectiveRoomId,
+            stayNights: effectiveRoomId && !reservationId ? nights : null,
             scope,
-            activateStay: Boolean(activateStay),
+            activateStay: Boolean(activateStay && !reservationId),
+            linkedExistingReservation: Boolean(reservationId),
           }),
         ],
       );
-      if (activateStay && roomId && linkedReservationId) {
+      if (activateStay && !reservationId && roomId && linkedReservationId) {
         await client.query(
           `INSERT INTO public.complimentary_authorization_usage (authorization_id, transaction_id, applied_by, transaction_type, amount_used, note)
            SELECT $1::uuid, $2::uuid, $3::uuid, 'hotel',
