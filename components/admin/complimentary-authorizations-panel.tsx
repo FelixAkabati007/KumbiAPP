@@ -185,10 +185,12 @@ export function ComplimentaryAuthorizationsPanel() {
         activateStay,
       }),
     });
-    const data = (await response.json().catch(() => ({}))) as { error?: string };
+    const data = (await response.json().catch(() => ({}))) as Authorization & { error?: string };
     if (!response.ok)
       setMessage(data.error || "Unable to create authorization");
     else {
+      const createdWithRoom = Boolean(roomId);
+      const checkedInNow = Boolean(roomId && activateStay);
       setGuestName("");
       setRoomId("");
       setStayNights("1");
@@ -202,8 +204,14 @@ export function ComplimentaryAuthorizationsPanel() {
       setReason("");
       setReference("");
       setMessage(
-        "Authorization created and available for controlled application.",
+        checkedInNow
+          ? "VIP authorization created and guest checked into the assigned room with accommodation exempted."
+          : createdWithRoom
+            ? "VIP authorization created. The assigned room and VIP / Complimentary Exemption payment option are ready in Check-In."
+            : "Authorization created and available for VIP / Complimentary Exemption in Check-In.",
       );
+      window.dispatchEvent(new Event("reservationUpdated"));
+      window.dispatchEvent(new CustomEvent("complimentaryAuthorizationUpdated", { detail: data }));
       await load();
     }
     setSaving(false);

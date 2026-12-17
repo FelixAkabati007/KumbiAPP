@@ -48,11 +48,52 @@ export async function GET(request: NextRequest) {
     const endDate = searchParams.get("endDate");
 
     let sql = `
-      SELECT r.*, bg.booking_reference as group_booking_reference, g.first_name, g.last_name, g.email, g.phone, rt.name as room_type_name
+      SELECT r.*, bg.booking_reference as group_booking_reference,
+             g.first_name, g.last_name, g.email, g.phone,
+             rt.name as room_type_name,
+             rm.room_number AS assigned_room_number,
+             rm.floor AS assigned_room_floor,
+             COALESCE(ca.id, NULL) AS vip_authorization_id,
+             COALESCE(ca.room_waived, false) AS vip_room_waived,
+             COALESCE(ca.folio_waived, false) AS vip_folio_waived,
+             ca.scope AS vip_scope,
+             ca.reason AS vip_reason,
+             ca.ceo_reference AS vip_ceo_reference,
+             ca.valid_until AS vip_valid_until,
+             (ca.id IS NOT NULL AND ca.room_waived = true) AS is_vip,
+             unlinked_ca.id AS unlinked_vip_authorization_id,
+             unlinked_ca.scope AS unlinked_vip_scope,
+             unlinked_ca.reason AS unlinked_vip_reason,
+             unlinked_ca.ceo_reference AS unlinked_vip_ceo_reference,
+             unlinked_ca.valid_until AS unlinked_vip_valid_until,
+             COALESCE(unlinked_ca.room_waived, unlinked_ca.scope IN ('hotel', 'both')) AS unlinked_vip_room_waived
       FROM reservations r
       LEFT JOIN booking_groups bg ON bg.id = r.booking_group_id
       JOIN guests g ON r.guest_id = g.id
       JOIN room_types rt ON r.room_type_id = rt.id
+      LEFT JOIN rooms rm ON r.room_id = rm.id
+      LEFT JOIN LATERAL (
+        SELECT id, scope, room_waived, folio_waived, reason, ceo_reference, valid_until
+        FROM complimentary_authorizations
+        WHERE reservation_id = r.id
+          AND status = 'active'
+          AND valid_from <= now()
+          AND valid_until > now()
+        ORDER BY created_at DESC
+        LIMIT 1
+      ) ca ON true
+      LEFT JOIN LATERAL (
+        SELECT id, scope, room_waived, reason, ceo_reference, valid_until
+        FROM complimentary_authorizations
+        WHERE reservation_id IS NULL
+          AND status = 'active'
+          AND valid_from <= now()
+          AND valid_until > now()
+          AND scope IN ('hotel', 'both')
+          AND LOWER(TRIM(guest_name)) = LOWER(TRIM(concat_ws(' ', g.first_name, g.last_name)))
+        ORDER BY created_at DESC
+        LIMIT 1
+      ) unlinked_ca ON true
     `;
     const params: (string | undefined)[] = [];
     const conditions: string[] = [];

@@ -146,12 +146,26 @@ export async function POST(request: Request) {
         linkedReservationId = reservation.rows[0].id;
         if (activateStay) {
           await client.query(
-            `UPDATE reservations SET status = 'checked_in', updated_at = now() WHERE id = $1`,
+            `UPDATE reservations SET status = 'checked_in', check_in_at = now(), updated_at = now() WHERE id = $1`,
             [linkedReservationId],
           );
           await client.query(
             `UPDATE rooms SET status = 'occupied', current_guest_id = $1, updated_at = now() WHERE id = $2`,
             [guest.rows[0].id, roomId],
+          );
+          await client.query(
+            `INSERT INTO guest_folios (reservation_id, room_charge, total_charges, paid_amount, balance)
+             SELECT $1::uuid, 0, 0, 0, 0
+             WHERE NOT EXISTS (SELECT 1 FROM guest_folios WHERE reservation_id = $1::uuid)`,
+            [linkedReservationId],
+          );
+          await client.query(
+            `INSERT INTO guest_folio_items (reservation_id, folio_id, category, description, quantity, unit_amount, total_amount, source_type, source_id)
+             SELECT $1::uuid, gf.id, 'room', 'VIP Complimentary Room Accommodation', 1, 0, 0, 'check_in', $2::text
+             FROM guest_folios gf
+             WHERE gf.reservation_id = $1::uuid
+               AND NOT EXISTS (SELECT 1 FROM guest_folio_items WHERE reservation_id = $1::uuid AND source_type = 'check_in')`,
+            [linkedReservationId, String(linkedReservationId)],
           );
         }
       }
@@ -191,6 +205,16 @@ export async function POST(request: Request) {
           }),
         ],
       );
+      if (activateStay && roomId && linkedReservationId) {
+        await client.query(
+          `INSERT INTO public.complimentary_authorization_usage (authorization_id, transaction_id, applied_by, transaction_type, amount_used, note)
+           SELECT $1::uuid, $2::uuid, $3::uuid, 'hotel',
+             COALESCE(r.total_price, rt.base_price * GREATEST(1, $4::int)),
+             'Room charge waived at immediate VIP check-in'
+           FROM reservations r JOIN room_types rt ON rt.id = r.room_type_id WHERE r.id = $2::uuid`,
+          [inserted.rows[0].id, linkedReservationId, auth.session.id, Math.max(1, nights || 1)],
+        );
+      }
       await recordFinancialLedgerEntry(client, {
         eventKey: `vip-authorization:${inserted.rows[0].id}`,
         amount: calculatedAmount,

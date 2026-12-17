@@ -65,6 +65,21 @@ interface CheckInData {
   check_out_date: string;
   room_type_id: string;
   room_type_name: string;
+  room_id?: string | null;
+  assigned_room_number?: string | null;
+  assigned_room_floor?: number | null;
+  source?: string | null;
+  is_vip?: boolean;
+  vip_authorization_id?: string | null;
+  vip_scope?: string | null;
+  vip_reason?: string | null;
+  vip_ceo_reference?: string | null;
+  vip_valid_until?: string | null;
+  unlinked_vip_authorization_id?: string | null;
+  unlinked_vip_scope?: string | null;
+  unlinked_vip_reason?: string | null;
+  unlinked_vip_ceo_reference?: string | null;
+  unlinked_vip_valid_until?: string | null;
   number_of_guests: number;
   special_requests?: string;
 }
@@ -149,7 +164,9 @@ function CheckInPage() {
     useState<CheckInData | null>(null);
   const [availableRooms, setAvailableRooms] = useState<AvailableRoom[]>([]);
   const [selectedRoomId, setSelectedRoomId] = useState("");
-  const [preCheckInPaymentMethod, setPreCheckInPaymentMethod] = useState<"cash" | "card" | "mobile" | "">("");
+  const [preCheckInPaymentMethod, setPreCheckInPaymentMethod] = useState<
+    "cash" | "card" | "mobile" | "complimentary" | ""
+  >("");
   const [loadingRooms, setLoadingRooms] = useState(false);
 
   // Checkout dialog state
@@ -266,8 +283,31 @@ function CheckInPage() {
   useEffect(() => {
     fetchReservations();
     fetchCheckedInGuests();
+    const handleRefresh = () => {
+      void fetchReservations();
+      void fetchCheckedInGuests();
+    };
+    window.addEventListener("reservationUpdated", handleRefresh);
+    window.addEventListener("complimentaryAuthorizationUpdated", handleRefresh);
+    return () => {
+      window.removeEventListener("reservationUpdated", handleRefresh);
+      window.removeEventListener("complimentaryAuthorizationUpdated", handleRefresh);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!selectedReservation) return;
+    const latest = reservations.find((r) => r.id === selectedReservation.id);
+    if (!latest) return;
+    setSelectedReservation(latest);
+    if (latest.room_id && !selectedRoomId) {
+      setSelectedRoomId(latest.room_id);
+    }
+    if ((latest.is_vip || latest.unlinked_vip_authorization_id) && !preCheckInPaymentMethod) {
+      setPreCheckInPaymentMethod("complimentary");
+    }
+  }, [reservations, selectedReservation?.id]);
 
   const handleSearch = (value: string) => {
     setSearchTerm(value);
@@ -281,9 +321,29 @@ function CheckInPage() {
   };
 
   const openRoomSelection = async (reservation: CheckInData) => {
+    const hasPreassignedRoom = Boolean(reservation.room_id);
+    const hasVipExemption = Boolean(
+      reservation.is_vip || reservation.unlinked_vip_authorization_id,
+    );
     setSelectedReservation(reservation);
-    setSelectedRoomId("");
-    setPreCheckInPaymentMethod("");
+    setSelectedRoomId(reservation.room_id || "");
+    setPreCheckInPaymentMethod(hasVipExemption ? "complimentary" : "");
+    if (hasPreassignedRoom && reservation.is_vip) {
+      setAvailableRooms(
+        reservation.room_id
+          ? [
+              {
+                id: reservation.room_id,
+                room_number: reservation.assigned_room_number || "Assigned",
+                floor: reservation.assigned_room_floor ?? undefined,
+                room_type_id: reservation.room_type_id,
+              },
+            ]
+          : [],
+      );
+      setLoadingRooms(false);
+      return;
+    }
     setLoadingRooms(true);
     try {
       const response = await fetch(
@@ -342,8 +402,12 @@ function CheckInPage() {
     }
   };
 
-  const handlePreCheckInPayment = async () => {
-    if (!selectedReservation || processing || !preCheckInPaymentMethod) return;
+  const handlePreCheckInPayment = async (
+    overrideMethod?: "cash" | "card" | "mobile" | "complimentary",
+    authorizationId?: string | null,
+  ) => {
+    const methodToRecord = overrideMethod || preCheckInPaymentMethod;
+    if (!selectedReservation || processing || !methodToRecord) return;
     setProcessing(true);
     try {
       const response = await fetch(
@@ -351,19 +415,50 @@ function CheckInPage() {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ method: preCheckInPaymentMethod }),
+          body: JSON.stringify({
+            method: methodToRecord,
+            authorizationId:
+              authorizationId ||
+              selectedReservation.vip_authorization_id ||
+              selectedReservation.unlinked_vip_authorization_id ||
+              undefined,
+          }),
         },
       );
       const payload = await response.json().catch(() => null);
       if (!response.ok)
         throw new Error(payload?.error || "Unable to record payment");
+      if (methodToRecord === "complimentary") {
+        setPreCheckInPaymentMethod("complimentary");
+        setSelectedReservation((prev) =>
+          prev
+            ? {
+                ...prev,
+                is_vip: true,
+                vip_authorization_id:
+                  prev.vip_authorization_id || prev.unlinked_vip_authorization_id || null,
+                unlinked_vip_authorization_id: null,
+              }
+            : prev,
+        );
+        await fetchReservations();
+      }
       toast({
-        title: "Payment recorded",
-        description: `GHS ${Number(payload.amount || 0).toFixed(2)} is settled before check-in.`,
+        title:
+          methodToRecord === "complimentary"
+            ? "VIP Exemption Applied"
+            : "Payment recorded",
+        description:
+          methodToRecord === "complimentary"
+            ? "Room accommodation is exempted (GHS 0.00 due before check-in)."
+            : `GHS ${Number(payload.amount || 0).toFixed(2)} is settled before check-in.`,
       });
     } catch (error) {
       toast({
-        title: "Payment failed",
+        title:
+          methodToRecord === "complimentary"
+            ? "Exemption failed"
+            : "Payment failed",
         description:
           error instanceof Error ? error.message : "Unable to record payment",
         variant: "destructive",
@@ -386,6 +481,27 @@ function CheckInPage() {
 
     setProcessing(true);
     try {
+      if (
+        preCheckInPaymentMethod === "complimentary" &&
+        !selectedReservation.is_vip &&
+        selectedReservation.unlinked_vip_authorization_id
+      ) {
+        const linkRes = await fetch(
+          `/api/hotels/reservations/${selectedReservation.id}/payment`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              method: "complimentary",
+              authorizationId: selectedReservation.unlinked_vip_authorization_id,
+            }),
+          },
+        );
+        const linkPayload = await linkRes.json().catch(() => null);
+        if (!linkRes.ok) {
+          throw new Error(linkPayload?.error || "Unable to apply VIP exemption");
+        }
+      }
       const response = await fetch("/api/hotels/check-in", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1040,9 +1156,16 @@ function CheckInPage() {
                             <p className="text-xs text-muted-foreground">
                               Reservation
                             </p>
-                            <p className="font-semibold">
-                              {res.reservation_number}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="font-semibold">
+                                {res.reservation_number}
+                              </p>
+                              {(res.is_vip || res.unlinked_vip_authorization_id) && (
+                                <Badge className="bg-emerald-600 text-white hover:bg-emerald-700">
+                                  VIP Exempt
+                                </Badge>
+                              )}
+                            </div>
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs text-muted-foreground">
@@ -1066,6 +1189,9 @@ function CheckInPage() {
                             </p>
                             <p className="font-semibold">
                               {res.room_type_name}
+                              {res.assigned_room_number
+                                ? ` · Room ${res.assigned_room_number}`
+                                : ""}
                             </p>
                           </div>
                           <div>
@@ -1231,10 +1357,16 @@ function CheckInPage() {
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Select a Room</DialogTitle>
+            <DialogTitle>
+              {selectedReservation?.is_vip && selectedReservation?.room_id
+                ? "Confirm VIP Check-In"
+                : "Select a Room"}
+            </DialogTitle>
             <DialogDescription>
               {selectedReservation &&
-                `Assign an available ${selectedReservation.room_type_name} room to ${selectedReservation.first_name} ${selectedReservation.last_name}`}
+                (selectedReservation.is_vip && selectedReservation.room_id
+                  ? `Pre-assigned ${selectedReservation.room_type_name} (Room ${selectedReservation.assigned_room_number || "Assigned"}) for VIP guest ${selectedReservation.first_name} ${selectedReservation.last_name}.`
+                  : `Assign an available ${selectedReservation.room_type_name} room to ${selectedReservation.first_name} ${selectedReservation.last_name}`)}
             </DialogDescription>
           </DialogHeader>
 
@@ -1257,7 +1389,26 @@ function CheckInPage() {
             </div>
           </div>
 
-          {loadingRooms ? (
+          {selectedReservation?.is_vip && selectedReservation?.room_id ? (
+            <div
+              className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 text-sm text-emerald-950"
+              data-testid="vip-preassigned-room"
+            >
+              <p className="text-xs font-medium uppercase tracking-wide text-emerald-700">
+                VIP Pre-Selected Room
+              </p>
+              <p className="mt-1 font-semibold">
+                Room {selectedReservation.assigned_room_number || "Assigned"}
+                {selectedReservation.assigned_room_floor
+                  ? ` (Floor ${selectedReservation.assigned_room_floor})`
+                  : ""}{" "}
+                · {selectedReservation.room_type_name}
+              </p>
+              <p className="mt-0.5 text-xs text-emerald-800">
+                Room was already assigned during VIP authorization — no need to select a room again.
+              </p>
+            </div>
+          ) : loadingRooms ? (
             <Skeleton className="h-10 w-full" />
           ) : availableRooms.length === 0 ? (
             <p className="text-sm text-muted-foreground py-4">
@@ -1283,11 +1434,49 @@ function CheckInPage() {
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="pre-checkin-payment-method">Payment method</Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label htmlFor="pre-checkin-payment-method">Payment method</Label>
+              {(selectedReservation?.is_vip ||
+                selectedReservation?.unlinked_vip_authorization_id) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={
+                    preCheckInPaymentMethod === "complimentary"
+                      ? "default"
+                      : "outline"
+                  }
+                  onClick={() => {
+                    setPreCheckInPaymentMethod("complimentary");
+                    if (
+                      !selectedReservation?.is_vip &&
+                      selectedReservation?.unlinked_vip_authorization_id
+                    ) {
+                      void handlePreCheckInPayment(
+                        "complimentary",
+                        selectedReservation.unlinked_vip_authorization_id,
+                      );
+                    }
+                  }}
+                  disabled={processing}
+                  className={
+                    preCheckInPaymentMethod === "complimentary"
+                      ? "h-7 rounded-full bg-emerald-600 px-3 text-xs text-white hover:bg-emerald-700"
+                      : "h-7 rounded-full border-emerald-400 px-3 text-xs text-emerald-700 hover:bg-emerald-50"
+                  }
+                >
+                  {selectedReservation?.is_vip
+                    ? "VIP Exemption Applied"
+                    : "Apply VIP Exemption"}
+                </Button>
+              )}
+            </div>
             <Select
               value={preCheckInPaymentMethod}
               onValueChange={(value) =>
-                setPreCheckInPaymentMethod(value as "cash" | "card" | "mobile")
+                setPreCheckInPaymentMethod(
+                  value as "cash" | "card" | "mobile" | "complimentary",
+                )
               }
             >
               <SelectTrigger id="pre-checkin-payment-method" className="rounded-lg">
@@ -1297,11 +1486,39 @@ function CheckInPage() {
                 <SelectItem value="cash">Cash</SelectItem>
                 <SelectItem value="card">Card</SelectItem>
                 <SelectItem value="mobile">Mobile money</SelectItem>
+                {(selectedReservation?.is_vip ||
+                  selectedReservation?.unlinked_vip_authorization_id) && (
+                  <SelectItem value="complimentary">
+                    VIP / Complimentary Exemption
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">
-              Select a method before recording the pre-check-in payment.
-            </p>
+            {preCheckInPaymentMethod === "complimentary" &&
+            (selectedReservation?.is_vip ||
+              selectedReservation?.unlinked_vip_authorization_id) ? (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+                <p className="font-semibold">
+                  VIP / Complimentary Exemption (GHS 0.00 due before check-in)
+                </p>
+                <p className="mt-0.5 text-emerald-800">
+                  Reason:{" "}
+                  {selectedReservation.vip_reason ||
+                    selectedReservation.unlinked_vip_reason ||
+                    "Approved VIP exception"}
+                  {(selectedReservation.vip_ceo_reference ||
+                    selectedReservation.unlinked_vip_ceo_reference) &&
+                    ` · Ref: ${
+                      selectedReservation.vip_ceo_reference ||
+                      selectedReservation.unlinked_vip_ceo_reference
+                    }`}
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Select a method before recording the pre-check-in payment.
+              </p>
+            )}
           </div>
 
           <DialogFooter>
@@ -1312,20 +1529,26 @@ function CheckInPage() {
             >
               Cancel
             </Button>
-            <Button
-              variant="secondary"
-              onClick={handlePreCheckInPayment}
-              disabled={processing || !selectedRoomId || !preCheckInPaymentMethod}
-              className="rounded-2xl"
-            >
-              Record payment
-            </Button>
+            {preCheckInPaymentMethod !== "complimentary" && (
+              <Button
+                variant="secondary"
+                onClick={() => void handlePreCheckInPayment()}
+                disabled={processing || !selectedRoomId || !preCheckInPaymentMethod}
+                className="rounded-2xl"
+              >
+                Record payment
+              </Button>
+            )}
             <Button
               onClick={handleCheckIn}
               disabled={processing || !selectedRoomId}
               className="rounded-2xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-white text-emerald-950 shadow-sm hover:from-emerald-600 hover:via-emerald-500 hover:to-emerald-50"
             >
-              {processing ? "Processing…" : "Confirm Check-In"}
+              {processing
+                ? "Processing…"
+                : preCheckInPaymentMethod === "complimentary"
+                  ? "Confirm VIP Check-In"
+                  : "Confirm Check-In"}
             </Button>
           </DialogFooter>
         </DialogContent>
