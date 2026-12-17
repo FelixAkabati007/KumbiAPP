@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRole } from "@/lib/api-auth";
+import { isAuthorizedCronRequest, requireRole } from "@/lib/api-auth";
 import { runScheduledAutoCheckout } from "@/lib/attendance-service";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 
@@ -10,7 +10,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const cronAuthorized = Boolean(process.env.CRON_SECRET) && request.headers.get("authorization") === `Bearer ${process.env.CRON_SECRET}`;
+  const cronAuthorized = isAuthorizedCronRequest(request);
   const { session, error } = cronAuthorized ? { session: { id: "cron", role: "admin" }, error: null } : await requireRole("admin", "manager", "operationsManager");
   if (error) return error;
 

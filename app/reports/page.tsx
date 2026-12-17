@@ -31,7 +31,7 @@ import type { SalesData, OrderItem, RefundRequest } from "@/lib/types";
 import { RoleGuard } from "@/components/role-guard";
 import { useSettings } from "@/components/settings-provider";
 import { calculateTaxes } from "@/lib/tax-calc";
-import * as XLSX from "xlsx";
+import { downloadExcelWorkbook } from "@/lib/excel-export";
 
 const SalesCharts = dynamic(() => import("@/components/reports/sales-charts"), {
   loading: () => (
@@ -340,7 +340,7 @@ function ReportsPage() {
     }
   };
 
-  const exportData = () => {
+  const exportData = async () => {
     const rows = filteredData.map((order) => {
       const orderTax = calculateTaxes(order.total, appSettings.system.taxConfiguration, "pos");
       return {
@@ -358,9 +358,6 @@ function ReportsPage() {
         "Payment Method": order.paymentMethod,
       };
     });
-    const workbook = XLSX.utils.book_new();
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Sales Transactions");
 
     const taxRows = [
       { Parameter: "Taxpayer Identification Number (TIN)", Value: appSettings.system.taxConfiguration?.tin || "C0029384756" },
@@ -376,12 +373,14 @@ function ReportsPage() {
       { Parameter: "Grand Statutory Tax & Levies Due to GRA (₵)", Value: analytics.taxSummary.breakdown.totalTax.toFixed(2) },
       { Parameter: "Effective Statutory Rate (%)", Value: `${analytics.taxSummary.effectiveRate}%` },
     ];
-    const taxWorksheet = XLSX.utils.json_to_sheet(taxRows);
-    XLSX.utils.book_append_sheet(workbook, taxWorksheet, "GRA Form 125 Summary");
 
-    XLSX.writeFile(workbook, `sales-report-${dateFilter}-${
-      new Date().toISOString().split("T")[0]
-    }.xlsx`);
+    await downloadExcelWorkbook(
+      [
+        { name: "Sales Transactions", rows },
+        { name: "GRA Form 125 Summary", rows: taxRows },
+      ],
+      `sales-report-${dateFilter}-${new Date().toISOString().split("T")[0]}.xlsx`,
+    );
   };
 
   return (

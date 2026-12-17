@@ -1,0 +1,10 @@
+node_modules/
+.next/
+out/
+coverage/
+.vercel/
+.trae/
+package-lock.json
+pnpm-lock.yaml
+*.html
+public/sw.js

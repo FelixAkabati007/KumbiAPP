@@ -27,7 +27,7 @@ async function ensureSystemStateTable(): Promise<void> {
 /**
  * Updates the synchronization state for a given key.
  * Triggers a version change which clients can detect.
- * Uses PostgreSQL native gen_random_uuid()::text so uuid-ossp is never required.
+ * Uses PostgreSQL native gen_random_uuid() (compatible with both UUID and VARCHAR version columns).
  */
 export async function updateSystemState(key: string): Promise<void> {
   try {
@@ -35,9 +35,9 @@ export async function updateSystemState(key: string): Promise<void> {
 
     await query(
       `INSERT INTO system_state (key, last_updated, version)
-       VALUES ($1::varchar, NOW(), gen_random_uuid()::text)
+       VALUES ($1::varchar, NOW(), gen_random_uuid())
        ON CONFLICT (key)
-       DO UPDATE SET last_updated = NOW(), version = gen_random_uuid()::text`,
+       DO UPDATE SET last_updated = NOW(), version = gen_random_uuid()`,
       [key]
     );
 
@@ -45,9 +45,9 @@ export async function updateSystemState(key: string): Promise<void> {
     if (key !== "global") {
       await query(
         `INSERT INTO system_state (key, last_updated, version)
-         VALUES ('global', NOW(), gen_random_uuid()::text)
+         VALUES ('global', NOW(), gen_random_uuid())
          ON CONFLICT (key)
-         DO UPDATE SET last_updated = NOW(), version = gen_random_uuid()::text`
+         DO UPDATE SET last_updated = NOW(), version = gen_random_uuid()`
       );
     }
   } catch (error) {

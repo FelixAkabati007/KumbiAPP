@@ -202,7 +202,7 @@ describe("Notification scoping, deduplication, and push-once guards", () => {
   });
 
   it("targets frontDesk instead of nonexistent reception role in outbox short-stay reminders", () => {
-    const outboxSrc = readFileSync(join(process.cwd(), "app/api/system/outbox/route.ts"), "utf8");
+    const outboxSrc = readFileSync(join(process.cwd(), "lib/outbox-processor.ts"), "utf8");
     expect(outboxSrc).toContain("u.role::text = 'frontDesk'");
     expect(outboxSrc).not.toContain("u.role::text = 'reception'");
   });

@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       blobUrl = blob.url;
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : String(err);
-      if (errorMsg.includes("No token found") || errorMsg.includes("BLOB_READ_WRITE_TOKEN") || !process.env.BLOB_READ_WRITE_TOKEN) {
+      if (errorMsg.includes("No token found") || errorMsg.includes("BLOB_READ_WRITE_TOKEN")) {
         const dbBlob = await saveDatabaseBlob(pathname, file, file.type);
         blobUrl = dbBlob.url;
       } else {

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import * as XLSX from "xlsx";
+import { buildExcelBuffer } from "@/lib/excel-server";
 import { query } from "@/lib/db";
 import { requireRole } from "@/lib/api-auth";
 
@@ -30,10 +30,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         "Idempotency key": event.idempotency_key,
         Timestamp: new Date(event.created_at).toISOString(),
       }));
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(rows), "Menu Changes");
-      const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
-      return new NextResponse(buffer, { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="menu-change-history-${id}.xlsx"`, "Cache-Control": "no-store" } });
+      const buffer = await buildExcelBuffer([{ name: "Menu Changes", rows }]);
+      return new NextResponse(new Uint8Array(buffer), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="menu-change-history-${id}.xlsx"`, "Cache-Control": "no-store" } });
     }
     return NextResponse.json({ events: result.rows });
   } catch (error) {

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAuthorizedCronRequest } from "@/lib/api-auth";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { dispatchWorkforceShiftReminders } from "@/lib/workforce-schedule";
 
@@ -9,8 +10,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const authorization = request.headers.get("authorization");
-  if (!process.env.CRON_SECRET || authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   try {

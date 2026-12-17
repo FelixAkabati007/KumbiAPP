@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { propertyDayExpression } from "@/lib/operational-day";
@@ -217,4 +218,19 @@ export async function requireRole(
     };
   }
   return { session: session as ApiSession, error: null };
+}
+
+/**
+ * Verifies Bearer CRON_SECRET headers in constant time and always fails closed
+ * when CRON_SECRET is unset or empty.
+ */
+export function isAuthorizedCronRequest(request: Request): boolean {
+  const secret = process.env.CRON_SECRET?.trim();
+  if (!secret) return false;
+  const authHeader = request.headers.get("authorization") ?? "";
+  const expected = `Bearer ${secret}`;
+  const actualBuf = Buffer.from(authHeader, "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (actualBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(actualBuf, expectedBuf);
 }

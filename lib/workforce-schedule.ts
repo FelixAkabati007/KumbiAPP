@@ -722,7 +722,6 @@ export function formatScheduleTime12h(hhmm: string): string {
 }
 
 let lastGlobalReminderSweepMs = 0;
-let reminderNotificationsSchemaEnsured = false;
 let workforceDefaultAccountsSeeded = false;
 
 /**
@@ -760,39 +759,8 @@ export async function dispatchWorkforceShiftReminders(options?: {
       : options.referenceTimestamp.toISOString()
     : new Date().toISOString();
 
-  if (!isDefaultExecutor || !reminderNotificationsSchemaEnsured) {
-    const schemaStatements = [
-      `CREATE TABLE IF NOT EXISTS notifications (
-         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-         recipient_user_id VARCHAR(255),
-         title VARCHAR(255) NOT NULL,
-         message TEXT NOT NULL,
-         type VARCHAR(100) NOT NULL DEFAULT 'info',
-         metadata JSONB DEFAULT '{}'::jsonb,
-         read BOOLEAN NOT NULL DEFAULT false,
-         read_at TIMESTAMP WITH TIME ZONE,
-         opened_at TIMESTAMP WITH TIME ZONE,
-         expires_at TIMESTAMP WITH TIME ZONE,
-         archived_at TIMESTAMP WITH TIME ZONE,
-         archived_reason VARCHAR(255),
-         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-       )`,
-      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb`,
-      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read BOOLEAN NOT NULL DEFAULT false`,
-      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMP WITH TIME ZONE`,
-      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS opened_at TIMESTAMP WITH TIME ZONE`,
-      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE`,
-      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE`,
-      `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_reason VARCHAR(255)`,
-      `ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_recipient_user_id_fkey`,
-    ];
-    for (const stmt of schemaStatements) {
-      await executor(stmt).catch(() => undefined);
-    }
-    if (isDefaultExecutor) {
-      reminderNotificationsSchemaEnsured = true;
-    }
-  }
+  const { ensureNotificationsSchema } = await import("@/lib/server-notifications");
+  await ensureNotificationsSchema(executor as never);
 
   // On live Neon DB, only seed a canonical default workforce role account when
   // that role has no active user yet, avoiding phantom duplicate reminder targets.

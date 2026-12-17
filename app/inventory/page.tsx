@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import * as XLSX from "xlsx";
+import { downloadExcelWorkbook } from "@/lib/excel-export";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -1079,7 +1079,7 @@ function InventoryContent() {
     }
   };
 
-  const handleExportRestockHistory = () => {
+  const handleExportRestockHistory = async () => {
     if (restockLogs.length === 0) {
       toast({ title: "No restock history", description: "There are no restock records to download." });
       return;
@@ -1095,14 +1095,16 @@ function InventoryContent() {
       Supplier: log.details.supplier || "",
       "Recorded At": new Date(log.created_at).toLocaleString(),
     }));
-    const worksheet = XLSX.utils.json_to_sheet(rows);
-    worksheet["!cols"] = [
-      { wch: 28 }, { wch: 16 }, { wch: 18 }, { wch: 16 },
-      { wch: 17 }, { wch: 12 }, { wch: 24 }, { wch: 24 },
-    ];
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Restock History");
-    XLSX.writeFile(workbook, `restock-history-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await downloadExcelWorkbook(
+      [
+        {
+          name: "Restock History",
+          rows,
+          columnWidths: [28, 16, 18, 16, 17, 12, 24, 24],
+        },
+      ],
+      `restock-history-${new Date().toISOString().slice(0, 10)}.xlsx`,
+    );
     toast({ title: "Excel download started", description: `${rows.length} restock records exported.` });
   };
 

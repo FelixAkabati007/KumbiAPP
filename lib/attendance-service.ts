@@ -3,7 +3,7 @@ import type { ApiSession } from "@/lib/api-auth";
 import { getRoleDisplayName, managementRoles } from "@/lib/roles";
 import { propertyDayExpression } from "@/lib/operational-day";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
-import { notifyAdminsAndGeneralManagers } from "@/lib/server-notifications";
+import { ensureNotificationsSchema, notifyAdminsAndGeneralManagers } from "@/lib/server-notifications";
 import {
   getPropertySecondsOfDay,
   normalizeScheduleClassification,
@@ -120,34 +120,13 @@ export async function ensureAttendanceSchema(
     `ALTER TABLE performance_events ALTER COLUMN points TYPE NUMERIC(10, 2) USING points::numeric`,
     `ALTER TABLE performance_events DROP CONSTRAINT IF EXISTS performance_events_staff_id_fkey`,
     `ALTER TABLE performance_events DROP CONSTRAINT IF EXISTS performance_events_verified_by_fkey`,
-    `CREATE TABLE IF NOT EXISTS notifications (
-       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-       recipient_user_id VARCHAR(255),
-       title VARCHAR(255) NOT NULL,
-       message TEXT NOT NULL,
-       type VARCHAR(100) NOT NULL DEFAULT 'info',
-       metadata JSONB DEFAULT '{}'::jsonb,
-       read BOOLEAN NOT NULL DEFAULT false,
-       read_at TIMESTAMP WITH TIME ZONE,
-       opened_at TIMESTAMP WITH TIME ZONE,
-       expires_at TIMESTAMP WITH TIME ZONE,
-       archived_at TIMESTAMP WITH TIME ZONE,
-       archived_reason VARCHAR(255),
-       created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-     )`,
-    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb`,
-    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read BOOLEAN NOT NULL DEFAULT false`,
-    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read_at TIMESTAMP WITH TIME ZONE`,
-    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS opened_at TIMESTAMP WITH TIME ZONE`,
-    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE`,
-    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_at TIMESTAMP WITH TIME ZONE`,
-    `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS archived_reason VARCHAR(255)`,
-    `ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_recipient_user_id_fkey`,
   ];
 
   for (const stmt of statements) {
     await executor(stmt).catch(() => undefined);
   }
+
+  await ensureNotificationsSchema(executor as never);
 
   if (executor === (query as unknown as AttendanceQueryExecutor)) {
     attendanceSchemaEnsured = true;

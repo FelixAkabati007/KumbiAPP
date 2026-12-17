@@ -19,7 +19,7 @@ describeDatabase("Database Schema Integration Tests", () => {
     if (!connectionString) {
       throw new Error("DATABASE_URL not set");
     }
-    pool = new Pool({ connectionString });
+    pool = new Pool({ connectionString, connectionTimeoutMillis: 15000 });
   });
 
   afterAll(async () => {
