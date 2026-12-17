@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { requireRole } from "@/lib/api-auth";
 import { query } from "@/lib/db";
+import { API_PERMISSIONS } from "@/lib/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,9 +11,8 @@ function csvCell(value: unknown) {
 }
 
 export async function GET() {
-  const session = await getSession();
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (session.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const auth = await requireRole(...API_PERMISSIONS["/api/admin/complimentary-authorizations"]);
+  if (auth.error) return auth.error;
   try {
     const result = await query(
       `SELECT a.id, a.guest_name, a.scope, a.approved_amount, a.valid_from, a.valid_until, a.reason, a.ceo_reference, a.status, a.created_at,

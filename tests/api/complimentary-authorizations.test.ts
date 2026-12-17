@@ -1,9 +1,34 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { canAccessApiRoute } from "@/lib/roles";
 
-describe("complimentary authorization guest creation", () => {
+const mockGetSession = vi.fn();
+const mockQuery = vi.fn();
+const mockTransaction = vi.fn();
+
+vi.mock("@/lib/auth", () => ({
+  getSession: () => mockGetSession(),
+}));
+
+vi.mock("@/lib/db", () => ({
+  query: (...args: unknown[]) => mockQuery(...args),
+  transaction: (cb: (client: { query: typeof mockQuery }) => Promise<unknown>) =>
+    mockTransaction(cb),
+}));
+
+vi.mock("@/lib/financial-ledger", () => ({
+  recordFinancialLedgerEntry: vi.fn(async () => undefined),
+}));
+
+describe("complimentary authorization guest creation & RBAC", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockQuery.mockResolvedValue({ rows: [], rowCount: 0 });
+    mockTransaction.mockImplementation(async (cb) => cb({ query: mockQuery }));
+  });
+
   it("does not insert a null surname for a single-word guest name", async () => {
     const source = await readFile(
       path.resolve(
@@ -15,5 +40,121 @@ describe("complimentary authorization guest creation", () => {
 
     expect(source).toContain('guestParts.slice(1).join(" ") || ""');
     expect(source).not.toContain('guestParts.slice(1).join(" ") || null');
+  });
+
+  it("allows check-in roles through middleware for /api/admin/complimentary-authorizations while keeping /api/admin restricted", () => {
+    for (const role of ["admin", "manager", "hotelManager", "frontDesk"]) {
+      expect(canAccessApiRoute(role, "/api/admin/complimentary-authorizations")).toBe(true);
+      expect(canAccessApiRoute(role, "/api/admin/complimentary-authorizations/export")).toBe(true);
+      expect(canAccessApiRoute(role, "/api/admin/complimentary-authorizations/auth-1")).toBe(true);
+    }
+
+    expect(canAccessApiRoute("frontDesk", "/api/admin")).toBe(false);
+    expect(canAccessApiRoute("manager", "/api/admin")).toBe(false);
+    expect(canAccessApiRoute("hotelManager", "/api/admin")).toBe(false);
+
+    for (const role of ["waiterWaitress", "kitchen", "housekeeping", "staff"]) {
+      expect(canAccessApiRoute(role, "/api/admin/complimentary-authorizations")).toBe(false);
+    }
+  });
+
+  it("allows admin, manager, hotelManager, and frontDesk to list, create, inspect, and export authorizations, while keeping revoke admin-only", async () => {
+    const route = await import("@/app/api/admin/complimentary-authorizations/route");
+    const detail = await import("@/app/api/admin/complimentary-authorizations/[id]/route");
+    const exportRoute = await import("@/app/api/admin/complimentary-authorizations/export/route");
+
+    mockGetSession.mockResolvedValueOnce(null);
+    expect((await route.GET()).status).toBe(401);
+
+    mockGetSession.mockResolvedValueOnce({ id: "w1", role: "waiterWaitress", email: "w@test.com" });
+    expect(
+      (
+        await route.POST(
+          new Request("http://localhost/api/admin/complimentary-authorizations", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({}),
+          }),
+        )
+      ).status,
+    ).toBe(403);
+
+    const futureIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    for (const role of ["frontDesk", "hotelManager", "manager", "admin"]) {
+      mockGetSession.mockResolvedValue({ id: `u-${role}`, role, email: `${role}@test.com` });
+
+      expect((await route.GET()).status).toBe(200);
+
+      mockQuery.mockResolvedValueOnce({
+        rows: [
+          {
+            id: "auth-1",
+            guest_name: "Mr. Frimpong",
+            scope: "both",
+            reservation_id: null,
+            room_id: null,
+            stay_nights: null,
+            room_waived: false,
+            folio_waived: true,
+            approved_amount: "0",
+            valid_until: futureIso,
+            reason: "VIP guest",
+            ceo_reference: "GUEST",
+            status: "active",
+            created_at: new Date().toISOString(),
+          },
+        ],
+        rowCount: 1,
+      });
+      const postRes = await route.POST(
+        new Request("http://localhost/api/admin/complimentary-authorizations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            guestName: "Mr. Frimpong",
+            scope: "both",
+            validUntil: futureIso,
+            reason: "VIP guest",
+            ceoReference: "GUEST",
+          }),
+        }),
+      );
+      expect(postRes.status).toBe(201);
+
+      mockQuery.mockResolvedValueOnce({ rows: [{ id: "auth-1", guest_name: "Mr. Frimpong" }], rowCount: 1 });
+      const detailRes = await detail.GET(
+        new Request("http://localhost/api/admin/complimentary-authorizations/auth-1"),
+        { params: Promise.resolve({ id: "auth-1" }) },
+      );
+      expect(detailRes.status).toBe(200);
+
+      mockQuery.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+      const exportRes = await exportRoute.GET();
+      expect(exportRes.status).toBe(200);
+    }
+
+    mockGetSession.mockResolvedValueOnce({ id: "fd1", role: "frontDesk", email: "fd@test.com" });
+    const nonAdminRevoke = await route.PATCH(
+      new Request("http://localhost/api/admin/complimentary-authorizations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "auth-1" }),
+      }),
+    );
+    expect(nonAdminRevoke.status).toBe(403);
+
+    mockGetSession.mockResolvedValueOnce({ id: "a1", role: "admin", email: "admin@test.com" });
+    mockQuery.mockResolvedValueOnce({
+      rows: [{ id: "auth-1", status: "revoked", revoked_at: new Date().toISOString() }],
+      rowCount: 1,
+    });
+    const adminRevoke = await route.PATCH(
+      new Request("http://localhost/api/admin/complimentary-authorizations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: "auth-1" }),
+      }),
+    );
+    expect(adminRevoke.status).toBe(200);
   });
 });

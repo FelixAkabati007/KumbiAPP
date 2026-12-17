@@ -946,6 +946,7 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
  */
 export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/admin/staff-approvals": ["admin", "manager"],
+  "/api/admin/complimentary-authorizations": rolesWithAnySection("checkIn"),
   "/api/admin": ["admin"],
   "/api/inventory": rolesWithAnySection("inventory"),
   "/api/menu": rolesWithAnySection("menu", "pos", "kitchen", "orderBoard"),
@@ -986,7 +987,6 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/workforce/schedule": [...ALL_USER_ROLES],
   "/api/workforce/reminders": [...ALL_USER_ROLES],
   "/api/workforce": ["admin", "manager", "operationsManager"],
-  "/api/complimentary-authorizations": ["admin", "manager"],
   "/api/canonical-receipts": rolesWithAnySection("receipt", "pos", "finance", "guestFolio", "gym"),
   "/api/feature-toggles": [...ALL_USER_ROLES],
   "/api/chef": ["kitchen", "restaurantManager", "admin"],

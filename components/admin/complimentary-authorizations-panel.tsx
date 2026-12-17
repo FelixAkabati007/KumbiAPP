@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Download, Eye } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,10 @@ interface Authorization {
 }
 
 export function ComplimentaryAuthorizationsPanel() {
+  const { user } = useAuth();
+  const isAdminUser = user?.role === "admin";
   const [items, setItems] = useState<Authorization[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
   const [guestName, setGuestName] = useState("");
   const [validUntil, setValidUntil] = useState(() => {
     const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -100,8 +104,19 @@ export function ComplimentaryAuthorizationsPanel() {
   const [detailLoading, setDetailLoading] = useState(false);
 
   const load = async () => {
-    const response = await fetch("/api/admin/complimentary-authorizations");
-    if (response.ok) setItems(await response.json());
+    try {
+      const response = await fetch("/api/admin/complimentary-authorizations");
+      if (response.ok) {
+        const rows = (await response.json()) as Authorization[];
+        setItems(Array.isArray(rows) ? rows : []);
+        setListError(null);
+      } else {
+        const err = (await response.json().catch(() => ({}))) as { error?: string };
+        setListError(err.error || `Unable to load authorizations (${response.status}).`);
+      }
+    } catch {
+      setListError("Unable to load authorizations.");
+    }
   };
 
   useEffect(() => {
@@ -135,7 +150,7 @@ export function ComplimentaryAuthorizationsPanel() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }),
     });
-    const data = await response.json();
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
     setMessage(
       response.ok
         ? "Authorization revoked."
@@ -170,7 +185,7 @@ export function ComplimentaryAuthorizationsPanel() {
         activateStay,
       }),
     });
-    const data = await response.json();
+    const data = (await response.json().catch(() => ({}))) as { error?: string };
     if (!response.ok)
       setMessage(data.error || "Unable to create authorization");
     else {
@@ -326,7 +341,11 @@ export function ComplimentaryAuthorizationsPanel() {
           className="max-h-80 space-y-2 overflow-y-auto rounded-lg border border-border/60 bg-muted/10 p-2 pr-1"
           aria-label="Authorized exceptions list"
         >
-          {items.length === 0 ? (
+          {listError ? (
+            <p className="p-2 text-sm text-destructive" role="alert">
+              {listError}
+            </p>
+          ) : items.length === 0 ? (
             <p className="p-2 text-sm text-muted-foreground">
               No complimentary authorizations recorded.
             </p>
@@ -362,7 +381,7 @@ export function ComplimentaryAuthorizationsPanel() {
                   >
                     <Eye className="mr-1 h-4 w-4" /> View
                   </Button>
-                  {item.status === "active" && (
+                  {isAdminUser && item.status === "active" && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -385,7 +404,7 @@ export function ComplimentaryAuthorizationsPanel() {
           <DialogHeader>
             <DialogTitle>Complimentary authorization details</DialogTitle>
             <DialogDescription>
-              Admin-only audit view for this authorized exception.
+              Audit view and ledger usage for this authorized exception.
             </DialogDescription>
           </DialogHeader>
           {selected && (

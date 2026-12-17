@@ -1,21 +1,16 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { requireRole } from "@/lib/api-auth";
 import { query } from "@/lib/db";
+import { API_PERMISSIONS } from "@/lib/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const preferredRegion = "home";
 
-async function requireAuthorizationAccess() {
-  const session = await getSession();
-  if (!session) return null;
-  return session.role === "admin" || session.role === "frontDesk" ? session : false;
-}
-
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const admin = await requireAuthorizationAccess();
-    if (!admin) return NextResponse.json({ error: admin === null ? "Unauthorized" : "Forbidden" }, { status: admin === null ? 401 : 403 });
+    const auth = await requireRole(...API_PERMISSIONS["/api/admin/complimentary-authorizations"]);
+    if (auth.error) return auth.error;
     const { id } = await params;
     const result = await query(
       `SELECT a.id, a.guest_name, a.scope, a.reservation_id, a.order_id, a.room_id, a.stay_nights, a.room_waived, a.folio_waived, a.approved_amount, a.valid_from, a.valid_until, a.reason, a.ceo_reference, a.status, a.created_by, a.created_at, a.revoked_by, a.revoked_at,

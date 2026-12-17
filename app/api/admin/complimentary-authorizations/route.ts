@@ -1,46 +1,15 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { requireAdmin, requireRole } from "@/lib/api-auth";
 import { query, transaction } from "@/lib/db";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
+import { API_PERMISSIONS } from "@/lib/roles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function requireAuthorizationAccess() {
-  const session = await getSession();
-  if (!session)
-    return {
-      error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
-    };
-  if (session.role !== "admin" && session.role !== "manager" && session.role !== "hotelManager")
-    return {
-      error: NextResponse.json(
-        { error: "Only Admin, General Manager, or Hotel Manager can manage VIP authorizations" },
-        { status: 403 },
-      ),
-    };
-  return { session };
-}
-
-async function requireAdmin() {
-  const session = await getSession();
-  if (!session)
-    return {
-      error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
-    };
-  if (session.role !== "admin")
-    return {
-      error: NextResponse.json(
-        { error: "Admin access required" },
-        { status: 403 },
-      ),
-    };
-  return { session };
-}
-
 export async function GET() {
   try {
-    const auth = await requireAuthorizationAccess();
+    const auth = await requireRole(...API_PERMISSIONS["/api/admin/complimentary-authorizations"]);
     if (auth.error) return auth.error;
     const result = await query(
       `SELECT a.id, a.guest_name, a.scope, a.reservation_id, a.order_id, a.room_id, a.stay_nights, a.room_waived, a.folio_waived, a.approved_amount, a.valid_from, a.valid_until, a.reason, a.ceo_reference, a.status, a.created_by, a.created_at, a.revoked_by, a.revoked_at, COALESCE(SUM(u.amount_used), 0) AS used_amount, (a.approved_amount - COALESCE(SUM(u.amount_used), 0)) AS remaining_amount FROM public.complimentary_authorizations a LEFT JOIN public.complimentary_authorization_usage u ON u.authorization_id = a.id GROUP BY a.id ORDER BY a.created_at DESC LIMIT 100`,
@@ -98,7 +67,7 @@ export async function PATCH(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireAuthorizationAccess();
+    const auth = await requireRole(...API_PERMISSIONS["/api/admin/complimentary-authorizations"]);
     if (auth.error) return auth.error;
     const body = await request.json();
     const {
