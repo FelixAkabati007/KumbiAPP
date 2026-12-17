@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import Image from "next/image";
+import { MenuItemImage } from "@/components/menu-item-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,7 +29,6 @@ import {
   Trash2,
   Search,
   UtensilsCrossed,
-  ImageIcon,
   Loader2,
   AlertCircle,
   ArrowLeft,
@@ -49,14 +48,6 @@ import type { MenuItem } from "@/lib/types";
 import { RoleGuard } from "@/components/role-guard";
 import { useToast } from "@/components/ui/use-toast";
 import { MenuChangeHistorySheet } from "@/components/menu/menu-change-history-sheet";
-
-// Hosts allowed for next/image optimization. Keep this list explicit and small.
-const allowedImageHosts = new Set([
-  "scontent.facc5-2.fna.fbcdn.net",
-  "images.unsplash.com",
-  "public.blob.vercel-storage.com",
-  // Add any other trusted hosts here if you want Next to optimize them
-]);
 
 // Type guards
 const isValidMenuItem = (item: unknown): item is MenuItem => {
@@ -694,59 +685,15 @@ function MenuContent() {
             >
               <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
               <div className="relative">
-                {item.image ? (
-                  (() => {
-                    try {
-                      const url = new URL(item.image);
-                      const host = url.hostname;
-
-                      if (allowedImageHosts.has(host)) {
-                        return (
-                          <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted sm:aspect-[5/3] sm:rounded-t-3xl">
-                            <Image
-                              src={item.image}
-                              alt={item.name}
-                              fill
-                              sizes="(max-width: 768px) 100vw, 33vw"
-                              className="object-cover"
-                              onLoad={(e) => {
-                                const imgEl =
-                                  e.currentTarget as HTMLImageElement;
-                                if (!imgEl.naturalWidth)
-                                  imgEl.style.display = "none";
-                              }}
-                            />
-                          </div>
-                        );
-                      }
-                    } catch {
-                      // If URL parsing fails, fall back to unoptimized Image below
-                    }
-
-                    // Fallback for non-whitelisted hosts: use next/image with `unoptimized` to avoid domain validation
-                    return (
-                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted sm:aspect-[5/3] sm:rounded-t-3xl">
-                        <Image
-                          src={item.image}
-                          alt={item.name}
-                          fill
-                          unoptimized
-                          sizes="(max-width: 768px) 100vw, 33vw"
-                          className="object-cover"
-                          onLoad={(e) => {
-                            const imgEl = e.currentTarget as HTMLImageElement;
-                            if (!imgEl.naturalWidth)
-                              imgEl.style.display = "none";
-                          }}
-                        />
-                      </div>
-                    );
-                  })()
-                ) : (
-                  <div className="w-full h-48 bg-muted flex items-center justify-center">
-                    <ImageIcon className="h-12 w-12 text-muted-foreground" />
-                  </div>
-                )}
+                <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted sm:aspect-[5/3] sm:rounded-t-3xl">
+                  <MenuItemImage
+                    src={item.image}
+                    alt={item.name}
+                    className="object-cover"
+                    iconClassName="h-12 w-12 text-muted-foreground"
+                    sizes="(max-width: 768px) 100vw, 33vw"
+                  />
+                </div>
   {item.inStock && (
   <Badge className="absolute top-2 right-2 bg-green-500 hover:bg-green-600 text-white rounded-full animate-pulse">
   In Stock
@@ -1037,7 +984,13 @@ function MenuContent() {
                     <Label htmlFor="image-upload">Menu item image</Label>
                     <div className="grid gap-3 rounded-lg border border-dashed border-orange-300 bg-orange-50/50 p-3 dark:border-orange-700 dark:bg-orange-950/20 sm:grid-cols-[8rem_1fr] sm:items-center">
                       <div className="relative flex h-28 w-28 items-center justify-center overflow-hidden rounded-md border bg-background">
-                        {editingItem.image ? <Image src={editingItem.image} alt={`${editingItem.name || "Menu item"} preview`} fill unoptimized className="object-cover" /> : <ImageIcon className="h-8 w-8 text-muted-foreground" />}
+                        <MenuItemImage
+                          src={editingItem.image}
+                          alt={`${editingItem.name || "Menu item"} preview`}
+                          className="object-cover"
+                          iconClassName="h-8 w-8 text-muted-foreground"
+                          sizes="112px"
+                        />
                       </div>
                       <div className="grid gap-2">
                         <Input id="image-upload" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleImageUpload} disabled={isUploadingImage} className="cursor-pointer" />

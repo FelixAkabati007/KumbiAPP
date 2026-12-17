@@ -21,7 +21,6 @@ import {
   Banknote,
   CreditCard,
   Delete,
-  ImageIcon,
   LogOut,
   Minus,
   PhoneIcon as MobilePhone,
@@ -54,7 +53,7 @@ import {
 } from "@/lib/data";
 import type { MenuItem, OrderItem, ReceiptData } from "@/lib/types";
 import { isInventoryAvailable } from "@/lib/inventory-availability";
-import Image from "next/image";
+import { MenuItemImage } from "@/components/menu-item-image";
 import { LogoDisplay } from "@/components/logo-display";
 import { useAuth } from "@/components/auth-provider";
 import { useSettings } from "@/components/settings-provider";
@@ -174,14 +173,6 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
       document.removeEventListener("visibilitychange", updateClock);
     };
   }, []);
-
-  // Hosts that are allowed for next/image optimization. Keep small and explicit.
-  // If a user supplies images from other hosts, we fall back to a plain <img> to avoid runtime errors.
-  const allowedImageHosts = new Set([
-    "scontent.facc5-2.fna.fbcdn.net",
-    "images.unsplash.com",
-    "public.blob.vercel-storage.com",
-  ]);
 
   // Load menu items with a short retry window so the POS does not render a false empty state while auth/API hydration settles.
   useEffect(() => {
@@ -1093,40 +1084,40 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
               </div>
             </div>
             <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList className="flex w-max min-w-full gap-1 overflow-x-auto bg-white/70 p-1 backdrop-blur-sm border border-orange-200 dark:bg-gray-800/70 dark:border-orange-700 rounded-full sm:grid sm:w-full sm:grid-cols-6">
+              <TabsList className="flex w-full justify-start gap-1 overflow-x-auto scrollbar-none bg-white/70 p-1 backdrop-blur-sm border border-orange-200 dark:bg-gray-800/70 dark:border-orange-700 rounded-full sm:grid sm:grid-cols-6">
                 <TabsTrigger
                   value="all"
-                  className="rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
+                  className="shrink-0 rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
                 >
                   All
                 </TabsTrigger>
                 <TabsTrigger
                   value="ghanaian"
-                  className="rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
+                  className="shrink-0 rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
                 >
                   Ghanaian
                 </TabsTrigger>
                 <TabsTrigger
                   value="continental"
-                  className="rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
+                  className="shrink-0 rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
                 >
                   Continental
                 </TabsTrigger>
                 <TabsTrigger
                   value="beverages"
-                  className="rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
+                  className="shrink-0 rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
                 >
                   Beverages
                 </TabsTrigger>
                 <TabsTrigger
                   value="desserts"
-                  className="rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
+                  className="shrink-0 rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
                 >
                   Desserts
                 </TabsTrigger>
                 <TabsTrigger
                   value="sides"
-                  className="rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
+                  className="shrink-0 rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white"
                 >
                   Sides
                 </TabsTrigger>
@@ -1134,8 +1125,8 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
             </Tabs>
           </div>
 
-  <ScrollArea className="h-full min-h-0 flex-1 p-2 sm:p-3 pb-8">
-  <div className={`grid auto-rows-max gap-2 sm:gap-3 ${menuView === "two" ? "grid-cols-2" : menuView === "compact" ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" : menuView === "comfortable" ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4" : menuView === "large" ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"}`}>
+  <ScrollArea className="h-full min-h-0 flex-1 p-2 sm:p-3">
+  <div className={`grid auto-rows-max gap-2 pb-24 sm:gap-3 lg:pb-8 ${menuView === "two" ? "grid-cols-2" : menuView === "compact" ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5" : menuView === "comfortable" ? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4" : menuView === "large" ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"}`}>
               {menuLoading && <div className="col-span-full flex min-h-48 items-center justify-center rounded-2xl border border-orange-200 bg-white/50 p-6 text-sm text-muted-foreground">Loading published menu…</div>}
               {!menuLoading && filteredItems.map((item) => (
                 <Card
@@ -1146,58 +1137,13 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
                 >
                   <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                   <div className="relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-t-2xl bg-muted sm:rounded-t-3xl">
-  <div className={!isItemAvailable(item) ? "grayscale" : undefined}>
-  {(() => {
-  if (!item.image) {
-                        return (
-                          <div className="flex items-center justify-center h-full">
-                            <ImageIcon className="h-8 w-8 text-muted-foreground" />
-                          </div>
-                        );
-                      }
-
-                      try {
-                        const url = new URL(item.image);
-                        if (allowedImageHosts.has(url.hostname)) {
-                          return (
-                            <Image
-                              src={item.image}
-                              alt={item.name}
-                              fill
-                              className="object-contain p-1"
-                              sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
-                              onLoad={(e) => {
-                                const imgEl =
-                                  e.currentTarget as HTMLImageElement;
-                                if (!imgEl.naturalWidth)
-                                  imgEl.style.display = "none";
-                              }}
-                            />
-                          );
-                        }
-                      } catch {
-                        // If URL parsing fails, fall back to the unoptimized Image below
-                      }
-
-                      // Fallback: use next/image without optimization to avoid domain validation
-                      // This keeps consistent rendering but skips Next's image optimization for unknown hosts
-                      return (
-                        <Image
-                          src={item.image}
-                          alt={item.name}
-                          fill
-                          unoptimized
-                          className="object-contain p-1"
-                          sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
-                          onLoad={(e) => {
-                            const imgEl = e.currentTarget as HTMLImageElement;
-                            if (!imgEl.naturalWidth)
-                              imgEl.style.display = "none";
-                          }}
-                        />
-                      );
-  })()}
-  </div>
+                    <MenuItemImage
+                      src={item.image}
+                      alt={item.name}
+                      grayscale={!isItemAvailable(item)}
+                      className="object-contain p-1"
+                      sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 25vw"
+                    />
   {(sessionItemQuantities[item.id] ?? 0) > 0 && (
     <button
       type="button"
@@ -1227,8 +1173,8 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
                       {item.description}
                     </p>
                   </CardContent>
-                  <CardFooter className="p-3 pt-0 flex flex-col items-stretch gap-1.5 relative z-10 mt-auto">
-                    <div className="flex justify-between items-center w-full">
+                  <CardFooter className="p-2.5 pt-0 sm:p-3 sm:pt-0 flex flex-col items-stretch gap-1.5 relative z-10 mt-auto">
+                    <div className="flex flex-wrap justify-between items-center gap-1 w-full">
                       <Badge
                         variant="secondary"
                         className="text-xs rounded-full bg-gradient-to-r from-orange-100 via-amber-100 to-yellow-100 dark:from-orange-800/50 dark:via-amber-800/50 dark:to-yellow-800/50 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-700"

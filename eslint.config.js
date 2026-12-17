@@ -12,6 +12,7 @@ const eslintConfig = [
     ignores: [
       "node_modules",
       ".next",
+      "next-env.d.ts",
       "coverage",
       "supabase/",
       "functions/",

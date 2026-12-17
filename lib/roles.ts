@@ -888,7 +888,7 @@ export const ALL_USER_ROLES: readonly UserRole[] = [
   "housekeeping",
 ];
 
-function rolesWithAnySection(...sections: AppSection[]): UserRole[] {
+export function rolesWithAnySection(...sections: AppSection[]): UserRole[] {
   return ALL_USER_ROLES.filter((role) =>
     sections.some((section) => hasPermission(role, section)),
   );
@@ -995,7 +995,12 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/theme": [...ALL_USER_ROLES],
   "/api/announcements": [...ALL_USER_ROLES],
   "/api/units": rolesWithAnySection("inventory", "kitchen"),
-  "/api/blob": ["admin", "manager", "hotelManager", "restaurantManager"],
+  "/api/blob": Array.from(
+    new Set<UserRole>([
+      ...rolesWithAnySection("menu", "pos", "kitchen", "orderBoard", "inventory"),
+      "hotelManager",
+    ]),
+  ),
   "/api/metrics": ["admin", "manager"],
   "/api/performance": [...ALL_USER_ROLES],
   "/api/notifications": [...ALL_USER_ROLES],
