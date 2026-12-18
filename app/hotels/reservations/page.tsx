@@ -9,8 +9,10 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Plus, ArrowLeft } from "lucide-react";
+import { Plus, ArrowLeft, DoorOpen, DoorClosed } from "lucide-react";
 import { RoleGuard } from "@/components/role-guard";
+import { useAuth } from "@/components/auth-provider";
+import { hasPermission, type UserRole } from "@/lib/roles";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
 import { LiveSyncToolbar, useHotelLiveSync } from "@/components/hotels/live-sync";
@@ -42,6 +44,9 @@ interface RoomType {
 
 function ReservationsPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const canManageCheckIn = Boolean(user && hasPermission(user.role as UserRole, "checkIn"));
+  const canManageCheckOut = Boolean(user && hasPermission(user.role as UserRole, "checkOut"));
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [roomTypes, setRoomTypes] = useState<RoomType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -225,6 +230,10 @@ function ReservationsPage() {
   };
 
   const liveSync = useHotelLiveSync(fetchReservations);
+  const pendingArrivalCount = reservations.filter(
+    (res) => res.status === "confirmed" || res.status === "pending",
+  ).length;
+  const checkedInCount = reservations.filter((res) => res.status === "checked_in").length;
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
@@ -249,6 +258,29 @@ function ReservationsPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <PropertyClock compact />
+          {(canManageCheckIn || canManageCheckOut) && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                router.push(
+                  pendingArrivalCount === 0 && checkedInCount > 0 && canManageCheckOut
+                    ? "/hotels/check-in?tab=check-out"
+                    : "/hotels/check-in",
+                )
+              }
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <DoorOpen className="mr-1.5 h-4 w-4" />
+              <span>Check-In / Check-Out</span>
+              {(pendingArrivalCount > 0 || checkedInCount > 0) && (
+                <span className="ml-1.5 inline-flex items-center rounded-full bg-orange-100 px-1.5 py-0.5 text-[11px] font-semibold text-orange-900 dark:bg-orange-900/50 dark:text-orange-200">
+                  {pendingArrivalCount}/{checkedInCount}
+                </span>
+              )}
+            </Button>
+          )}
           <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
           <Button
             onClick={() => setShowNewReservationDialog(true)}
@@ -304,6 +336,9 @@ function ReservationsPage() {
                     <th className="text-left py-2 px-4">Room Type</th>
                     <th className="text-left py-2 px-4">Status</th>
                     <th className="text-left py-2 px-4">Price</th>
+                    {(canManageCheckIn || canManageCheckOut) && (
+                      <th className="text-right py-2 px-4">Front Desk</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -321,6 +356,43 @@ function ReservationsPage() {
                         </span>
                       </td>
                       <td className="py-2 px-4 font-medium">GHS {Number(res.total_price || 0).toFixed(2)}</td>
+                      {(canManageCheckIn || canManageCheckOut) && (
+                        <td className="py-2 px-4 text-right">
+                          {(res.status === "confirmed" || res.status === "pending") && canManageCheckIn ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                router.push(
+                                  `/hotels/check-in?tab=check-in&search=${encodeURIComponent(res.reservation_number)}`,
+                                )
+                              }
+                              className="h-8 rounded-full border-orange-200 text-orange-800 hover:bg-orange-100"
+                            >
+                              <DoorOpen className="mr-1 h-3.5 w-3.5" />
+                              Check In
+                            </Button>
+                          ) : res.status === "checked_in" && canManageCheckOut ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                router.push(
+                                  `/hotels/check-in?tab=check-out&search=${encodeURIComponent(res.reservation_number)}`,
+                                )
+                              }
+                              className="h-8 rounded-full border-amber-200 text-amber-900 hover:bg-amber-100"
+                            >
+                              <DoorClosed className="mr-1 h-3.5 w-3.5" />
+                              Check Out
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

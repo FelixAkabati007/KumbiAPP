@@ -150,7 +150,9 @@ function CheckInPage() {
     CheckInData[]
   >([]);
   const [checkedInGuests, setCheckedInGuests] = useState<CheckedInGuest[]>([]);
+  const [activeTab, setActiveTab] = useState<"check-in" | "check-out">("check-in");
   const [searchTerm, setSearchTerm] = useState("");
+  const [checkoutSearchTerm, setCheckoutSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingCheckedIn, setLoadingCheckedIn] = useState(true);
   const [processing, setProcessing] = useState(false);
@@ -281,6 +283,19 @@ function CheckInPage() {
   };
 
   useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const requestedTab = query.get("tab");
+    const requestedSearch = query.get("search") || "";
+    if (requestedTab === "check-out" || requestedTab === "check-in") {
+      setActiveTab(requestedTab);
+    }
+    if (requestedSearch) {
+      if (requestedTab === "check-out") {
+        setCheckoutSearchTerm(requestedSearch);
+      } else {
+        setSearchTerm(requestedSearch);
+      }
+    }
     fetchReservations();
     fetchCheckedInGuests();
     const handleRefresh = () => {
@@ -295,6 +310,22 @@ function CheckInPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) {
+      setFilteredReservations(reservations);
+      return;
+    }
+    setFilteredReservations(
+      reservations.filter(
+        (res) =>
+          res.reservation_number.toLowerCase().includes(q) ||
+          res.first_name.toLowerCase().includes(q) ||
+          res.last_name.toLowerCase().includes(q),
+      ),
+    );
+  }, [reservations, searchTerm]);
 
   useEffect(() => {
     if (!selectedReservation) return;
@@ -917,6 +948,16 @@ function CheckInPage() {
   const liveSync = useHotelLiveSync(async () => {
     await Promise.all([fetchReservations(), fetchCheckedInGuests()]);
   });
+  const normalizedCheckoutQuery = checkoutSearchTerm.trim().toLowerCase();
+  const filteredCheckedInGuests = normalizedCheckoutQuery
+    ? checkedInGuests.filter(
+        (guest) =>
+          guest.reservation_number.toLowerCase().includes(normalizedCheckoutQuery) ||
+          guest.first_name.toLowerCase().includes(normalizedCheckoutQuery) ||
+          guest.last_name.toLowerCase().includes(normalizedCheckoutQuery) ||
+          (guest.room_number || "").toLowerCase().includes(normalizedCheckoutQuery),
+      )
+    : checkedInGuests;
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
@@ -1097,7 +1138,11 @@ function CheckInPage() {
         </Card>
       )}
 
-      <Tabs defaultValue="check-in" className="space-y-4">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as "check-in" | "check-out")}
+        className="space-y-4"
+      >
         <TabsList>
           <TabsTrigger value="check-in">
             <DoorOpen className="h-4 w-4 mr-2" />
@@ -1246,20 +1291,31 @@ function CheckInPage() {
               </CardDescription>
             </CardHeader>
   <CardContent className="space-y-4 p-3 sm:p-6">
+              <div className="relative w-full">
+                <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search checked-in guests by room, reservation number, or name..."
+                  value={checkoutSearchTerm}
+                  onChange={(e) => setCheckoutSearchTerm(e.target.value)}
+                  className="pl-10 rounded-2xl border-orange-200 dark:border-orange-700"
+                />
+              </div>
   {loadingCheckedIn ? (
                 <div className="space-y-4">
                   {[...Array(3)].map((_, i) => (
                     <Skeleton key={i} className="h-24 w-full" />
                   ))}
                 </div>
-              ) : checkedInGuests.length === 0 ? (
+              ) : filteredCheckedInGuests.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
                   <DoorClosed className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                  No guests currently checked in
+                  {checkoutSearchTerm.trim()
+                    ? "No checked-in guests match that search"
+                    : "No guests currently checked in"}
                 </div>
               ) : (
                 <div className="grid gap-4">
-                  {checkedInGuests.map((guest) => {
+                  {filteredCheckedInGuests.map((guest) => {
                     const balance = Number(guest.balance || 0);
                     return (
                       <Card
