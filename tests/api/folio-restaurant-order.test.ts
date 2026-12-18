@@ -145,9 +145,11 @@ describe("hotel folio restaurant-order inventory foreign key integrity", () => {
     );
   });
 
-  it("honors uncapped (approved_amount = 0) VIP folio waivers when scope covers restaurant", async () => {
+  it("honors uncapped (approved_amount = 0) VIP folio waivers and logs a valid 'restaurant' usage type", async () => {
     const futureIso = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     let transactionAmount: string | undefined;
+    let usageInsertSql: string | undefined;
+    let usageInsertParams: unknown[] | undefined;
 
     mockQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
       if (sql.includes("FROM kitchenorders ko")) return { rowCount: 0, rows: [] };
@@ -186,7 +188,11 @@ describe("hotel folio restaurant-order inventory foreign key integrity", () => {
         return { rowCount: 1, rows: [{ id: kitchenOrderId, ordernumber: "FO-VIP-1234" }] };
       }
       if (sql.includes("INSERT INTO kitchen_orderitems")) return { rowCount: 1, rows: [] };
-      if (sql.includes("INSERT INTO complimentary_authorization_usage")) return { rowCount: 1, rows: [] };
+      if (sql.includes("INSERT INTO complimentary_authorization_usage")) {
+        usageInsertSql = sql;
+        usageInsertParams = params;
+        return { rowCount: 1, rows: [] };
+      }
       if (sql.includes("FROM transactions")) return { rowCount: 0, rows: [] };
       if (sql.includes("INSERT INTO transactions")) {
         transactionAmount = String(params?.[1]);
@@ -212,5 +218,14 @@ describe("hotel folio restaurant-order inventory foreign key integrity", () => {
 
     expect(res.status).toBe(200);
     expect(transactionAmount).toBe("0.00");
+    expect(usageInsertSql).toContain("'restaurant'");
+    expect(usageInsertSql).not.toContain("'restaurant_order'");
+    expect(usageInsertParams).toEqual([
+      authId,
+      kitchenOrderId,
+      actorId,
+      "7.00",
+      "Restaurant order FO-VIP-1234 waived through VIP authorization",
+    ]);
   });
 });

@@ -154,8 +154,8 @@ export async function POST(
         });
       }
 
-      if (isWaived) {
-        await client.query(`INSERT INTO complimentary_authorization_usage (authorization_id, transaction_id, applied_by, transaction_type, amount_used, note) VALUES ($1,$2,$3,'restaurant_order',$4,$5)`, [authorization.id, String(orderId), session.id, total.toFixed(2), `Restaurant order ${orderNumber} waived through VIP authorization`]);
+      if (isWaived && taxedTotal > 0) {
+        await client.query(`INSERT INTO complimentary_authorization_usage (authorization_id, transaction_id, applied_by, transaction_type, amount_used, note) VALUES ($1,$2,$3,'restaurant',$4,$5)`, [authorization.id, String(orderId), session.id, taxedTotal.toFixed(2), `Restaurant order ${orderNumber} waived through VIP authorization`]);
       }
       const finance = await client.query(`SELECT id FROM transactions WHERE transaction_reference = $1 LIMIT 1`, [orderNumber]);
       if (!finance.rowCount) {
