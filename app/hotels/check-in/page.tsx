@@ -717,8 +717,9 @@ function CheckInPage() {
 
       toast({
         title: "Success",
-        description:
-          paid > 0
+        description: payload?.vipSessionEnded
+          ? "VIP guest checked out and complimentary session ended immediately. Admin can audit spendings under Authorized exceptions."
+          : paid > 0
             ? "Guest checked out early or on schedule and incidental payment was recorded. No accommodation refund applies."
             : "Guest checked out early or on schedule. Accommodation was already settled at check-in and is non-refundable.",
       });
@@ -734,6 +735,7 @@ function CheckInPage() {
       window.dispatchEvent(new Event("roomStatusUpdated"));
       window.dispatchEvent(new Event("housekeepingUpdated"));
       window.dispatchEvent(new Event("reservationUpdated"));
+      window.dispatchEvent(new Event("complimentaryAuthorizationUpdated"));
     } catch (error) {
       console.error("Error checking out guest:", error);
       toast({

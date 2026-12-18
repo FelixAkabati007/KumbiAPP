@@ -34,13 +34,30 @@ interface Authorization {
   status: string;
   created_at: string;
   used_amount: string;
-  remaining_amount: string;
+  remaining_amount: string | null;
+  hotel_waived?: string | number;
+  restaurant_waived?: string | number;
+  folio_waived?: boolean;
   room_id?: string | null;
   stay_nights?: number | null;
   room_waived?: boolean;
-  folio_waived?: boolean;
   folio_id?: string | null;
   folio_state?: "linked" | "pending_link";
+  reservation_number?: string | null;
+  reservation_status?: string | null;
+  check_in_date?: string | null;
+  check_out_date?: string | null;
+  room_number?: string | null;
+  room_type_name?: string | null;
+  checked_out_at?: string | null;
+}
+
+function formatAuthorizationStatus(status: string): string {
+  if (status === "used") return "Checked out";
+  if (status === "active") return "Active";
+  if (status === "revoked") return "Revoked";
+  if (status === "expired") return "Expired";
+  return status;
 }
 
 export function ComplimentaryAuthorizationsPanel() {
@@ -88,6 +105,7 @@ export function ComplimentaryAuthorizationsPanel() {
   const [activateStay, setActivateStay] = useState(false);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "used" | "revoked">("all");
   const [selected, setSelected] = useState<
     | (Authorization & {
         usage?: Array<{
@@ -96,12 +114,24 @@ export function ComplimentaryAuthorizationsPanel() {
           transaction_type?: string;
           transaction_id?: string;
           applied_by?: string;
+          applied_by_name?: string | null;
+          applied_at?: string | null;
+          note?: string | null;
+          order_number?: string | null;
+          order_status?: string | null;
+          order_items?: Array<{
+            name: string;
+            quantity: number;
+            price: number | string;
+            category?: string | null;
+          }>;
         }>;
         audit_log?: Array<{
           id: string;
           action: string;
           actor_id?: string;
-          details?: { reason?: string; roomId?: string };
+          actor_name?: string | null;
+          details?: { reason?: string; roomId?: string; checkedOutAt?: string; complimentaryAmount?: number };
           created_at: string;
         }>;
         folio_items?: Array<{
@@ -154,10 +184,16 @@ export function ComplimentaryAuthorizationsPanel() {
       if (document.visibilityState === "visible") void load();
     }, 5000);
     const handleReservationRefresh = () => loadOptions();
+    const handleAuthorizationRefresh = () => {
+      void load();
+      loadOptions();
+    };
     window.addEventListener("reservationUpdated", handleReservationRefresh);
+    window.addEventListener("complimentaryAuthorizationUpdated", handleAuthorizationRefresh);
     return () => {
       window.clearInterval(refresh);
       window.removeEventListener("reservationUpdated", handleReservationRefresh);
+      window.removeEventListener("complimentaryAuthorizationUpdated", handleAuthorizationRefresh);
     };
   }, []);
 
@@ -410,7 +446,30 @@ export function ComplimentaryAuthorizationsPanel() {
           )}
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm font-semibold">Authorized exceptions</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold">Authorized exceptions</p>
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Filter exceptions by status">
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "active", label: "Active" },
+                  { id: "used", label: "Checked out" },
+                  { id: "revoked", label: "Revoked" },
+                ] as const
+              ).map((tab) => (
+                <Button
+                  key={tab.id}
+                  type="button"
+                  size="sm"
+                  variant={statusFilter === tab.id ? "default" : "outline"}
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() => setStatusFilter(tab.id)}
+                >
+                  {tab.label}
+                </Button>
+              ))}
+            </div>
+          </div>
           <Button
             type="button"
             variant="outline"
@@ -429,12 +488,16 @@ export function ComplimentaryAuthorizationsPanel() {
             <p className="p-2 text-sm text-destructive" role="alert">
               {listError}
             </p>
-          ) : items.length === 0 ? (
+          ) : items.filter((item) => statusFilter === "all" || item.status === statusFilter).length === 0 ? (
             <p className="p-2 text-sm text-muted-foreground">
-              No complimentary authorizations recorded.
+              {items.length === 0
+                ? "No complimentary authorizations recorded."
+                : "No authorizations match the selected status filter."}
             </p>
           ) : (
-            items.map((item) => (
+            items
+              .filter((item) => statusFilter === "all" || item.status === statusFilter)
+              .map((item) => (
               <div
                 key={item.id}
                 className="flex flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
@@ -442,20 +505,24 @@ export function ComplimentaryAuthorizationsPanel() {
                 <div>
                   <p className="font-medium">
                     {item.guest_name} · {item.scope}
+                    {item.room_number ? ` · Room ${item.room_number}` : ""}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {item.reason} · Expires{" "}
-                    {new Date(item.valid_until).toLocaleString()}
+                    {item.reason} ·{" "}
+                    {item.status === "used" && item.checked_out_at
+                      ? `Ended at checkout ${new Date(item.checked_out_at).toLocaleString()}`
+                      : `Expires ${new Date(item.valid_until).toLocaleString()}`}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Used complimentary value {formatCurrency(item.used_amount)}
+                    {item.reservation_number ? ` · ${item.reservation_number}` : ""}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge
                     variant={item.status === "active" ? "default" : "secondary"}
                   >
-                    {item.status}
+                    {formatAuthorizationStatus(item.status)}
                   </Badge>
                   <Button
                     size="sm"
@@ -511,7 +578,11 @@ export function ComplimentaryAuthorizationsPanel() {
                 <div>
                   <p className="text-muted-foreground">Remaining</p>
                   <p className="font-medium">
-                    {formatCurrency(selected.remaining_amount)}
+                    {selected.remaining_amount === null ||
+                    selected.remaining_amount === undefined ||
+                    Number(selected.approved_amount) <= 0
+                      ? "Uncapped"
+                      : formatCurrency(selected.remaining_amount)}
                   </p>
                 </div>
                 <div>
@@ -521,7 +592,7 @@ export function ComplimentaryAuthorizationsPanel() {
                       selected.status === "active" ? "default" : "secondary"
                     }
                   >
-                    {selected.status}
+                    {formatAuthorizationStatus(selected.status)}
                   </Badge>
                 </div>
               </div>
@@ -529,19 +600,47 @@ export function ComplimentaryAuthorizationsPanel() {
                 <p className="text-muted-foreground">Business reason</p>
                 <p className="mt-1 leading-6">{selected.reason}</p>
               </div>
-              {(selected.room_id || selected.stay_nights) && (
-                <div className="rounded-md border bg-muted/30 p-3">
+              <div className="grid gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-3">
+                <div>
+                  <p className="text-xs text-muted-foreground">Room / Stay Waived</p>
+                  <p className="font-semibold">
+                    {formatCurrency(selected.hotel_waived ?? 0)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Restaurant &amp; Drinks Waived</p>
+                  <p className="font-semibold">
+                    {formatCurrency(selected.restaurant_waived ?? 0)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Total Complimentary Used</p>
+                  <p className="font-semibold">
+                    {formatCurrency(selected.used_amount)}
+                  </p>
+                </div>
+              </div>
+              {(selected.room_id || selected.stay_nights || selected.reservation_number) && (
+                <div className="rounded-md border bg-muted/30 p-3 space-y-1">
                   <p className="font-medium">VIP stay controls</p>
                   <p className="text-muted-foreground">
-                    Room linked: {selected.room_id || "Booking pending"} ·{" "}
-                    {selected.stay_nights || 0} night(s)
+                    {selected.reservation_number ? `${selected.reservation_number} · ` : ""}
+                    Room: {selected.room_number ? `Room ${selected.room_number}` : selected.room_id || "Booking pending"}
+                    {selected.room_type_name ? ` (${selected.room_type_name})` : ""}
+                    {selected.stay_nights ? ` · ${selected.stay_nights} night(s)` : ""}
                   </p>
                   <p className="text-muted-foreground">
                     Room waiver:{" "}
                     {selected.room_waived ? "Automatic" : "Not enabled"} · Folio
                     waiver:{" "}
                     {selected.folio_waived ? "Automatic" : "Not enabled"}
+                    {selected.reservation_status ? ` · Stay status: ${selected.reservation_status}` : ""}
                   </p>
+                  {selected.checked_out_at && (
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Session ended at check-out: {new Date(selected.checked_out_at).toLocaleString()}
+                    </p>
+                  )}
                 </div>
               )}
               <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
@@ -561,7 +660,10 @@ export function ComplimentaryAuthorizationsPanel() {
                     {selected.audit_log.map((entry) => (
                       <div key={entry.id} className="rounded-md border p-2">
                         <div className="flex justify-between gap-2">
-                          <span className="font-medium">{entry.action}</span>
+                          <span className="font-medium">
+                            {entry.action}
+                            {entry.actor_name ? ` · ${entry.actor_name}` : ""}
+                          </span>
                           <span className="text-xs text-muted-foreground">
                             {new Date(entry.created_at).toLocaleString()}
                           </span>
@@ -659,23 +761,48 @@ export function ComplimentaryAuthorizationsPanel() {
                 </div>
               )}
               <div>
-                <p className="mb-2 font-medium">Usage history</p>
+                <p className="mb-2 font-medium">Usage history (VIP spendings)</p>
                 {selected.usage?.length ? (
                   <div className="space-y-2">
                     {selected.usage.map((usage) => (
                       <div
                         key={usage.id}
-                        className="flex flex-col gap-1 rounded-md border p-2 sm:flex-row sm:items-center sm:justify-between"
+                        className="space-y-1.5 rounded-md border p-2.5"
                       >
-                        <span>
-                          {usage.transaction_type
-                            ? `${usage.transaction_type} · `
-                            : ""}
-                          {usage.transaction_id || "Recorded usage"}
-                        </span>
-                        <span className="font-medium">
-                          {formatCurrency(usage.amount_used)}
-                        </span>
+                        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <span className="font-medium capitalize">
+                              {usage.transaction_type || "Usage"}
+                            </span>
+                            {usage.order_number ? ` · ${usage.order_number}` : ""}
+                            {usage.applied_by_name ? ` · by ${usage.applied_by_name}` : ""}
+                            {usage.applied_at && (
+                              <span className="ml-2 text-xs text-muted-foreground">
+                                {new Date(usage.applied_at).toLocaleString()}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-semibold">
+                            {formatCurrency(usage.amount_used)}
+                          </span>
+                        </div>
+                        {usage.note && (
+                          <p className="text-xs text-muted-foreground">{usage.note}</p>
+                        )}
+                        {usage.order_items && usage.order_items.length > 0 && (
+                          <div className="space-y-1 border-t pt-1.5 text-xs text-muted-foreground">
+                            {usage.order_items.map((item, idx) => (
+                              <div key={`${usage.id}-item-${idx}`} className="flex justify-between gap-2">
+                                <span>
+                                  {item.quantity} × {item.name}
+                                </span>
+                                <span>
+                                  {formatCurrency(Number(item.price) * Number(item.quantity))}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

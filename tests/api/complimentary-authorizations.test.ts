@@ -221,4 +221,61 @@ describe("complimentary authorization guest creation & RBAC", () => {
       room_waived: true,
     });
   });
+
+  it("allows Admin to audit ended ('used') VIP sessions with itemized restaurant and room spendings", async () => {
+    const detail = await import("@/app/api/admin/complimentary-authorizations/[id]/route");
+    mockGetSession.mockResolvedValue({ id: "admin-1", role: "admin", email: "admin@test.com" });
+
+    let capturedSql = "";
+    mockQuery.mockImplementationOnce(async (sql: string) => {
+      capturedSql = sql;
+      return {
+        rowCount: 1,
+        rows: [
+          {
+            id: "auth-ended",
+            guest_name: "joe",
+            scope: "both",
+            status: "used",
+            approved_amount: "0",
+            used_amount: "253.00",
+            remaining_amount: null,
+            hotel_waived: "250.00",
+            restaurant_waived: "3.00",
+            folio_waived: "0",
+            reservation_number: "VIP-20261218-0001",
+            reservation_status: "checked_out",
+            room_number: "5",
+            checked_out_at: "2026-12-18T05:00:00.000Z",
+            usage: [
+              {
+                id: "u-2",
+                transaction_type: "restaurant",
+                order_number: "FO-1234",
+                amount_used: "3.00",
+                order_items: [{ name: "Water", quantity: 1, price: 3 }],
+              },
+            ],
+            audit_log: [{ id: "al-1", action: "checked_out" }],
+          },
+        ],
+      };
+    });
+
+    const res = await detail.GET(
+      new Request("http://localhost/api/admin/complimentary-authorizations/auth-ended"),
+      { params: Promise.resolve({ id: "auth-ended" }) },
+    );
+
+    expect(res.status).toBe(200);
+    expect(capturedSql).toContain("kitchen_orderitems");
+    expect(capturedSql).toContain("kitchenorders ko");
+    expect(capturedSql).toContain("hotel_waived");
+    expect(capturedSql).toContain("restaurant_waived");
+    expect(capturedSql).toContain("checked_out_at");
+    const body = await res.json();
+    expect(body.status).toBe("used");
+    expect(body.restaurant_waived).toBe("3.00");
+    expect(body.usage[0].order_items).toHaveLength(1);
+  });
 });

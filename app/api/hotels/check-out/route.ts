@@ -93,12 +93,12 @@ export async function POST(request: NextRequest) {
       }
 
       const checkoutActor = { id: session?.id ?? null, name: session?.name ?? null, email: session?.email ?? null, role: session?.role ?? null };
+      const actorUserId = checkoutActor.id && /^[0-9a-f-]{36}$/i.test(checkoutActor.id) ? checkoutActor.id : null;
 
       if (roundedPaid > 0) {
         await client.query(`UPDATE guest_folios SET paid_amount = COALESCE(paid_amount, 0) + $1, balance = GREATEST(0, balance - $1), last_updated = $3::timestamptz WHERE reservation_id = $2::uuid`, [roundedPaid, reservationId, canonicalNow]);
 
         const paymentRef = `HOTEL-CHECKOUT-${reservationId}`;
-        const actorUserId = checkoutActor.id && /^[0-9a-f-]{36}$/i.test(checkoutActor.id) ? checkoutActor.id : null;
         await client.query(
           `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
            SELECT NULL, $1::text, $2::numeric, 'GHS', 'cash', 'completed', $3::jsonb, $4::uuid
@@ -161,6 +161,37 @@ export async function POST(request: NextRequest) {
         [reservationId]
       );
       if (verified.rowCount !== 1) throw new Error("Checkout could not be verified after the transaction update");
+
+      // Immediately end any active VIP complimentary session tied to this reservation
+      // while preserving all usage and audit history for post-stay Admin inspection.
+      const closedVipSessions = await client.query<{ id: string }>(
+        `UPDATE public.complimentary_authorizations
+         SET status = 'used'
+         WHERE reservation_id = $1::uuid
+           AND status = 'active'
+         RETURNING id`,
+        [reservationId],
+      );
+      for (const closedAuth of closedVipSessions.rows) {
+        await client.query(
+          `INSERT INTO public.complimentary_authorization_audit (authorization_id, actor_id, action, details)
+           VALUES ($1::uuid, $2::uuid, 'checked_out', $3::jsonb)`,
+          [
+            closedAuth.id,
+            actorUserId,
+            JSON.stringify({
+              reason: "VIP session ended immediately at guest check-out",
+              reservationId,
+              roomId: checkedOutRoomId,
+              checkedOutAt: canonicalNow,
+              checkedOutBy: checkoutActor,
+              grossSpent,
+              complimentaryAmount,
+              netSpent,
+            }),
+          ],
+        );
+      }
       const formattedItems = folioItems.rows.map((item) => ({
         description: item.description,
         quantity: Number(item.quantity) || 1,
@@ -239,7 +270,14 @@ export async function POST(request: NextRequest) {
          )`,
         [reservationId, `hotel-checkout:${reservationId}`, JSON.stringify({ reservationId, guestId: verified.rows[0].guest_id, roomId: checkedOutRoomId, paid, housekeeping: true, ledger: true })],
       );
-      return { ...verified.rows[0], receiptId: checkoutReceiptId, receipt: checkoutReceiptSnapshot, folioDisclosure: { grossSpent, complimentaryAmount, netSpent, outstandingBalance, items: folioItems.rows } };
+      return {
+        ...verified.rows[0],
+        receiptId: checkoutReceiptId,
+        receipt: checkoutReceiptSnapshot,
+        vipSessionEnded: (closedVipSessions.rowCount ?? 0) > 0,
+        closedAuthorizationIds: closedVipSessions.rows.map((row) => row.id),
+        folioDisclosure: { grossSpent, complimentaryAmount, netSpent, outstandingBalance, items: folioItems.rows },
+      };
     });
 
     try {
