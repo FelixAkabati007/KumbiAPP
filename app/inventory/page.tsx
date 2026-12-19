@@ -17,6 +17,7 @@ import {
   getInventoryUnitLabel,
   getPurchaseToStockQuantity,
   getRecipeDeductionQuantity,
+  normalizeCountLabel,
   requiresChefYield,
 } from "@/lib/inventory-units";
 import {
@@ -640,7 +641,7 @@ function InventoryContent() {
       sku: "",
       category: "ingredient",
       quantity: "0",
-      unit: "units",
+      unit: "unit",
       containerUnit: "",
       quantityPerContainer: "1",
       containerCount: "0",
@@ -649,8 +650,8 @@ function InventoryContent() {
       reorderLevel: "5",
       cost: "0",
       supplier: "",
-      baseUnit: getInventoryBaseUnit("units") || undefined,
-      recipeUnit: "units",
+      baseUnit: getInventoryBaseUnit("unit") || undefined,
+      recipeUnit: "unit",
       conversionRatio: "1",
       chefYieldPerStockUnit: "",
       conversionType: "standard",
@@ -701,17 +702,20 @@ function InventoryContent() {
       setOriginalEditingItem(itemToEdit);
       setEditorErrors({});
       setIsNewItem(false);
+      const normalizedUnit = normalizeCountLabel(item.unit) || (item.unit || "").toLowerCase();
+      const normalizedContainer = normalizeCountLabel(item.containerUnit) || (item.containerUnit || "").toLowerCase();
+      const normalizedRecipe = normalizeCountLabel(item.recipeUnit) || (item.recipeUnit || "").toLowerCase();
       const hasBulk = Boolean(
         item.containerUnit &&
         item.containerUnit.trim() !== "" &&
-        item.containerUnit.toLowerCase() !== (item.unit || "").toLowerCase() &&
+        normalizedContainer !== normalizedUnit &&
         Number(item.quantityPerContainer) > 1
       );
       setUseBulkPackaging(hasBulk);
       const hasConversion = Boolean(
         (item.chefYieldPerStockUnit && Number(item.chefYieldPerStockUnit) > 0) ||
         (item.densityGPerMl && Number(item.densityGPerMl) > 0) ||
-        (item.recipeUnit && item.unit && item.recipeUnit.toLowerCase() !== item.unit.toLowerCase())
+        (item.recipeUnit && item.unit && normalizedRecipe !== normalizedUnit)
       );
       setUseChefConversion(hasConversion);
       setIsDialogOpen(true);
@@ -2740,9 +2744,9 @@ function InventoryContent() {
                         Stock unit (how item is counted)
                       </Label>
                       <UnitSelect
-                        value={editingItem.unit || "units"}
+                        value={editingItem.unit || "unit"}
                         onChange={(value) => {
-                          const newUnit = String(value) || "units";
+                          const newUnit = String(value) || "unit";
                           setEditingItem({
                             ...editingItem,
                             unit: newUnit,

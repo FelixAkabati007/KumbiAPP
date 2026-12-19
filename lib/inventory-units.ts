@@ -733,7 +733,7 @@ export function getCompatibleRecipeUnits(purchaseUnit?: string | null): Inventor
   const automatic = dimension === "mass"
     ? ["g", "kg", "oz", "lb"]
     : dimension === "volume"
-      ? ["ml", "cl", "l", "fl_oz", "shot", "qt", "gal"]
+      ? ["ml", "cl", "dl", "l", "fl_oz", "peg", "shot", "pt", "qt", "gal", "c"]
       : dimension === "count"
         ? ["unit"]
         : [];
