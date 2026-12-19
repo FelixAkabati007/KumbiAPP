@@ -13,7 +13,10 @@ import {
   isInventoryBaseUnit,
   getInventoryUnitCompatibilityError,
   normalizeInventoryUnit,
+  normalizeCountLabel,
   getInventoryBaseUnit,
+  getInventoryDeductionQuantity,
+  getPurchaseToStockQuantity,
 } from "@/lib/inventory-units";
 import { getInventoryCostValidationError } from "@/lib/inventory-cost";
 
@@ -129,7 +132,7 @@ export async function PUT(
     if (hasChefYield && (!Number.isFinite(Number(normalizedChefYield)) || Number(normalizedChefYield) <= 0)) return NextResponse.json({ error: "Chef yield must be greater than zero" }, { status: 400 });
 
     const beforeResult = await query(
-      "SELECT id, name, sku, category, quantity, unit, container_unit, container_count, supplier, cost_price, cost_per_container, quantity_per_container, cost_per_item, recipe_unit, density_g_per_ml, chef_yield_per_stock_unit FROM inventory WHERE id = $1",
+      "SELECT id, name, sku, category, quantity, unit, base_unit, container_unit, container_count, supplier, cost_price, cost_per_container, quantity_per_container, cost_per_item, recipe_unit, conversion_ratio, conversion_type, density_g_per_ml, chef_yield_per_stock_unit FROM inventory WHERE id = $1",
       [id],
     );
     const before = beforeResult.rows[0];
@@ -143,14 +146,16 @@ export async function PUT(
         : normalizedContainerUnit;
     const effectiveRecipeUnit =
       recipeUnit === undefined ? before.recipe_unit : recipeUnit;
+    const effectiveDensity =
+      densityGPerMl === undefined
+        ? Number(before.density_g_per_ml ?? 0) || null
+        : Number(densityGPerMl) || null;
     const unitCompatibilityError =
       effectiveRecipeUnit && effectiveStockUnit
         ? getInventoryUnitCompatibilityError(
             normalizeInventoryUnit(String(effectiveRecipeUnit)) ?? String(effectiveRecipeUnit),
             normalizeInventoryUnit(String(effectiveStockUnit)) ?? String(effectiveStockUnit),
-            densityGPerMl === undefined
-              ? Number(before.density_g_per_ml ?? 0) || null
-              : Number(densityGPerMl) || null,
+            effectiveDensity,
           )
         : null;
     const effectiveChefYield = hasChefYield ? Number(normalizedChefYield) : Number(before.chef_yield_per_stock_unit ?? 0) || null;
@@ -247,16 +252,42 @@ export async function PUT(
       fields.push(`supplier = $${idx++}`);
       values.push(supplier);
     }
+    const syncedContainerCount =
+      containerCount !== undefined
+        ? Number(containerCount)
+        : quantity !== undefined && effectiveQuantityPerContainer > 0
+          ? effectiveContainerCount
+          : undefined;
+
+    const autoConversionRatio =
+      normalizedConversionRatio === undefined &&
+      (unit !== undefined || recipeUnit !== undefined || densityGPerMl !== undefined) &&
+      effectiveStockUnit &&
+      effectiveRecipeUnit
+        ? getInventoryDeductionQuantity(
+            1,
+            String(effectiveStockUnit),
+            String(effectiveRecipeUnit),
+            effectiveDensity,
+          )
+        : null;
+    const resolvedConversionRatioForWrite =
+      normalizedConversionRatio !== undefined
+        ? normalizedConversionRatio
+        : autoConversionRatio !== null && autoConversionRatio > 0
+          ? autoConversionRatio
+          : undefined;
+
     for (const [column, value] of [
       ["container_unit", normalizedContainerUnit],
       ["quantity_per_container", quantityPerContainer],
-      ["container_count", containerCount],
+      ["container_count", syncedContainerCount],
       ["cost_per_container", costPerContainer],
       ["cost_per_item", resolvedCostPerItem],
       ["base_unit", normalizedBaseUnit],
       ["density_g_per_ml", normalizedDensity],
       ["recipe_unit", normalizedRecipeUnit],
-      ["conversion_ratio", normalizedConversionRatio],
+      ["conversion_ratio", resolvedConversionRatioForWrite],
       ["conversion_type", conversionType],
       ["chef_yield_per_stock_unit", normalizedChefYield],
     ] as const) {
@@ -281,31 +312,41 @@ export async function PUT(
 
       const uomWasUpdated =
         containerUnit !== undefined ||
+        quantityPerContainer !== undefined ||
         unit !== undefined ||
         baseUnit !== undefined ||
-        recipeUnit !== undefined ||
-        conversionRatio !== undefined ||
-        conversionType !== undefined ||
-        chefYieldPerStockUnit !== undefined;
+        densityGPerMl !== undefined;
       if ((updated.rowCount ?? 0) > 0 && uomWasUpdated) {
-        const purchaseUnit = normalizeInventoryUnit(
-          String(normalizedContainerUnit ?? unit ?? before.unit ?? "unit"),
-        );
-        const activeBaseUnit = normalizeInventoryUnit(
-          String(recipeUnit ?? normalizedBaseUnit ?? before.recipe_unit ?? before.base_unit ?? before.unit ?? "unit"),
-        );
-        const factor = Number(normalizedConversionRatio ?? 1);
-        const yieldFactor = Number(normalizedChefYield ?? before.chef_yield_per_stock_unit ?? 1) || 1;
-        if (purchaseUnit && activeBaseUnit && Number.isFinite(factor) && factor > 0) {
+        const purchaseUnit =
+          normalizeCountLabel(String(effectiveContainerUnit ?? effectiveStockUnit ?? "unit")) ||
+          normalizeInventoryUnit(String(effectiveContainerUnit ?? effectiveStockUnit ?? "unit")) ||
+          "unit";
+        const activeStockBaseUnit =
+          normalizeInventoryUnit(String(effectiveStockUnit ?? "unit")) || "unit";
+        const factor =
+          effectiveContainerUnit && purchaseUnit !== activeStockBaseUnit
+            ? getPurchaseToStockQuantity(
+                1,
+                String(effectiveContainerUnit),
+                String(effectiveStockUnit ?? "unit"),
+                {
+                  containerUnit: String(effectiveContainerUnit),
+                  quantityPerContainer:
+                    effectiveQuantityPerContainer > 0 ? effectiveQuantityPerContainer : null,
+                  densityGPerMl: effectiveDensity,
+                },
+              ) ?? (effectiveQuantityPerContainer > 0 ? effectiveQuantityPerContainer : 1)
+            : 1;
+        if (purchaseUnit && activeStockBaseUnit && Number.isFinite(factor) && factor > 0) {
           await client.query(
             "UPDATE inventory_item_uoms SET is_active = false, effective_to = CURRENT_TIMESTAMP WHERE inventory_id = $1 AND is_active = true",
             [id],
           );
           await client.query(
             `INSERT INTO inventory_item_uoms
-              (inventory_id, purchase_unit, base_unit, conversion_factor_to_base, yield_factor, is_active, effective_from)
-             VALUES ($1, $2, $3, $4, $5, true, CURRENT_TIMESTAMP)`,
-            [id, purchaseUnit, activeBaseUnit, factor, yieldFactor],
+              (inventory_id, purchase_unit, base_unit, conversion_factor_to_base, density_g_per_ml, yield_factor, is_active, effective_from)
+             VALUES ($1, $2, $3, $4, $5, $6, true, CURRENT_TIMESTAMP)`,
+            [id, purchaseUnit, activeStockBaseUnit, factor, effectiveDensity, 1],
           );
         }
       }

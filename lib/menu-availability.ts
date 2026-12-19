@@ -7,8 +7,36 @@ export type AvailabilityIngredient = {
   availableQuantity: number | null;
   stockUnit: string | null;
   conversionRatio?: number | null;
+  chefYieldPerStockUnit?: number | null;
+  yieldFactor?: number | null;
+  containerUnit?: string | null;
+  quantityPerContainer?: number | null;
   densityGPerMl?: number | null;
 };
+
+function resolveRequiredIngredientQty(ingredient: AvailabilityIngredient): number | null {
+  const hasStructured =
+    ingredient.chefYieldPerStockUnit != null ||
+    ingredient.yieldFactor != null ||
+    ingredient.quantityPerContainer != null ||
+    ingredient.containerUnit != null;
+  return hasStructured
+    ? getRecipeDeductionQuantity(ingredient.requiredQuantity, ingredient.recipeUnit, ingredient.stockUnit, {
+        chefYieldPerStockUnit: ingredient.chefYieldPerStockUnit,
+        yieldFactor: ingredient.yieldFactor,
+        conversionRatio: ingredient.conversionRatio,
+        densityGPerMl: ingredient.densityGPerMl,
+        containerUnit: ingredient.containerUnit,
+        quantityPerContainer: ingredient.quantityPerContainer,
+      })
+    : getRecipeDeductionQuantity(
+        ingredient.requiredQuantity,
+        ingredient.recipeUnit,
+        ingredient.stockUnit,
+        ingredient.conversionRatio,
+        ingredient.densityGPerMl,
+      );
+}
 
 export type MenuAvailability = {
   inStock: boolean;
@@ -40,13 +68,7 @@ export function calculateMenuAvailability(input: {
       computedUnits = Math.max(0, Math.floor((available + 1e-9) / unitsPerSale));
     } else {
       const perIngredientUnits = ingredients.map((ingredient) => {
-        const required = getRecipeDeductionQuantity(
-          ingredient.requiredQuantity,
-          ingredient.recipeUnit,
-          ingredient.stockUnit,
-          ingredient.conversionRatio,
-          ingredient.densityGPerMl,
-        );
+        const required = resolveRequiredIngredientQty(ingredient);
         const available = Math.max(0, Number(ingredient.availableQuantity ?? 0));
         if (required === null || required <= 0) return 0;
         return Math.max(0, Math.floor((available + 1e-9) / required));
@@ -91,7 +113,7 @@ export function calculateMenuAvailability(input: {
     };
   }
   const shortageDetails = ingredients.flatMap((ingredient) => {
-    const required = getRecipeDeductionQuantity(ingredient.requiredQuantity, ingredient.recipeUnit, ingredient.stockUnit, ingredient.conversionRatio, ingredient.densityGPerMl);
+    const required = resolveRequiredIngredientQty(ingredient);
     const available = Number(ingredient.availableQuantity ?? 0);
     if (required === null) return [{ name: ingredient.name, reason: "invalid_unit_conversion", recipeUnit: ingredient.recipeUnit, stockUnit: ingredient.stockUnit }];
     if (available < required) return [{ name: ingredient.name, reason: "insufficient_stock", requiredQuantity: required, availableQuantity: available, recipeUnit: ingredient.recipeUnit, stockUnit: ingredient.stockUnit }];

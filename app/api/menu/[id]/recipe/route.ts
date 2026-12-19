@@ -22,7 +22,11 @@ export async function GET(
               i.unit AS inventory_unit,
               COALESCE(active_uom.base_unit, i.base_unit, i.unit) AS inventory_base_unit,
               i.recipe_unit AS inventory_recipe_unit,
-              COALESCE(i.chef_yield_per_stock_unit, active_uom.conversion_factor_to_base * active_uom.yield_factor, i.conversion_ratio) AS inventory_conversion_ratio,
+              i.conversion_ratio AS inventory_conversion_ratio,
+              i.chef_yield_per_stock_unit AS inventory_chef_yield_per_stock_unit,
+              active_uom.yield_factor AS inventory_yield_factor,
+              i.container_unit AS inventory_container_unit,
+              i.quantity_per_container AS inventory_quantity_per_container,
               i.conversion_type AS inventory_conversion_type, i.density_g_per_ml AS inventory_density, i.cost_per_item AS inventory_cost_price
        FROM recipe_ingredients r
        JOIN inventory i ON r.inventory_item_id = i.id
@@ -40,12 +44,35 @@ export async function GET(
       [id]
     );
 
+    const parseNullableNumber = (value: unknown) =>
+      value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
+        ? Number(value)
+        : null;
+
     // Derive stock status from the same shared unit-conversion logic used when
     // deducting inventory on sale, so Menu Management and Inventory Management
     // always agree on whether an ingredient/supply is truly stocked.
     const rows = result.rows.map((row) => {
-      const density = row.inventory_density !== null && row.inventory_density !== undefined ? Number(row.inventory_density) : null;
-      const requiredInInventoryUnit = getRecipeDeductionQuantity(Number(row.quantity), row.unit, row.inventory_unit, row.inventory_conversion_ratio, density);
+      const chefYieldPerStockUnit = parseNullableNumber(row.inventory_chef_yield_per_stock_unit);
+      const yieldFactor = parseNullableNumber(row.inventory_yield_factor);
+      const conversionRatio = parseNullableNumber(row.inventory_conversion_ratio);
+      const containerUnit = row.inventory_container_unit ? String(row.inventory_container_unit) : null;
+      const quantityPerContainer = parseNullableNumber(row.inventory_quantity_per_container);
+      const density = parseNullableNumber(row.inventory_density);
+
+      const requiredInInventoryUnit = getRecipeDeductionQuantity(
+        Number(row.quantity),
+        row.unit,
+        row.inventory_unit,
+        {
+          chefYieldPerStockUnit,
+          yieldFactor,
+          conversionRatio,
+          containerUnit,
+          quantityPerContainer,
+          densityGPerMl: density,
+        },
+      );
       const availableQuantity = Number(row.inventory_quantity ?? 0);
       const stock_status = requiredInInventoryUnit === null
         ? "unit_mismatch"
@@ -56,7 +83,8 @@ export async function GET(
             : "stocked";
       const cost = calculateInventoryLineCost({
         recipeQuantity: Number(row.quantity), recipeUnit: row.unit, inventoryUnit: row.inventory_unit,
-        conversionRatio: row.inventory_conversion_ratio, densityGPerMl: row.inventory_density,
+        conversionRatio, chefYieldPerStockUnit, yieldFactor, containerUnit, quantityPerContainer,
+        densityGPerMl: density,
         costPerInventoryUnit: row.inventory_cost_price,
       });
       return {
@@ -102,7 +130,21 @@ export async function POST(
     }
 
   const inventoryResult = await query(
-    `SELECT category, recipe_unit, unit, base_unit, conversion_ratio, density_g_per_ml FROM inventory WHERE id = $1`,
+    `SELECT i.category, i.recipe_unit, i.unit, i.base_unit, i.conversion_ratio,
+            i.chef_yield_per_stock_unit, i.container_unit, i.quantity_per_container,
+            i.density_g_per_ml, active_uom.yield_factor
+     FROM inventory i
+     LEFT JOIN LATERAL (
+       SELECT u.yield_factor
+       FROM inventory_item_uoms u
+       WHERE u.inventory_id = i.id
+         AND u.purchase_unit = ${inventoryUnitSql}
+         AND u.is_active = true
+         AND (u.effective_to IS NULL OR u.effective_to > CURRENT_TIMESTAMP)
+       ORDER BY u.effective_from DESC
+       LIMIT 1
+     ) active_uom ON true
+     WHERE i.id = $1`,
     [inventory_item_id]
   );
   const inventory = inventoryResult.rows[0];
@@ -115,12 +157,23 @@ export async function POST(
     return NextResponse.json({ error: `Use the Inventory recipe unit: ${inventory.recipe_unit}.` }, { status: 400 });
   }
 
+  const parseNullableNumber = (value: unknown) =>
+    value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
+      ? Number(value)
+      : null;
+
   const requiredInInventoryUnit = getRecipeDeductionQuantity(
     Number(quantity),
     unit,
     inventory.unit,
-    inventory.conversion_ratio,
-    inventory.density_g_per_ml
+    {
+      chefYieldPerStockUnit: parseNullableNumber(inventory.chef_yield_per_stock_unit),
+      yieldFactor: parseNullableNumber(inventory.yield_factor),
+      conversionRatio: parseNullableNumber(inventory.conversion_ratio),
+      containerUnit: inventory.container_unit ? String(inventory.container_unit) : null,
+      quantityPerContainer: parseNullableNumber(inventory.quantity_per_container),
+      densityGPerMl: parseNullableNumber(inventory.density_g_per_ml),
+    }
   );
   if (requiredInInventoryUnit === null) {
     return NextResponse.json({
@@ -153,12 +206,84 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const requestedKey = request.headers.get("Idempotency-Key") || body.correlation_id;
   const correlationId = typeof requestedKey === "string" && requestedKey.trim() ? requestedKey.trim() : crypto.randomUUID();
   try {
+    const parseNullableNumber = (value: unknown) =>
+      value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
+        ? Number(value)
+        : null;
+
     await transaction(async (client) => {
       const beforeIngredients = await client.query(`SELECT inventory_item_id, quantity, unit FROM recipe_ingredients WHERE menu_item_id = $1 ORDER BY inventory_item_id`, [id]);
       const beforeSteps = await client.query(`SELECT step_number, instruction, duration_minutes FROM recipe_steps WHERE menu_item_id = $1 ORDER BY step_number`, [id]);
+
+      const ingredientIds = Array.from(
+        new Set(
+          body.ingredients
+            .map((item: { inventory_item_id?: unknown }) => String(item.inventory_item_id || ""))
+            .filter(Boolean),
+        ),
+      );
+      const inventoryLookup = new Map<string, Record<string, unknown>>();
+      if (ingredientIds.length > 0) {
+        const invRows = await client.query(
+          `SELECT i.id, i.name, i.category, i.recipe_unit, i.unit, i.conversion_ratio,
+                  i.chef_yield_per_stock_unit, i.container_unit, i.quantity_per_container,
+                  i.density_g_per_ml, active_uom.yield_factor
+           FROM inventory i
+           LEFT JOIN LATERAL (
+             SELECT u.yield_factor
+             FROM inventory_item_uoms u
+             WHERE u.inventory_id = i.id
+               AND u.purchase_unit = ${inventoryUnitSql}
+               AND u.is_active = true
+               AND (u.effective_to IS NULL OR u.effective_to > CURRENT_TIMESTAMP)
+             ORDER BY u.effective_from DESC
+             LIMIT 1
+           ) active_uom ON true
+           WHERE i.id = ANY($1::uuid[])`,
+          [ingredientIds],
+        );
+        for (const r of invRows.rows) {
+          inventoryLookup.set(String(r.id), r);
+        }
+      }
+
+      for (const item of body.ingredients) {
+        if (!item.inventory_item_id || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || typeof item.unit !== "string" || !isInventoryUnit(item.unit)) {
+          throw new Error("Invalid recipe ingredient");
+        }
+        const inv = inventoryLookup.get(String(item.inventory_item_id));
+        if (!inv) {
+          throw new Error("Selected inventory ingredient was not found.");
+        }
+        const isSupply = ["supply", "packaging", "disposable", "equipment", "non-food"].includes(String(inv.category ?? "").toLowerCase());
+        if (isSupply && !inv.recipe_unit) {
+          throw new Error(`Configure a recipe unit for ${String(inv.name || "supply")} before adding it to a menu.`);
+        }
+        if (isSupply && String(item.unit).toLowerCase() !== String(inv.recipe_unit).toLowerCase()) {
+          throw new Error(`Use the Inventory recipe unit (${String(inv.recipe_unit)}) for ${String(inv.name || "supply")}.`);
+        }
+        const requiredInInventoryUnit = getRecipeDeductionQuantity(
+          Number(item.quantity),
+          item.unit,
+          String(inv.unit || ""),
+          {
+            chefYieldPerStockUnit: parseNullableNumber(inv.chef_yield_per_stock_unit),
+            yieldFactor: parseNullableNumber(inv.yield_factor),
+            conversionRatio: parseNullableNumber(inv.conversion_ratio),
+            containerUnit: inv.container_unit ? String(inv.container_unit) : null,
+            quantityPerContainer: parseNullableNumber(inv.quantity_per_container),
+            densityGPerMl: parseNullableNumber(inv.density_g_per_ml),
+          },
+        );
+        if (requiredInInventoryUnit === null) {
+          throw new Error(
+            `Cannot convert ${item.unit} to the Inventory stock unit ${String(inv.unit)} for ${String(inv.name || "ingredient")}.`,
+          );
+        }
+      }
+
       await client.query(`DELETE FROM recipe_ingredients WHERE menu_item_id = $1`, [id]);
       for (const item of body.ingredients) {
-        if (!item.inventory_item_id || !Number.isFinite(Number(item.quantity)) || Number(item.quantity) <= 0 || typeof item.unit !== "string" || !isInventoryUnit(item.unit)) throw new Error("Invalid recipe ingredient");
         await client.query(`INSERT INTO recipe_ingredients (menu_item_id, inventory_item_id, quantity, unit) VALUES ($1,$2,$3,$4)`, [id, item.inventory_item_id, Number(item.quantity), item.unit]);
       }
       await client.query(`DELETE FROM recipe_steps WHERE menu_item_id = $1`, [id]);

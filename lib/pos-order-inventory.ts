@@ -317,7 +317,11 @@ export async function deductSingleOrderItemInventory(
       `SELECT r.inventory_item_id, r.quantity, r.unit, i.quantity AS inventory_quantity,
               i.unit AS inventory_unit,
               i.recipe_unit AS inventory_recipe_unit,
-              COALESCE(i.chef_yield_per_stock_unit, active_uom.conversion_factor_to_base * active_uom.yield_factor, i.conversion_ratio) AS inventory_conversion_ratio,
+              i.conversion_ratio AS inventory_conversion_ratio,
+              i.chef_yield_per_stock_unit AS inventory_chef_yield_per_stock_unit,
+              active_uom.yield_factor AS inventory_yield_factor,
+              i.container_unit AS inventory_container_unit,
+              i.quantity_per_container AS inventory_quantity_per_container,
               i.conversion_type AS inventory_conversion_type, i.density_g_per_ml AS inventory_density, i.name
        FROM recipe_ingredients r
        JOIN inventory i ON i.id = r.inventory_item_id
@@ -337,24 +341,27 @@ export async function deductSingleOrderItemInventory(
     );
 
     if (ingredients.rows.length > 0) {
+      const parseNullableNumber = (value: unknown) =>
+        value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
+          ? Number(value)
+          : null;
+
       for (const ingredient of ingredients.rows) {
         const requiredQuantity = Number(ingredient.quantity) * Number(item.quantity);
-        const density =
-          ingredient.inventory_density !== null && ingredient.inventory_density !== undefined
-            ? Number(ingredient.inventory_density)
-            : null;
-        const conversionRatio =
-          ingredient.inventory_conversion_ratio !== null &&
-          ingredient.inventory_conversion_ratio !== undefined &&
-          ingredient.inventory_conversion_ratio !== ""
-            ? Number(ingredient.inventory_conversion_ratio)
-            : null;
         const deduction = getRecipeDeductionQuantity(
           requiredQuantity,
           String(ingredient.unit || ""),
           String(ingredient.inventory_unit || ""),
-          conversionRatio,
-          density,
+          {
+            chefYieldPerStockUnit: parseNullableNumber(ingredient.inventory_chef_yield_per_stock_unit),
+            yieldFactor: parseNullableNumber(ingredient.inventory_yield_factor),
+            conversionRatio: parseNullableNumber(ingredient.inventory_conversion_ratio),
+            containerUnit: ingredient.inventory_container_unit
+              ? String(ingredient.inventory_container_unit)
+              : null,
+            quantityPerContainer: parseNullableNumber(ingredient.inventory_quantity_per_container),
+            densityGPerMl: parseNullableNumber(ingredient.inventory_density),
+          },
         );
         if (deduction === null) {
           throw new Error(

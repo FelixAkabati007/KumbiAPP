@@ -15,6 +15,7 @@ import {
   getInventoryUnitCompatibilityError,
   getInventoryUnitDimension,
   getInventoryUnitLabel,
+  getPurchaseToStockQuantity,
   getRecipeDeductionQuantity,
   requiresChefYield,
 } from "@/lib/inventory-units";
@@ -302,6 +303,7 @@ function InventoryContent() {
   const [isProcessingVarianceAction, setIsProcessingVarianceAction] = useState(false);
   const [topUpItem, setTopUpItem] = useState<InventoryItem | null>(null);
   const [topUpQuantity, setTopUpQuantity] = useState("");
+  const [topUpPurchaseUnit, setTopUpPurchaseUnit] = useState("");
   const [topUpReason, setTopUpReason] = useState("");
   const [topUpPurchasePackagingPrice, setTopUpPurchasePackagingPrice] = useState("");
   const [topUpEvidence, setTopUpEvidence] = useState<File | null>(null);
@@ -872,29 +874,50 @@ function InventoryContent() {
       useBulkPackaging && effectiveContainerCount > 0 && effectiveQuantityPerContainer > 0
         ? effectiveContainerCount * effectiveQuantityPerContainer
         : 0;
+    const packagingChanged =
+      !originalEditingItem ||
+      String(editingItem.containerCount ?? "") !== String(originalEditingItem.containerCount ?? "") ||
+      String(editingItem.quantityPerContainer ?? "") !== String(originalEditingItem.quantityPerContainer ?? "") ||
+      String(editingItem.costPerContainer ?? "") !== String(originalEditingItem.costPerContainer ?? "");
+    const quantityChanged =
+      Boolean(originalEditingItem) &&
+      String(editingItem.quantity ?? "") !== String(originalEditingItem?.quantity ?? "");
+    const costChanged =
+      Boolean(originalEditingItem) &&
+      String(editingItem.cost ?? "") !== String(originalEditingItem?.cost ?? "");
+
     const finalQuantity =
-      quantity > 0
-        ? quantity
-        : packagingCalculatedQuantity > 0
-          ? packagingCalculatedQuantity
-          : 0;
+      useBulkPackaging && packagingCalculatedQuantity > 0 && (packagingChanged || !quantityChanged)
+        ? packagingCalculatedQuantity
+        : quantity > 0
+          ? quantity
+          : packagingCalculatedQuantity > 0
+            ? packagingCalculatedQuantity
+            : 0;
 
     const packagingCalculatedCost =
       useBulkPackaging && costPerContainer > 0 && effectiveContainerCount > 0
         ? costPerContainer * effectiveContainerCount
         : 0;
     const finalCost =
-      cost > 0
-        ? cost
-        : packagingCalculatedCost > 0
-          ? packagingCalculatedCost
-          : 0;
+      useBulkPackaging && packagingCalculatedCost > 0 && (packagingChanged || !costChanged)
+        ? packagingCalculatedCost
+        : cost > 0
+          ? cost
+          : packagingCalculatedCost > 0
+            ? packagingCalculatedCost
+            : 0;
 
     const finalContainerUnit = useBulkPackaging ? (editingItem.containerUnit || "") : "";
     const finalQuantityPerContainer = useBulkPackaging ? (editingItem.quantityPerContainer || "1") : "1";
     const finalContainerCount = useBulkPackaging ? (editingItem.containerCount || "0") : finalQuantity.toString();
     const finalCostPerContainer = useBulkPackaging ? (editingItem.costPerContainer || "0") : (editingItem.costPerItem || "0");
-    const finalCostPerItem = editingItem.costPerItem || (finalQuantity > 0 ? (finalCost / finalQuantity).toFixed(2) : "0");
+    const finalCostPerItem =
+      useBulkPackaging && costPerContainer > 0 && effectiveQuantityPerContainer > 0
+        ? (costPerContainer / effectiveQuantityPerContainer).toFixed(4)
+        : finalQuantity > 0
+          ? (finalCost / finalQuantity).toFixed(4)
+          : (editingItem.costPerItem || "0");
 
     const finalRecipeUnit = effectiveChefConversion
       ? (editingItem.recipeUnit || editingItem.unit || "units")
@@ -1141,6 +1164,19 @@ function InventoryContent() {
       toast({ title: "Invalid quantity", description: "Enter a positive top-up quantity.", variant: "destructive" });
       return;
     }
+    const activePurchaseUnit = topUpPurchaseUnit || topUpItem.unit || "units";
+    const hasCustomPurchaseUnit = activePurchaseUnit.trim().toLowerCase() !== String(topUpItem.unit || "units").trim().toLowerCase();
+    if (hasCustomPurchaseUnit) {
+      const convertedCheck = getPurchaseToStockQuantity(quantity, activePurchaseUnit, topUpItem.unit || "units", {
+        containerUnit: topUpItem.containerUnit || null,
+        quantityPerContainer: topUpItem.quantityPerContainer ? Number(topUpItem.quantityPerContainer) : null,
+        densityGPerMl: topUpItem.densityGPerMl ? Number(topUpItem.densityGPerMl) : null,
+      });
+      if (convertedCheck === null || convertedCheck <= 0) {
+        toast({ title: "Incompatible unit", description: `Cannot convert ${activePurchaseUnit} to ${topUpItem.unit || "units"}.`, variant: "destructive" });
+        return;
+      }
+    }
     setIsSubmittingTopUp(true);
     try {
       let response: Response;
@@ -1148,6 +1184,7 @@ function InventoryContent() {
       if (topUpEvidence) {
         const formData = new FormData();
         formData.append("quantityAdded", String(quantity));
+        if (hasCustomPurchaseUnit) formData.append("purchaseUnit", activePurchaseUnit);
         if (topUpReason) formData.append("reason", topUpReason);
         if (topUpPurchasePackagingPrice !== "") formData.append("purchasePackagingPrice", topUpPurchasePackagingPrice);
         formData.append("idempotencyKey", idempotencyKey);
@@ -1163,6 +1200,7 @@ function InventoryContent() {
           headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({
             quantityAdded: quantity,
+            ...(hasCustomPurchaseUnit ? { purchaseUnit: activePurchaseUnit } : {}),
             reason: topUpReason,
             purchasePackagingPrice: topUpPurchasePackagingPrice === "" ? undefined : Number(topUpPurchasePackagingPrice),
           }),
@@ -1181,7 +1219,7 @@ function InventoryContent() {
         lastUpdated: new Date().toISOString()
       } : item));
       toast({ title: "Stock topped up", description: `${topUpItem.name} is now at ${updated.quantity} ${topUpItem.unit}.` });
-      setTopUpItem(null); setTopUpQuantity(""); setTopUpReason(""); setTopUpPurchasePackagingPrice("");
+      setTopUpItem(null); setTopUpQuantity(""); setTopUpPurchaseUnit(""); setTopUpReason(""); setTopUpPurchasePackagingPrice("");
       setTopUpEvidence(null); setTopUpEvidencePreview(null);
       if (canReviewVariance) {
         void loadPendingTopUps();
@@ -1568,7 +1606,7 @@ function InventoryContent() {
                               size="icon"
                               title="Top up stock"
                               aria-label={`Top up ${item.name}`}
-                              onClick={() => setTopUpItem(item)}
+                              onClick={() => { setTopUpItem(item); setTopUpPurchaseUnit(item.unit || "units"); }}
                               className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-900/20"
                             >
                               <Plus className="h-4 w-4" />
@@ -2927,6 +2965,23 @@ function InventoryContent() {
                       editingItem.containerUnit
                     );
 
+                    const computeAutoRatio = (nextRecipeUnit: string) => {
+                      const density = editingItem.densityGPerMl ? Number(editingItem.densityGPerMl) : null;
+                      const perStock = getRecipeDeductionQuantity(1, stockUnit, nextRecipeUnit, {
+                        densityGPerMl: density && Number.isFinite(density) ? density : null,
+                      });
+                      if (perStock !== null && perStock > 0) {
+                        return String(Number(perStock.toFixed(6)));
+                      }
+                      const chefYield = editingItem.chefYieldPerStockUnit ? Number(editingItem.chefYieldPerStockUnit) : null;
+                      if (chefYield !== null && Number.isFinite(chefYield) && chefYield > 0) {
+                        return String(chefYield);
+                      }
+                      return editingItem.conversionRatio && Number(editingItem.conversionRatio) > 0
+                        ? editingItem.conversionRatio
+                        : "1";
+                    };
+
                     return (
                       <div className="mt-3 border-t border-orange-200/60 pt-3 dark:border-orange-800/60">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -2935,7 +2990,10 @@ function InventoryContent() {
                             <Label htmlFor="recipeUnit" className="text-orange-700 dark:text-orange-300">Used in recipes / bar pours as</Label>
                             <UnitSelect
                               value={editingItem.recipeUnit || ""}
-                              onChange={(value) => setEditingItem({ ...editingItem, recipeUnit: String(value), conversionRatio: "1" })}
+                              onChange={(value) => {
+                                const nextUnit = String(value);
+                                setEditingItem({ ...editingItem, recipeUnit: nextUnit, conversionRatio: computeAutoRatio(nextUnit) });
+                              }}
                               placeholder="Shots, slices, grams..."
                             />
                             <div className="rounded-xl border border-orange-200/80 bg-white/60 px-3 py-2 text-xs leading-relaxed text-orange-900 dark:border-orange-700/70 dark:bg-orange-950/20 dark:text-orange-100" aria-live="polite">
@@ -2950,7 +3008,7 @@ function InventoryContent() {
                                         ? "border-orange-600 bg-orange-100 font-semibold dark:border-orange-300 dark:bg-orange-900/50"
                                         : "border-orange-200 bg-background hover:border-orange-500 dark:border-orange-700"
                                     }`}
-                                    onClick={() => setEditingItem({ ...editingItem, recipeUnit: suggestion.value, conversionRatio: "1" })}
+                                    onClick={() => setEditingItem({ ...editingItem, recipeUnit: suggestion.value, conversionRatio: computeAutoRatio(suggestion.value) })}
                                     aria-pressed={editingItem.recipeUnit === suggestion.value}
                                   >
                                     {suggestion.label}{suggestion.kind === "yield" ? "*" : ""}
@@ -3198,62 +3256,137 @@ function InventoryContent() {
           </DialogContent>
         </Dialog>
 
-        <Dialog open={Boolean(topUpItem)} onOpenChange={(open) => { if (!open && !isSubmittingTopUp) { setTopUpItem(null); setTopUpQuantity(""); setTopUpReason(""); setTopUpPurchasePackagingPrice(""); setTopUpEvidence(null); setTopUpEvidencePreview(null); } }}>
+        <Dialog open={Boolean(topUpItem)} onOpenChange={(open) => { if (!open && !isSubmittingTopUp) { setTopUpItem(null); setTopUpQuantity(""); setTopUpPurchaseUnit(""); setTopUpReason(""); setTopUpPurchasePackagingPrice(""); setTopUpEvidence(null); setTopUpEvidencePreview(null); } }}>
           <DialogContent className="w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-md rounded-2xl sm:rounded-3xl border-emerald-200 dark:border-emerald-800 p-3.5 sm:p-6">
             <DialogHeader><DialogTitle>Top up stock</DialogTitle><DialogDescription>Add quantity to {topUpItem?.name ?? "this item"}. The update, evidence, and immutable audit record are saved atomically.</DialogDescription></DialogHeader>
-            <div className="grid gap-4 py-2">
-              <div className="rounded-2xl bg-emerald-50 p-4 text-sm dark:bg-emerald-950/30"><span className="text-muted-foreground">Current balance</span><p className="text-xl font-semibold">{topUpItem?.quantity ?? "0"} {topUpItem?.unit ?? "units"}</p></div>
-              <div className="grid gap-2"><Label htmlFor="top-up-quantity">Quantity to add ({topUpItem?.unit ?? "units"})</Label><Input id="top-up-quantity" type="number" min="0.001" step="any" value={topUpQuantity} onChange={(event) => setTopUpQuantity(event.target.value)} placeholder="Enter a positive quantity" autoFocus /></div>
-              <div className="grid gap-2"><Label htmlFor="top-up-reason">Reason {topUpPurchasePackagingPrice ? <span className="font-medium text-orange-600 dark:text-orange-400">* (required for price change)</span> : "(optional)"}</Label><Input id="top-up-reason" value={topUpReason} onChange={(event) => setTopUpReason(event.target.value)} placeholder="Purchase, delivery, adjustment..." maxLength={500} /></div>
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-800 dark:bg-emerald-950/20"><p className="mb-2 text-sm font-medium">Purchase Packaging</p><Label htmlFor="top-up-packaging-price">Change Price (₵)</Label><Input id="top-up-packaging-price" type="number" min="0" step="0.01" value={topUpPurchasePackagingPrice} onChange={(event) => setTopUpPurchasePackagingPrice(event.target.value)} placeholder="Leave blank to keep current price" /><p className="mt-2 text-xs text-muted-foreground">Only the purchase packaging price is changed here. Explain a market increase in the reason field.</p></div>
-              <div className="grid gap-2">
-                <Label htmlFor="top-up-evidence" className="flex items-center gap-1.5 text-xs font-semibold">
-                  <ImageIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-                  Delivery note / Receipt / Photo evidence <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <Input
-                  id="top-up-evidence"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0] || null;
-                    setTopUpEvidence(file);
-                    if (file) {
-                      setTopUpEvidencePreview(URL.createObjectURL(file));
-                    } else {
-                      setTopUpEvidencePreview(null);
-                    }
-                  }}
-                />
-                {topUpEvidencePreview && (
-                  <div className="relative mt-1 inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-2 dark:border-emerald-800 dark:bg-emerald-950/20">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={topUpEvidencePreview}
-                      alt="Evidence preview"
-                      className="h-16 w-16 rounded-lg object-cover border"
-                    />
-                    <div className="text-xs">
-                      <p className="font-medium text-emerald-900 dark:text-emerald-200">{topUpEvidence?.name}</p>
-                      <p className="text-muted-foreground">{topUpEvidence ? `${(topUpEvidence.size / 1024).toFixed(1)} KB` : ""}</p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTopUpEvidence(null);
-                          setTopUpEvidencePreview(null);
-                        }}
-                        className="mt-1 text-xs text-rose-600 hover:underline font-medium"
-                      >
-                        Remove photo
-                      </button>
+            {(() => {
+              const stockUnit = topUpItem?.unit || "units";
+              const unitChoices: Array<{ value: string; label: string }> = [
+                { value: stockUnit, label: `${stockUnit} (stock unit)` },
+              ];
+              if (
+                topUpItem?.containerUnit &&
+                topUpItem.containerUnit.trim().toLowerCase() !== stockUnit.trim().toLowerCase() &&
+                Number(topUpItem.quantityPerContainer ?? 0) > 0
+              ) {
+                unitChoices.push({
+                  value: topUpItem.containerUnit,
+                  label: `${topUpItem.containerUnit} (= ${topUpItem.quantityPerContainer} ${stockUnit})`,
+                });
+              }
+              const stockDim = getInventoryUnitDimension(stockUnit);
+              if (stockDim === "mass") {
+                for (const extra of ["kg", "g", "lb"]) {
+                  if (!unitChoices.some((c) => c.value.toLowerCase() === extra)) {
+                    unitChoices.push({ value: extra, label: getInventoryUnitLabel(extra) });
+                  }
+                }
+              } else if (stockDim === "volume") {
+                for (const extra of ["l", "ml"]) {
+                  if (!unitChoices.some((c) => c.value.toLowerCase() === extra)) {
+                    unitChoices.push({ value: extra, label: getInventoryUnitLabel(extra) });
+                  }
+                }
+              }
+              const activePurchaseUnit = topUpPurchaseUnit || stockUnit;
+              const parsedQty = Number(topUpQuantity);
+              const convertedStockAdd =
+                topUpItem && Number.isFinite(parsedQty) && parsedQty > 0
+                  ? getPurchaseToStockQuantity(parsedQty, activePurchaseUnit, stockUnit, {
+                      containerUnit: topUpItem.containerUnit || null,
+                      quantityPerContainer: topUpItem.quantityPerContainer ? Number(topUpItem.quantityPerContainer) : null,
+                      densityGPerMl: topUpItem.densityGPerMl ? Number(topUpItem.densityGPerMl) : null,
+                    })
+                  : null;
+              const isUnitIncompatible =
+                Boolean(topUpQuantity) && Number.isFinite(parsedQty) && parsedQty > 0 && convertedStockAdd === null;
+
+              return (
+                <>
+                  <div className="grid gap-4 py-2">
+                    <div className="rounded-2xl bg-emerald-50 p-4 text-sm dark:bg-emerald-950/30"><span className="text-muted-foreground">Current balance</span><p className="text-xl font-semibold">{topUpItem?.quantity ?? "0"} {stockUnit}</p></div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="grid gap-2">
+                        <Label htmlFor="top-up-quantity">Quantity to add</Label>
+                        <Input id="top-up-quantity" type="number" min="0.001" step="any" value={topUpQuantity} onChange={(event) => setTopUpQuantity(event.target.value)} placeholder="Enter quantity" autoFocus />
+                      </div>
+                      <div className="grid gap-2">
+                        <Label htmlFor="top-up-unit">Purchase unit</Label>
+                        <Select value={activePurchaseUnit} onValueChange={setTopUpPurchaseUnit}>
+                          <SelectTrigger id="top-up-unit">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {unitChoices.map((choice) => (
+                              <SelectItem key={choice.value} value={choice.value}>{choice.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     </div>
+                    {convertedStockAdd !== null && activePurchaseUnit.toLowerCase() !== stockUnit.toLowerCase() && (
+                      <p className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/20 dark:text-emerald-200">
+                        Conversion: {parsedQty} {activePurchaseUnit} = +{Number(convertedStockAdd.toFixed(4)).toLocaleString()} {stockUnit}
+                      </p>
+                    )}
+                    {isUnitIncompatible && (
+                      <p className="text-xs text-destructive">
+                        Cannot convert {activePurchaseUnit} to {stockUnit}.
+                      </p>
+                    )}
+                    <div className="grid gap-2"><Label htmlFor="top-up-reason">Reason {topUpPurchasePackagingPrice ? <span className="font-medium text-orange-600 dark:text-orange-400">* (required for price change)</span> : "(optional)"}</Label><Input id="top-up-reason" value={topUpReason} onChange={(event) => setTopUpReason(event.target.value)} placeholder="Purchase, delivery, adjustment..." maxLength={500} /></div>
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-800 dark:bg-emerald-950/20"><p className="mb-2 text-sm font-medium">Purchase Packaging</p><Label htmlFor="top-up-packaging-price">Change Price (₵)</Label><Input id="top-up-packaging-price" type="number" min="0" step="0.01" value={topUpPurchasePackagingPrice} onChange={(event) => setTopUpPurchasePackagingPrice(event.target.value)} placeholder="Leave blank to keep current price" /><p className="mt-2 text-xs text-muted-foreground">Only the purchase packaging price is changed here. Explain a market increase in the reason field.</p></div>
+                    <div className="grid gap-2">
+                      <Label htmlFor="top-up-evidence" className="flex items-center gap-1.5 text-xs font-semibold">
+                        <ImageIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                        Delivery note / Receipt / Photo evidence <span className="font-normal text-muted-foreground">(optional)</span>
+                      </Label>
+                      <Input
+                        id="top-up-evidence"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0] || null;
+                          setTopUpEvidence(file);
+                          if (file) {
+                            setTopUpEvidencePreview(URL.createObjectURL(file));
+                          } else {
+                            setTopUpEvidencePreview(null);
+                          }
+                        }}
+                      />
+                      {topUpEvidencePreview && (
+                        <div className="relative mt-1 inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-2 dark:border-emerald-800 dark:bg-emerald-950/20">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={topUpEvidencePreview}
+                            alt="Evidence preview"
+                            className="h-16 w-16 rounded-lg object-cover border"
+                          />
+                          <div className="text-xs">
+                            <p className="font-medium text-emerald-900 dark:text-emerald-200">{topUpEvidence?.name}</p>
+                            <p className="text-muted-foreground">{topUpEvidence ? `${(topUpEvidence.size / 1024).toFixed(1)} KB` : ""}</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTopUpEvidence(null);
+                                setTopUpEvidencePreview(null);
+                              }}
+                              className="mt-1 text-xs text-rose-600 hover:underline font-medium"
+                            >
+                              Remove photo
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      <p className="text-xs text-muted-foreground">Attach a photo of the delivery invoice or receipt for management verification.</p>
+                    </div>
+                    <p className="text-sm text-muted-foreground">New balance: <strong>{convertedStockAdd !== null ? Number((Number(topUpItem?.quantity ?? 0) + convertedStockAdd).toFixed(4)).toLocaleString() : topUpItem?.quantity ?? "0"} {stockUnit}</strong></p>
                   </div>
-                )}
-                <p className="text-xs text-muted-foreground">Attach a photo of the delivery invoice or receipt for management verification.</p>
-              </div>
-              <p className="text-sm text-muted-foreground">New balance: <strong>{topUpQuantity && Number(topUpQuantity) > 0 ? (Number(topUpItem?.quantity ?? 0) + Number(topUpQuantity)).toLocaleString() : topUpItem?.quantity ?? "0"} {topUpItem?.unit ?? "units"}</strong></p>
-            </div>
-            <DialogFooter className="gap-2 sm:gap-0"><Button variant="outline" className="rounded-2xl" onClick={() => setTopUpItem(null)} disabled={isSubmittingTopUp}>Cancel</Button><Button onClick={handleTopUp} disabled={isSubmittingTopUp || !topUpQuantity} className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 font-semibold">{isSubmittingTopUp ? "Adding stock..." : "Top up stock"}</Button></DialogFooter>
+                  <DialogFooter className="gap-2 sm:gap-0"><Button variant="outline" className="rounded-2xl" onClick={() => setTopUpItem(null)} disabled={isSubmittingTopUp}>Cancel</Button><Button onClick={handleTopUp} disabled={isSubmittingTopUp || !topUpQuantity || isUnitIncompatible} className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 font-semibold">{isSubmittingTopUp ? "Adding stock..." : "Top up stock"}</Button></DialogFooter>
+                </>
+              );
+            })()}
           </DialogContent>
         </Dialog>
 

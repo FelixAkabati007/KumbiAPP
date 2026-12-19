@@ -15,11 +15,13 @@ import {
   getInventoryBaseUnit,
   getInventoryUnitCompatibilityError,
   normalizeInventoryUnit,
+  normalizeCountLabel,
   getInventoryDeductionQuantity,
+  getPurchaseToStockQuantity,
+  getInventoryUnitSqlExpression,
 } from "@/lib/inventory-units";
 import { getInventoryCostValidationError } from "@/lib/inventory-cost";
 import { getCanonicalInventoryMenuLedger } from "@/lib/canonical-menu-ledger";
-import { getInventoryUnitSqlExpression } from "@/lib/inventory-units";
 const inventoryUnitSql = `COALESCE(${getInventoryUnitSqlExpression("i.container_unit")}, ${getInventoryUnitSqlExpression("i.unit")})`;
 
 export async function GET() {
@@ -62,7 +64,12 @@ export async function GET() {
        ORDER BY i.last_updated DESC`,
     );
     const canonicalMenuLedger = await getCanonicalInventoryMenuLedger();
-    const availabilityByInventoryName = new Map(canonicalMenuLedger.map((item) => [item.name, item]));
+    const availabilityByMenuId = new Map(
+      canonicalMenuLedger.map((item) => [String(item.id), item]),
+    );
+    const availabilityByInventoryName = new Map(
+      canonicalMenuLedger.map((item) => [item.name.trim().toLowerCase(), item]),
+    );
     return NextResponse.json(
       res.rows.map((r: Record<string, unknown>) => {
         const rawQty = Number(r.quantity ?? 0);
@@ -100,7 +107,10 @@ export async function GET() {
           conversionRuleMissing: Boolean(r.conversion_rule_missing),
           chefYieldPerStockUnit: r.chef_yield_per_stock_unit != null ? String(r.chef_yield_per_stock_unit) : undefined,
           densityGPerMl: r.density_g_per_ml != null ? String(r.density_g_per_ml) : undefined,
-          canonicalMenuAvailability: availabilityByInventoryName.get(String(r.menu_item_name ?? r.name))?.inStock ?? null,
+          canonicalMenuAvailability:
+            (r.menu_item_id ? availabilityByMenuId.get(String(r.menu_item_id))?.inStock : undefined) ??
+            availabilityByInventoryName.get(String(r.menu_item_name ?? r.name ?? "").trim().toLowerCase())?.inStock ??
+            null,
         };
       }),
     );
@@ -237,8 +247,16 @@ export async function POST(req: Request) {
     const resolvedDensity = densityGPerMl ? Number(densityGPerMl) : null;
     const resolvedRecipeUnit =
       recipeUnit || getInventoryBaseUnit(unit) || unit || "unit";
-    const autoRatio = (normalizedStockUnit && normalizedRecipeUnit) ? getInventoryDeductionQuantity(1, normalizedStockUnit, normalizedRecipeUnit, resolvedDensity) : null;
-    const resolvedConversionRatio = conversionRatio ? Number(conversionRatio) : (quantityPerContainer && Number(quantityPerContainer) > 0) ? Number(quantityPerContainer) : (autoRatio && autoRatio > 0) ? autoRatio : 1;
+    const autoRatio = (normalizedStockUnit && normalizedRecipeUnit)
+      ? getInventoryDeductionQuantity(1, normalizedStockUnit, normalizedRecipeUnit, resolvedDensity)
+      : null;
+    const resolvedConversionRatio = conversionRatio
+      ? Number(conversionRatio)
+      : (autoRatio && autoRatio > 0)
+        ? autoRatio
+        : (quantityPerContainer && Number(quantityPerContainer) > 0)
+          ? Number(quantityPerContainer)
+          : 1;
     const resolvedConversionType =
       conversionType === "pack" ? "pack" : "standard";
     if (!menuItemId && !String(name ?? "").trim())
@@ -301,9 +319,21 @@ export async function POST(req: Request) {
       );
     }
 
-    const purchaseUnit = normalizeInventoryUnit(String(containerUnit ?? unit ?? "unit"));
-    const activeBaseUnit = normalizeInventoryUnit(String(resolvedBaseUnit ?? resolvedRecipeUnit ?? "unit"));
-    if (purchaseUnit && activeBaseUnit && Number.isFinite(resolvedConversionRatio) && resolvedConversionRatio > 0) {
+    const purchaseUnit =
+      normalizeCountLabel(String(containerUnit ?? unit ?? "unit")) ||
+      normalizeInventoryUnit(String(containerUnit ?? unit ?? "unit")) ||
+      "unit";
+    const activeStockBaseUnit =
+      normalizeInventoryUnit(String(unit ?? "unit")) || "unit";
+    const computedPurchaseFactor =
+      containerUnit && purchaseUnit !== activeStockBaseUnit
+        ? getPurchaseToStockQuantity(1, String(containerUnit), String(unit ?? "unit"), {
+            containerUnit: String(containerUnit),
+            quantityPerContainer: quantityPerContainer ? Number(quantityPerContainer) : null,
+            densityGPerMl: resolvedDensity,
+          }) ?? (quantityPerContainer && Number(quantityPerContainer) > 0 ? Number(quantityPerContainer) : 1)
+        : 1;
+    if (purchaseUnit && activeStockBaseUnit && Number.isFinite(computedPurchaseFactor) && computedPurchaseFactor > 0) {
       await client.query(
         "UPDATE inventory_item_uoms SET is_active = false, effective_to = CURRENT_TIMESTAMP WHERE inventory_id = $1 AND is_active = true",
         [res.rows[0].id],
@@ -312,7 +342,7 @@ export async function POST(req: Request) {
         `INSERT INTO inventory_item_uoms
           (inventory_id, purchase_unit, base_unit, conversion_factor_to_base, density_g_per_ml, yield_factor, is_active, effective_from)
          VALUES ($1, $2, $3, $4, $5, $6, true, CURRENT_TIMESTAMP)`,
-        [res.rows[0].id, purchaseUnit, activeBaseUnit, resolvedConversionRatio, resolvedDensity, chefYield ?? 1],
+        [res.rows[0].id, purchaseUnit, activeStockBaseUnit, computedPurchaseFactor, resolvedDensity, 1],
       );
     }
 

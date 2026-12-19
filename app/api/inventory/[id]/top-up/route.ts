@@ -6,7 +6,7 @@ import { publishRealtime } from "@/lib/realtime";
 import { parsePositiveQuantity } from "@/lib/inventory-top-up-validation";
 import { canTopUpInventory } from "@/lib/roles";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
-import { getInventoryUnitSqlExpression } from "@/lib/inventory-units";
+import { getInventoryUnitSqlExpression, getPurchaseToStockQuantity, normalizeInventoryUnit } from "@/lib/inventory-units";
 import { putBlob } from "@/lib/blob-storage";
 import { ensureTopUpReviewSchema } from "@/lib/db/ensure-topup-schema";
 import { activeFlagExpr } from "@/lib/db/user-sql";
@@ -108,38 +108,75 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const result = await transaction(async (client) => {
       const existing = await client.query(`SELECT id, inventory_item_id, quantity_before, quantity_added, quantity_after, performed_by, performed_at, source, request_metadata FROM inventory_top_up_audit WHERE idempotency_key = $1`, [idempotencyKey]);
       if (existing.rowCount) return { audit: existing.rows[0], duplicate: true };
-      const item = await client.query(`SELECT id, quantity, name, unit, category, cost_per_container, quantity_per_container, cost_per_item FROM inventory WHERE id = $1 FOR UPDATE`, [id]);
+      const item = await client.query(`SELECT id, quantity, name, unit, category, cost_per_container, quantity_per_container, cost_per_item, container_unit, density_g_per_ml FROM inventory WHERE id = $1 FOR UPDATE`, [id]);
       if (!item.rowCount) throw Object.assign(new Error("Inventory item not found"), { code: "NOT_FOUND" });
+      const row = item.rows[0];
       let quantityAdded = enteredQuantity;
       let appliedConversion = null;
-      if (purchaseUnit && purchaseUnit !== String(item.rows[0].unit ?? "").toLowerCase()) {
+      const stockUnit = String(row.unit ?? "units");
+      if (purchaseUnit) {
         const conversion = await client.query(
           `SELECT purchase_unit, base_unit, conversion_factor_to_base, yield_factor
            FROM inventory_item_uoms
            WHERE inventory_id = $1
-             AND ${inventoryUnitSql} = LOWER(TRIM($2))
+             AND (${inventoryUnitSql} = LOWER(TRIM($2)) OR LOWER(TRIM(purchase_unit)) = LOWER(TRIM($2)))
              AND is_active = true
              AND (effective_to IS NULL OR effective_to > CURRENT_TIMESTAMP)
            ORDER BY effective_from DESC LIMIT 1`,
           [id, purchaseUnit]
         );
-        if (!conversion.rowCount) throw Object.assign(new Error("No active conversion rule exists for this purchase unit"), { code: "CONVERSION_NOT_FOUND" });
-        const rule = conversion.rows[0];
-        quantityAdded = enteredQuantity * Number(rule.conversion_factor_to_base) * Number(rule.yield_factor);
-        appliedConversion = { purchaseUnit: rule.purchase_unit, baseUnit: rule.base_unit, factor: rule.conversion_factor_to_base, yieldFactor: rule.yield_factor };
+        const rawRule = conversion.rows[0];
+        const safeUomRule =
+          rawRule &&
+          normalizeInventoryUnit(String(rawRule.base_unit ?? stockUnit)) === normalizeInventoryUnit(stockUnit)
+            ? {
+                purchaseUnit: String(rawRule.purchase_unit),
+                baseUnit: String(rawRule.base_unit),
+                conversionFactorToBase: Number(rawRule.conversion_factor_to_base),
+                yieldFactor: Number(rawRule.yield_factor ?? 1),
+              }
+            : null;
+        const resolvedAdded = getPurchaseToStockQuantity(enteredQuantity, purchaseUnit, stockUnit, {
+          containerUnit: row.container_unit ? String(row.container_unit) : null,
+          quantityPerContainer: row.quantity_per_container != null ? Number(row.quantity_per_container) : null,
+          densityGPerMl: row.density_g_per_ml != null ? Number(row.density_g_per_ml) : null,
+          uomRule: safeUomRule,
+        });
+        if (resolvedAdded === null || resolvedAdded <= 0) {
+          throw Object.assign(new Error("No active conversion rule exists for this purchase unit"), { code: "CONVERSION_NOT_FOUND" });
+        }
+        quantityAdded = resolvedAdded;
+        appliedConversion = safeUomRule
+          ? {
+              purchaseUnit: safeUomRule.purchaseUnit,
+              baseUnit: safeUomRule.baseUnit,
+              factor: safeUomRule.conversionFactorToBase,
+              yieldFactor: safeUomRule.yieldFactor,
+            }
+          : {
+              purchaseUnit,
+              baseUnit: normalizeInventoryUnit(stockUnit) ?? stockUnit,
+              factor: Number((resolvedAdded / enteredQuantity).toFixed(6)),
+              yieldFactor: 1,
+            };
       }
-      const before = Number(item.rows[0].quantity ?? 0);
-      const priceBefore = Number(item.rows[0].cost_per_container ?? 0);
+      const before = Number(row.quantity ?? 0);
+      const priceBefore = Number(row.cost_per_container ?? 0);
       const priceAfter = hasPriceChange ? purchasePackagingPrice! : priceBefore;
-      const quantityPerContainer = Number(item.rows[0].quantity_per_container ?? 0);
-      const costPerItem = quantityPerContainer > 0 ? priceAfter / quantityPerContainer : Number(item.rows[0].cost_per_item ?? 0);
+      const quantityPerContainer = Number(row.quantity_per_container ?? 0);
+      const costPerItem = quantityPerContainer > 0 ? priceAfter / quantityPerContainer : Number(row.cost_per_item ?? 0);
       const updated = await client.query(
         `UPDATE inventory
          SET quantity = quantity + $1,
-             container_count = CASE WHEN quantity_per_container > 0 THEN CEIL((quantity + $1) / quantity_per_container) ELSE container_count END,
+             container_count = CASE WHEN quantity_per_container > 0 THEN ROUND((quantity + $1) / quantity_per_container, 4) ELSE container_count END,
              cost_per_container = $2,
              cost_per_item = $3,
-             cost_price = CASE WHEN $5::boolean AND quantity_per_container > 0 THEN ROUND($2 * CEIL((quantity + $1) / quantity_per_container), 2) WHEN $5::boolean THEN $2 ELSE cost_price END,
+             cost_price = CASE
+               WHEN quantity_per_container > 0 AND $2 > 0 THEN ROUND($2 * ((quantity + $1) / quantity_per_container), 2)
+               WHEN COALESCE($3::numeric, 0) > 0 THEN ROUND(GREATEST(0, quantity + $1) * $3::numeric, 2)
+               WHEN $5::boolean THEN $2
+               ELSE cost_price
+             END,
              last_updated = NOW()
          WHERE id = $4
          RETURNING id, name, quantity, unit, cost_per_container, cost_per_item, container_count, cost_price`,

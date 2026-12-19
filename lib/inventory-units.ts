@@ -215,11 +215,161 @@ const UNIT_ALIASES: Record<string, keyof typeof FACTORS> = {
   yield_percent: "unit",
 };
 
+export interface RecipeDeductionOptions {
+  chefYieldPerStockUnit?: number | null;
+  yieldFactor?: number | null;
+  conversionRatio?: number | null;
+  densityGPerMl?: number | null;
+  containerUnit?: string | null;
+  quantityPerContainer?: number | null;
+}
+
+export interface PurchaseToStockOptions {
+  containerUnit?: string | null;
+  quantityPerContainer?: number | null;
+  densityGPerMl?: number | null;
+  uomRule?: {
+    purchaseUnit?: string | null;
+    baseUnit?: string | null;
+    conversionFactorToBase?: number | null;
+    yieldFactor?: number | null;
+  } | null;
+}
+
+const COUNT_LABEL_SINGULARS: Record<string, string> = {
+  unit: "unit",
+  units: "unit",
+  "units (countable)": "unit",
+  each: "unit",
+  ea: "unit",
+  ct: "unit",
+  count: "unit",
+  counts: "unit",
+  pc: "unit",
+  pcs: "unit",
+  piece: "unit",
+  pieces: "unit",
+  item: "unit",
+  items: "unit",
+  crate: "crate",
+  crates: "crate",
+  carton: "carton",
+  cartons: "carton",
+  case: "case",
+  cases: "case",
+  cs: "case",
+  pack: "pack",
+  packs: "pack",
+  pk: "pack",
+  box: "box",
+  boxes: "box",
+  bx: "box",
+  bag: "bag",
+  bags: "bag",
+  bg: "bag",
+  tray: "tray",
+  trays: "tray",
+  sack: "sack",
+  sacks: "sack",
+  bottle: "bottle",
+  bottles: "bottle",
+  btl: "bottle",
+  can: "can",
+  cans: "can",
+  tin: "tin",
+  tins: "tin",
+  jar: "jar",
+  jars: "jar",
+  tub: "tub",
+  tubs: "tub",
+  pail: "pail",
+  pails: "pail",
+  drum: "drum",
+  drums: "drum",
+  bbl: "barrel",
+  barrel: "barrel",
+  barrels: "barrel",
+  pallet: "pallet",
+  pallets: "pallet",
+  flat: "flat",
+  flats: "flat",
+  sleeve: "sleeve",
+  sleeves: "sleeve",
+  dz: "dozen",
+  dozen: "dozen",
+  dozens: "dozen",
+  bulb: "bulb",
+  bulbs: "bulb",
+  clove: "clove",
+  cloves: "clove",
+  knob: "knob",
+  knobs: "knob",
+  bunch: "bunch",
+  bunches: "bunch",
+  head: "head",
+  heads: "head",
+  leaf: "leaf",
+  leaves: "leaf",
+  root: "root",
+  roots: "root",
+  c: "cup",
+  cup: "cup",
+  cups: "cup",
+  portion: "portion",
+  portions: "portion",
+  serving: "serving",
+  servings: "serving",
+  sachet: "sachet",
+  sachets: "sachet",
+  bowl: "bowl",
+  bowls: "bowl",
+  roll: "roll",
+  rolls: "roll",
+};
+
+const BULK_CONTAINER_LABELS = new Set([
+  "crate",
+  "carton",
+  "case",
+  "pack",
+  "box",
+  "bag",
+  "tray",
+  "sack",
+  "tub",
+  "pail",
+  "drum",
+  "barrel",
+  "pallet",
+  "flat",
+  "sleeve",
+  "dozen",
+]);
+
 function normalizeUnitText(unit?: string | null) {
   return String(unit || "")
     .trim()
     .toLowerCase()
     .replace(/\s*\([^)]*\)\s*$/, "");
+}
+
+export function normalizeCountLabel(unit?: string | null): string | null {
+  const normalized = normalizeUnitText(unit);
+  if (!normalized) return null;
+  if (normalized in COUNT_LABEL_SINGULARS) return COUNT_LABEL_SINGULARS[normalized];
+  if (normalized in CHEF_UNIT_ALIASES) return CHEF_UNIT_ALIASES[normalized];
+  return normalized in UNIT_ALIASES ? String(UNIT_ALIASES[normalized]) : normalized;
+}
+
+export function isBulkContainerUnit(unit?: string | null): boolean {
+  const label = normalizeCountLabel(unit);
+  return Boolean(label && BULK_CONTAINER_LABELS.has(label));
+}
+
+function toPositiveFiniteNumber(value: unknown): number | null {
+  if (value === undefined || value === null || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? num : null;
 }
 
 function resolveChefUnitKey(unit?: string | null): string | null {
@@ -305,20 +455,53 @@ export function getRecipeDeductionQuantity(
   quantity: number,
   recipeUnit?: string | null,
   stockUnit?: string | null,
-  recipeUnitPerStockUnit?: number | null,
+  ratioOrOptions?: number | RecipeDeductionOptions | null,
   densityGPerMl?: number | null,
 ): number | null {
   if (!Number.isFinite(quantity) || quantity < 0) return null;
   if (quantity === 0) return 0;
 
-  const ratio = Number(recipeUnitPerStockUnit);
+  const isOptionsObj = typeof ratioOrOptions === "object" && ratioOrOptions !== null;
+  const options: RecipeDeductionOptions = isOptionsObj
+    ? ratioOrOptions
+    : { conversionRatio: ratioOrOptions ?? null, densityGPerMl: densityGPerMl ?? null };
+
+  const chefYield = toPositiveFiniteNumber(options.chefYieldPerStockUnit);
+  const explicitYieldFactor = toPositiveFiniteNumber(options.yieldFactor);
+  const legacyRatio = toPositiveFiniteNumber(options.conversionRatio);
+  const effectiveDensity = toPositiveFiniteNumber(options.densityGPerMl ?? densityGPerMl);
+  const containerLabel = normalizeCountLabel(options.containerUnit);
+  const qtyPerContainer = toPositiveFiniteNumber(options.quantityPerContainer);
+
+  const applyYieldLoss = (qty: number): number => {
+    if (explicitYieldFactor !== null && explicitYieldFactor > 0 && explicitYieldFactor < 1) {
+      return qty / explicitYieldFactor;
+    }
+    if (!isOptionsObj && legacyRatio !== null && legacyRatio > 0 && legacyRatio < 1) {
+      return qty / legacyRatio;
+    }
+    return qty;
+  };
+
   const normalizedRecipe = normalizeUnitText(recipeUnit);
   const recipeKey = resolveUnitKey(recipeUnit);
   const stockKey = resolveUnitKey(stockUnit);
   const chefRecipeKey = resolveChefUnitKey(recipeUnit);
   const chefStockKey = resolveChefUnitKey(stockUnit);
+  const stockDimRaw = getInventoryUnitDimension(stockUnit);
 
-  // 1. Culinary volume measures (tsp, tbsp)
+  // 1. Culinary spoon measures (tsp, tbsp): apply custom chef yield BEFORE expanding to ml when stocking by mass/count
+  const isSpoon =
+    normalizedRecipe === "tsp" ||
+    normalizedRecipe === "teaspoon" ||
+    normalizedRecipe === "teaspoons" ||
+    normalizedRecipe === "tbsp" ||
+    normalizedRecipe === "tablespoon" ||
+    normalizedRecipe === "tablespoons";
+  if (isSpoon && chefYield !== null && stockDimRaw !== "volume") {
+    return applyYieldLoss(quantity / chefYield);
+  }
+
   let effectiveQuantity = quantity;
   let effectiveRecipeUnit = recipeUnit;
   if (normalizedRecipe === "tsp" || normalizedRecipe === "teaspoon" || normalizedRecipe === "teaspoons") {
@@ -332,18 +515,49 @@ export function getRecipeDeductionQuantity(
   const recipeDim = getInventoryUnitDimension(effectiveRecipeUnit);
   const stockDim = getInventoryUnitDimension(stockUnit);
 
-  // 2. Identical canonical unit
+  // 2. Identical canonical unit key
   if (recipeKey && stockKey && recipeKey === stockKey) {
     if (recipeDim === "count" || stockDim === "count") {
-      if (Number.isFinite(ratio) && ratio > 0 && ratio !== 1) {
-        return effectiveQuantity / ratio;
+      const recipeLabel = normalizeCountLabel(effectiveRecipeUnit);
+      const stockLabel = normalizeCountLabel(stockUnit);
+      const sameDiscreteUnit = Boolean(recipeLabel && stockLabel && recipeLabel === stockLabel);
+
+      if (sameDiscreteUnit) {
+        const directBase = chefYield !== null && chefYield !== 1 ? effectiveQuantity / chefYield : effectiveQuantity;
+        return applyYieldLoss(directBase);
       }
-      return effectiveQuantity;
+
+      // Different discrete units:
+      // 1) Recipe uses bulk container (e.g., "1 crate") while stock is counted in loose "units" -> MULTIPLY by qtyPerContainer
+      if (
+        containerLabel &&
+        qtyPerContainer !== null &&
+        containerLabel === recipeLabel &&
+        stockLabel === "unit"
+      ) {
+        return applyYieldLoss(effectiveQuantity * qtyPerContainer);
+      }
+      // 2) Recipe uses loose "unit" while stock is counted in bulk containers ("crate") -> DIVIDE by qtyPerContainer
+      const containerDivisor =
+        containerLabel && stockLabel && containerLabel === stockLabel && recipeLabel === "unit"
+          ? qtyPerContainer
+          : null;
+      const countDivisor =
+        chefYield ??
+        containerDivisor ??
+        (!isOptionsObj ? legacyRatio : legacyRatio !== null && legacyRatio !== 1 ? legacyRatio : null);
+      if (countDivisor !== null && countDivisor > 0) {
+        return applyYieldLoss(effectiveQuantity / countDivisor);
+      }
+      if (isBulkContainerUnit(stockLabel) && !isBulkContainerUnit(recipeLabel) && qtyPerContainer === null) {
+        // Legacy fallback when callers pass ratio = 1 or omit ratio for unconfigured container items
+        if (!isOptionsObj && legacyRatio === 1) return effectiveQuantity;
+        return null;
+      }
+      return applyYieldLoss(effectiveQuantity);
     }
-    if (Number.isFinite(ratio) && ratio > 0 && ratio < 1) {
-      return effectiveQuantity / ratio;
-    }
-    return effectiveQuantity;
+
+    return applyYieldLoss(effectiveQuantity);
   }
 
   // 3. Same physical dimension (mass <-> mass, volume <-> volume)
@@ -357,13 +571,10 @@ export function getRecipeDeductionQuantity(
       effectiveQuantity,
       effectiveRecipeUnit,
       stockUnit,
-      densityGPerMl,
+      effectiveDensity,
     );
     if (standardDeduction !== null) {
-      if (Number.isFinite(ratio) && ratio > 0 && ratio < 1) {
-        return standardDeduction / ratio;
-      }
-      return standardDeduction;
+      return applyYieldLoss(standardDeduction);
     }
   }
 
@@ -371,30 +582,37 @@ export function getRecipeDeductionQuantity(
   if (
     ((recipeDim === "mass" && stockDim === "volume") ||
       (recipeDim === "volume" && stockDim === "mass")) &&
-    densityGPerMl &&
-    densityGPerMl > 0
+    effectiveDensity &&
+    effectiveDensity > 0
   ) {
     const crossDeduction = getInventoryDeductionQuantity(
       effectiveQuantity,
       effectiveRecipeUnit,
       stockUnit,
-      densityGPerMl,
+      effectiveDensity,
     );
     if (crossDeduction !== null) {
-      if (Number.isFinite(ratio) && ratio > 0 && ratio < 1) {
-        return crossDeduction / ratio;
-      }
-      return crossDeduction;
+      return applyYieldLoss(crossDeduction);
     }
   }
 
-  // 5. Chef yield / portion units or discrete count conversions
-  // (e.g. "slice", "portion", "scoop", "ladle", "pinch", "shot", "serving", "unit", "can", "bottle")
-  if (Number.isFinite(ratio) && ratio > 0) {
+  // 5. Chef yield / portion units or cross-dimension discrete count conversions
+  // Cross-dimension mass <-> volume without density is invalid unless an explicit chefYield is provided.
+  // Never treat the DB default conversion_ratio = 1 as a valid cross-dimension ratio.
+  const isCrossPhysical =
+    (recipeDim === "mass" && stockDim === "volume") ||
+    (recipeDim === "volume" && stockDim === "mass");
+  if (isCrossPhysical && !chefYield) {
+    return null;
+  }
+
+  const portionDivisor =
+    chefYield ?? (legacyRatio !== null && legacyRatio !== 1 ? legacyRatio : null);
+  if (portionDivisor !== null && portionDivisor > 0) {
     const recipeKnown = Boolean(recipeKey || chefRecipeKey);
     const stockKnown = Boolean(stockKey || chefStockKey);
     if (recipeKnown && stockKnown) {
-      return effectiveQuantity / ratio;
+      return applyYieldLoss(effectiveQuantity / portionDivisor);
     }
   }
 
@@ -403,18 +621,77 @@ export function getRecipeDeductionQuantity(
     effectiveQuantity,
     effectiveRecipeUnit,
     stockUnit,
-    densityGPerMl,
+    effectiveDensity,
   );
   if (directDeduction !== null) {
-    return directDeduction;
+    return applyYieldLoss(directDeduction);
   }
 
-  // 7. Last resort fallback with ratio
-  if (Number.isFinite(ratio) && ratio > 0) {
-    return effectiveQuantity / ratio;
+  // 7. Last resort fallback with explicit divisor (never default 1 across mismatches)
+  if (portionDivisor !== null && portionDivisor > 0) {
+    return applyYieldLoss(effectiveQuantity / portionDivisor);
   }
 
   return null;
+}
+
+export function getPurchaseToStockQuantity(
+  quantity: number,
+  purchaseUnit?: string | null,
+  stockUnit?: string | null,
+  options?: PurchaseToStockOptions,
+): number | null {
+  if (!Number.isFinite(quantity) || quantity <= 0) return null;
+  if (!purchaseUnit || !String(purchaseUnit).trim()) return quantity;
+  if (!stockUnit || !String(stockUnit).trim()) return null;
+
+  const purchaseLabel = normalizeCountLabel(purchaseUnit);
+  const stockLabel = normalizeCountLabel(stockUnit);
+  if (purchaseLabel && stockLabel && purchaseLabel === stockLabel) {
+    return quantity;
+  }
+
+  const purchaseDim = getInventoryUnitDimension(purchaseUnit);
+  const stockDim = getInventoryUnitDimension(stockUnit);
+  const density = toPositiveFiniteNumber(options?.densityGPerMl);
+
+  // Physical weight/volume purchases (e.g. lb -> kg, l -> ml, or g -> ml with density) ALWAYS convert via physics first
+  if (
+    purchaseDim !== "count" &&
+    purchaseDim !== "unknown" &&
+    stockDim !== "count" &&
+    stockDim !== "unknown"
+  ) {
+    const physicsQty = getInventoryDeductionQuantity(quantity, purchaseUnit, stockUnit, density);
+    if (physicsQty !== null) return physicsQty;
+  }
+
+  // Bulk container purchase -> stock items (e.g. 1 crate -> 24 units, 1 bottle -> 750 ml)
+  const containerLabel = normalizeCountLabel(options?.containerUnit);
+  const qtyPerContainer = toPositiveFiniteNumber(options?.quantityPerContainer);
+  if (
+    containerLabel &&
+    purchaseLabel &&
+    containerLabel === purchaseLabel &&
+    containerLabel !== stockLabel &&
+    qtyPerContainer !== null
+  ) {
+    return quantity * qtyPerContainer;
+  }
+
+  // Active UOM rule ONLY when rule's target base_unit actually matches this item's stored stockUnit
+  const rule = options?.uomRule;
+  if (rule) {
+    const ruleBase = normalizeInventoryUnit(rule.baseUnit);
+    const canonicalStock = normalizeInventoryUnit(stockUnit);
+    const factor = toPositiveFiniteNumber(rule.conversionFactorToBase);
+    const ruleYield = toPositiveFiniteNumber(rule.yieldFactor) ?? 1;
+    if (ruleBase && canonicalStock && ruleBase === canonicalStock && factor !== null) {
+      return quantity * factor * ruleYield;
+    }
+  }
+
+  return getInventoryDeductionQuantity(quantity, purchaseUnit, stockUnit, density);
 }
 
 export function isInventoryBaseUnit(unit?: string | null): boolean {

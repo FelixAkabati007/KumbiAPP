@@ -4,7 +4,7 @@ import { requirePermission } from "@/lib/api-auth";
 import { transaction } from "@/lib/db";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { updateSystemState } from "@/lib/system-sync";
-import { getInventoryUnitSqlExpression, getMigratedBaseQuantity } from "@/lib/inventory-units";
+import { getInventoryUnitSqlExpression, getMigratedBaseQuantity, normalizeInventoryUnit } from "@/lib/inventory-units";
 
 const inventoryUnitSql = getInventoryUnitSqlExpression("i.unit");
 
@@ -44,15 +44,20 @@ export async function GET() {
     const snapshotRows: MigrationRow[] = result.rows.map((row) => ({ id: String(row.id), quantity: Number(row.quantity ?? 0), unit: row.unit, baseUnit: row.base_unit, ruleId: row.rule_id ?? null, factor: row.conversion_factor_to_base == null ? null : Number(row.conversion_factor_to_base) }));
     const snapshotToken = createMigrationSnapshot(snapshotRows);
     const items = result.rows.map((row) => {
-      const currentUnit = String(row.unit ?? "").toLowerCase();
-      const baseUnit = String(row.base_unit ?? "").toLowerCase();
+      const currentUnit = normalizeInventoryUnit(row.unit) || String(row.unit ?? "").toLowerCase();
+      const baseUnit = normalizeInventoryUnit(row.base_unit) || String(row.base_unit ?? "").toLowerCase();
       const alreadyBase = Boolean(baseUnit && currentUnit === baseUnit);
-      const hasRule = Boolean(row.rule_id);
+      const ruleBaseUnit = normalizeInventoryUnit(row.rule_base_unit) || String(row.rule_base_unit ?? "").toLowerCase();
+      const hasValidRule = Boolean(
+        row.rule_id &&
+        ruleBaseUnit &&
+        (!baseUnit || ruleBaseUnit === baseUnit),
+      );
       return {
         id: row.id, name: row.name, quantity: Number(row.quantity ?? 0), unit: row.unit,
-        baseUnit: row.base_unit, status: alreadyBase || hasRule ? "ready" : "missing_rule",
-        rule: hasRule ? { id: row.rule_id, purchaseUnit: row.purchase_unit, baseUnit: row.rule_base_unit, factor: Number(row.conversion_factor_to_base), yieldFactor: Number(row.yield_factor) } : null,
-        convertedQuantity: hasRule ? getMigratedBaseQuantity(Number(row.quantity ?? 0), Number(row.conversion_factor_to_base)) : Number(row.quantity ?? 0),
+        baseUnit: row.base_unit, status: alreadyBase || hasValidRule ? "ready" : "missing_rule",
+        rule: hasValidRule ? { id: row.rule_id, purchaseUnit: row.purchase_unit, baseUnit: row.rule_base_unit, factor: Number(row.conversion_factor_to_base), yieldFactor: Number(row.yield_factor) } : null,
+        convertedQuantity: hasValidRule && !alreadyBase ? getMigratedBaseQuantity(Number(row.quantity ?? 0), Number(row.conversion_factor_to_base)) : Number(row.quantity ?? 0),
       };
     });
     return NextResponse.json({ items, ready: items.filter((item) => item.status === "ready").length, missingRules: items.filter((item) => item.status === "missing_rule").length, snapshotToken, migrated: false });
@@ -97,9 +102,15 @@ export async function POST(request: Request) {
       let migrated = 0;
       let skipped = 0;
       for (const row of rows.rows) {
-        const currentUnit = String(row.unit ?? "").toLowerCase();
-        const baseUnit = String(row.base_unit ?? "").toLowerCase();
-        if (row.rule_base_unit && row.conversion_factor_to_base && currentUnit !== String(row.rule_base_unit).toLowerCase()) {
+        const currentUnit = normalizeInventoryUnit(row.unit) || String(row.unit ?? "").toLowerCase();
+        const baseUnit = normalizeInventoryUnit(row.base_unit) || String(row.base_unit ?? "").toLowerCase();
+        const ruleBaseUnit = normalizeInventoryUnit(row.rule_base_unit) || String(row.rule_base_unit ?? "").toLowerCase();
+        if (
+          row.rule_base_unit &&
+          row.conversion_factor_to_base &&
+          currentUnit !== ruleBaseUnit &&
+          (!baseUnit || ruleBaseUnit === baseUnit)
+        ) {
           const before = Number(row.quantity ?? 0);
           const after = getMigratedBaseQuantity(before, Number(row.conversion_factor_to_base));
           await client.query(`UPDATE inventory SET quantity = $1, unit = $2, base_unit = $2, last_updated = $3 WHERE id = $4`, [after, row.rule_base_unit, canonicalNow, row.id]);

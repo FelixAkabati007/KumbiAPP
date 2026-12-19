@@ -19,6 +19,10 @@ export function calculateInventoryLineCost(input: {
   recipeUnit?: string | null;
   inventoryUnit?: string | null;
   conversionRatio?: number | string | null;
+  chefYieldPerStockUnit?: number | string | null;
+  yieldFactor?: number | string | null;
+  containerUnit?: string | null;
+  quantityPerContainer?: number | string | null;
   densityGPerMl?: number | string | null;
   costPerInventoryUnit?: number | string | null;
 }): InventoryCostResult {
@@ -26,6 +30,9 @@ export function calculateInventoryLineCost(input: {
   const cost = Number(input.costPerInventoryUnit ?? 0);
   const density = input.densityGPerMl == null || input.densityGPerMl === "" ? null : Number(input.densityGPerMl);
   const ratio = input.conversionRatio == null || input.conversionRatio === "" ? null : Number(input.conversionRatio);
+  const chefYield = input.chefYieldPerStockUnit == null || input.chefYieldPerStockUnit === "" ? null : Number(input.chefYieldPerStockUnit);
+  const yieldFactor = input.yieldFactor == null || input.yieldFactor === "" ? null : Number(input.yieldFactor);
+  const qtyPerContainer = input.quantityPerContainer == null || input.quantityPerContainer === "" ? null : Number(input.quantityPerContainer);
 
   if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(cost) || cost < 0) {
     return { status: "invalid_inventory_setup", requiredInventoryQuantity: null, costPerInventoryUnit: 0, lineCost: null, reason: "Recipe quantity or inventory cost is invalid." };
@@ -34,7 +41,18 @@ export function calculateInventoryLineCost(input: {
     return { status: "missing_cost", requiredInventoryQuantity: null, costPerInventoryUnit: cost, lineCost: null, reason: "Set a purchase cost and quantity per container on this Inventory Item." };
   }
 
-  const required = getRecipeDeductionQuantity(quantity, input.recipeUnit, input.inventoryUnit, ratio, density);
+  const hasStructured =
+    chefYield !== null || yieldFactor !== null || qtyPerContainer !== null || input.containerUnit != null;
+  const required = hasStructured
+    ? getRecipeDeductionQuantity(quantity, input.recipeUnit, input.inventoryUnit, {
+        chefYieldPerStockUnit: chefYield,
+        yieldFactor,
+        conversionRatio: ratio,
+        densityGPerMl: density,
+        containerUnit: input.containerUnit,
+        quantityPerContainer: qtyPerContainer,
+      })
+    : getRecipeDeductionQuantity(quantity, input.recipeUnit, input.inventoryUnit, ratio, density);
   if (required === null || !Number.isFinite(required) || required < 0) {
     return { status: "unit_conversion_missing", requiredInventoryQuantity: null, costPerInventoryUnit: cost, lineCost: null, reason: `Recipe unit ${input.recipeUnit ?? "(missing)"} cannot be converted to inventory unit ${input.inventoryUnit ?? "(missing)"}.` };
   }

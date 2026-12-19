@@ -33,6 +33,10 @@ interface RecipeIngredient {
   inventory_unit?: string | null;
   inventory_recipe_unit?: string | null;
   inventory_conversion_ratio?: number | string | null;
+  inventory_chef_yield_per_stock_unit?: number | string | null;
+  inventory_yield_factor?: number | string | null;
+  inventory_container_unit?: string | null;
+  inventory_quantity_per_container?: number | string | null;
   inventory_density?: number | string | null;
   inventory_cost_price?: number | string | null;
   cost_status?: InventoryCostStatus;
@@ -52,13 +56,22 @@ function getIngredientCost(ing: RecipeIngredient): number | null {
   if (ing.line_cost !== undefined) return ing.line_cost;
   const costPerInventoryUnit = Number(ing.inventory_cost_price ?? 0);
   if (!Number.isFinite(costPerInventoryUnit) || costPerInventoryUnit <= 0) return null;
-  const density = ing.inventory_density !== null && ing.inventory_density !== undefined ? Number(ing.inventory_density) : null;
+  const parseNullableNumber = (value: number | string | null | undefined) =>
+    value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
+      ? Number(value)
+      : null;
   const requiredInInventoryUnit = getRecipeDeductionQuantity(
     Number(ing.quantity),
     ing.unit,
     ing.inventory_unit,
-    ing.inventory_conversion_ratio !== null && ing.inventory_conversion_ratio !== undefined ? Number(ing.inventory_conversion_ratio) : null,
-    density
+    {
+      chefYieldPerStockUnit: parseNullableNumber(ing.inventory_chef_yield_per_stock_unit),
+      yieldFactor: parseNullableNumber(ing.inventory_yield_factor),
+      conversionRatio: parseNullableNumber(ing.inventory_conversion_ratio),
+      containerUnit: ing.inventory_container_unit ?? null,
+      quantityPerContainer: parseNullableNumber(ing.inventory_quantity_per_container),
+      densityGPerMl: parseNullableNumber(ing.inventory_density),
+    }
   );
   if (requiredInInventoryUnit === null) return null;
   return requiredInInventoryUnit * costPerInventoryUnit;

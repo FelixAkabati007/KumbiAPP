@@ -33,7 +33,15 @@ export class InventoryManager {
             if (!mode.direct_inventory_id) throw new Error(`Direct inventory is not configured for ${item.item_name}`);
             const deduction = Number(mode.direct_units_per_sale || 1) * item.quantity;
             const updated = await client.query(
-              `UPDATE inventory SET quantity = quantity - $1, last_updated = NOW() WHERE id = $2 AND quantity >= $1 RETURNING quantity`,
+              `UPDATE inventory
+               SET quantity = quantity - $1,
+                   container_count = CASE
+                     WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, quantity - $1::numeric) / quantity_per_container, 4)
+                     ELSE container_count
+                   END,
+                   last_updated = NOW()
+               WHERE id = $2 AND quantity >= $1
+               RETURNING quantity`,
               [deduction, mode.direct_inventory_id]
             );
             if (updated.rowCount !== 1) throw new Error(`${item.item_name} is out of stock`);
@@ -53,7 +61,11 @@ export class InventoryManager {
                       i.unit AS stock_unit,
                       COALESCE(active_uom.base_unit, i.base_unit, i.unit) AS base_unit,
                       i.recipe_unit,
-                      COALESCE(i.chef_yield_per_stock_unit, active_uom.conversion_factor_to_base * active_uom.yield_factor, i.conversion_ratio) AS conversion_ratio,
+                      i.conversion_ratio,
+                      i.chef_yield_per_stock_unit,
+                      active_uom.yield_factor,
+                      i.container_unit,
+                      i.quantity_per_container,
                       i.density_g_per_ml, i.name
                FROM recipe_ingredients r
                JOIN inventory i ON i.id = r.inventory_item_id
@@ -70,17 +82,35 @@ export class InventoryManager {
             )).rows;
 
             if (ingredients.length > 0) recipeFound = true;
+            const parseNullableNumber = (value: unknown) =>
+              value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
+                ? Number(value)
+                : null;
             for (const ingredient of ingredients) {
               const deduction = getRecipeDeductionQuantity(
                 Number(ingredient.quantity) * item.quantity,
                 ingredient.unit,
                 ingredient.stock_unit,
-                ingredient.conversion_ratio,
-                ingredient.density_g_per_ml
+                {
+                  chefYieldPerStockUnit: parseNullableNumber(ingredient.chef_yield_per_stock_unit),
+                  yieldFactor: parseNullableNumber(ingredient.yield_factor),
+                  conversionRatio: parseNullableNumber(ingredient.conversion_ratio),
+                  containerUnit: ingredient.container_unit ? String(ingredient.container_unit) : null,
+                  quantityPerContainer: parseNullableNumber(ingredient.quantity_per_container),
+                  densityGPerMl: parseNullableNumber(ingredient.density_g_per_ml),
+                }
               );
               if (deduction === null) throw new Error(`${ingredient.name} uses incompatible units (${ingredient.unit} and ${ingredient.stock_unit})`);
               const updated = await client.query(
-                `UPDATE inventory SET quantity = quantity - $1, last_updated = NOW() WHERE id = $2 AND quantity >= $1 RETURNING quantity`,
+                `UPDATE inventory
+                 SET quantity = quantity - $1,
+                     container_count = CASE
+                       WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, quantity - $1::numeric) / quantity_per_container, 4)
+                       ELSE container_count
+                     END,
+                     last_updated = NOW()
+                 WHERE id = $2 AND quantity >= $1
+                 RETURNING quantity`,
                 [deduction, ingredient.inventory_item_id]
               );
               if (updated.rowCount !== 1) throw new Error(`${item.item_name} is out of stock: ${ingredient.name}`);

@@ -44,7 +44,12 @@ export async function getCanonicalMenuLedger(options?: { activeOnly?: boolean })
            COALESCE(json_agg(json_build_object(
              'name', i.name, 'requiredQuantity', ri.quantity,
              'recipeUnit', ri.unit, 'availableQuantity', i.quantity,
-             'stockUnit', i.unit, 'conversionRatio', COALESCE(i.chef_yield_per_stock_unit, active_uom.conversion_factor_to_base * active_uom.yield_factor, i.conversion_ratio),
+             'stockUnit', i.unit,
+             'conversionRatio', i.conversion_ratio,
+             'chefYieldPerStockUnit', i.chef_yield_per_stock_unit,
+             'yieldFactor', active_uom.yield_factor,
+             'containerUnit', i.container_unit,
+             'quantityPerContainer', i.quantity_per_container,
              'densityGPerMl', i.density_g_per_ml
            )) FILTER (WHERE ri.id IS NOT NULL), '[]') AS ingredients
     FROM menu_items mi
