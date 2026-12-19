@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_CANONICAL_UNIT_VALUES,
@@ -393,5 +395,59 @@ describe("Inventory Unit Conversion Integrity", () => {
         }
       }
     }
+  });
+
+  it("allows inline density_g_per_ml / chef_yield_per_stock_unit and supply unit fallback in POST /api/menu/[id]/recipe", async () => {
+    const queries: Array<{ sql: string; params: unknown[] }> = [];
+    mockQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      queries.push({ sql, params });
+      if (sql.includes("FROM inventory i") && sql.includes("WHERE i.id = $1")) {
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              category: "ingredient",
+              recipe_unit: null,
+              unit: "kg",
+              base_unit: "kg",
+              conversion_ratio: 1,
+              chef_yield_per_stock_unit: null,
+              container_unit: null,
+              quantity_per_container: 1,
+              density_g_per_ml: null,
+              yield_factor: 1,
+            },
+          ],
+        };
+      }
+      return { rowCount: 0, rows: [] };
+    });
+
+    const { POST } = await import("@/app/api/menu/[id]/recipe/route");
+    const req = new Request("http://localhost/api/menu/menu-1/recipe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        inventory_item_id: "inv-oil",
+        quantity: 50,
+        unit: "ml",
+        density_g_per_ml: 0.92,
+      }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "menu-1" }) });
+    expect(res.status).toBe(200);
+    const invUpdate = queries.find((q) => q.sql.includes("UPDATE inventory"));
+    expect(invUpdate).toBeDefined();
+    expect(invUpdate!.params[0]).toBe(0.92);
+  });
+
+  it("includes bidirectional quick-navigation buttons between Inventory and Menu Management navbars", () => {
+    const inventoryPage = readFileSync(join(process.cwd(), "app/inventory/page.tsx"), "utf8");
+    const menuPage = readFileSync(join(process.cwd(), "app/menu/page.tsx"), "utf8");
+    expect(inventoryPage).toContain('href="/menu"');
+    expect(inventoryPage).toContain("Menu Management");
+    expect(menuPage).toContain('href="/inventory"');
+    expect(menuPage).toContain("Inventory Management");
   });
 });

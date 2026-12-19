@@ -19,7 +19,7 @@ import { getInventoryItems } from "@/lib/data";
 import { UnitSelect } from "@/components/ui/unit-select";
 import type { InventoryItem } from "@/lib/types";
 import { useRealtime } from "@/components/realtime-provider";
-import { getInventoryUnitDimension, getRecipeDeductionQuantity } from "@/lib/inventory-units";
+import { getInventoryUnitDimension, getInventoryUnitLabel, getRecipeDeductionQuantity, normalizeCountLabel, requiresChefYield } from "@/lib/inventory-units";
 import type { InventoryCostStatus } from "@/lib/inventory-cost";
 
 interface RecipeIngredient {
@@ -119,6 +119,8 @@ export function RecipeManager({ menuItemId, menuItemPrice }: RecipeManagerProps)
   const [selectedInvId, setSelectedInvId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [unit, setUnit] = useState("");
+  const [inlineDensity, setInlineDensity] = useState("");
+  const [inlineChefYield, setInlineChefYield] = useState("");
   const [ingredientSearch, setIngredientSearch] = useState("");
   const [supplySearch, setSupplySearch] = useState("");
   const [selectedSupplyId, setSelectedSupplyId] = useState("");
@@ -166,10 +168,64 @@ export function RecipeManager({ menuItemId, menuItemPrice }: RecipeManagerProps)
     if (lastEvent?.topic === "inventory.updated") void loadData();
   }, [lastEvent, loadData]);
 
+  const selectedInv = selectedInvId
+    ? inventoryItems.find((item) => item.id === selectedInvId) ?? null
+    : null;
+  const stockDim = selectedInv ? getInventoryUnitDimension(selectedInv.unit) : "unknown";
+  const recipeDim = unit ? getInventoryUnitDimension(unit) : "unknown";
+  const needsInlineDensity = Boolean(
+    selectedInv &&
+      unit &&
+      ((stockDim === "mass" && recipeDim === "volume") ||
+        (stockDim === "volume" && recipeDim === "mass")) &&
+      !selectedInv.chefYieldPerStockUnit,
+  );
+  const needsInlineChefYield = Boolean(
+    selectedInv &&
+      unit &&
+      !needsInlineDensity &&
+      (requiresChefYield(selectedInv.unit, unit) ||
+        (stockDim === "count" &&
+          recipeDim === "count" &&
+          normalizeCountLabel(selectedInv.unit) !== normalizeCountLabel(unit) &&
+          !(
+            selectedInv.containerUnit &&
+            Number(selectedInv.quantityPerContainer) > 0 &&
+            (normalizeCountLabel(selectedInv.containerUnit) === normalizeCountLabel(selectedInv.unit) ||
+              normalizeCountLabel(selectedInv.containerUnit) === normalizeCountLabel(unit))
+          ))),
+  );
+
+  const previewDeductionQty = (() => {
+    if (!selectedInv || !unit) return null;
+    const sampleQty = parseRecipeQuantity(quantity || "1");
+    if (!Number.isFinite(sampleQty) || sampleQty <= 0) return null;
+    const parsedDensity = inlineDensity ? Number(inlineDensity) : null;
+    const parsedYield = inlineChefYield ? Number(inlineChefYield) : null;
+    return getRecipeDeductionQuantity(sampleQty, unit, selectedInv.unit, {
+      chefYieldPerStockUnit: parsedYield && parsedYield > 0 ? parsedYield : (selectedInv.chefYieldPerStockUnit ? Number(selectedInv.chefYieldPerStockUnit) : null),
+      densityGPerMl: parsedDensity && parsedDensity > 0 ? parsedDensity : (selectedInv.densityGPerMl ? Number(selectedInv.densityGPerMl) : null),
+      conversionRatio: selectedInv.conversionRatio ? Number(selectedInv.conversionRatio) : null,
+      containerUnit: selectedInv.containerUnit || null,
+      quantityPerContainer: selectedInv.quantityPerContainer ? Number(selectedInv.quantityPerContainer) : null,
+    });
+  })();
+
   const handleAddIngredient = async () => {
     const parsedQuantity = parseRecipeQuantity(quantity);
     if (!selectedInvId || !quantity.trim() || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
       window.alert("Enter a valid quantity, such as 1.5 or 1 1/2.");
+      return;
+    }
+
+    const densityVal = inlineDensity.trim() ? Number(inlineDensity) : undefined;
+    if (densityVal !== undefined && (!Number.isFinite(densityVal) || densityVal <= 0)) {
+      window.alert("Enter a density greater than zero (e.g. 0.92 for oil, 1.42 for honey).");
+      return;
+    }
+    const yieldVal = inlineChefYield.trim() ? Number(inlineChefYield) : undefined;
+    if (yieldVal !== undefined && (!Number.isFinite(yieldVal) || yieldVal <= 0)) {
+      window.alert(`Enter valid portions per ${selectedInv?.unit || "unit"} greater than zero.`);
       return;
     }
 
@@ -182,6 +238,8 @@ export function RecipeManager({ menuItemId, menuItemPrice }: RecipeManagerProps)
           inventory_item_id: selectedInvId,
           quantity: parsedQuantity,
           unit,
+          ...(densityVal !== undefined ? { density_g_per_ml: densityVal } : {}),
+          ...(yieldVal !== undefined ? { chef_yield_per_stock_unit: yieldVal } : {}),
         }),
       });
       const result = await response.json().catch(() => null);
@@ -193,6 +251,8 @@ export function RecipeManager({ menuItemId, menuItemPrice }: RecipeManagerProps)
       setIngredientSearch("");
       setQuantity("");
       setUnit("");
+      setInlineDensity("");
+      setInlineChefYield("");
     } catch (error) {
       console.error("Failed to add ingredient", error);
       window.alert(error instanceof Error ? error.message : "Failed to save recipe ingredient");
@@ -312,7 +372,7 @@ if (!resolvedSupplyId || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0
                 {ingredientSearch.trim() && !selectedInvId && (
                   <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
                     {filteredInventoryItems.length > 0 ? filteredInventoryItems.map((item) => (
-                      <button key={item.id} type="button" className="flex w-full rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground" onMouseDown={(event) => event.preventDefault()} onClick={() => { setSelectedInvId(item.id); setIngredientSearch(""); setUnit(item.recipeUnit || item.unit || ""); }}>
+                      <button key={item.id} type="button" className="flex w-full rounded-sm px-3 py-2 text-left text-sm hover:bg-accent hover:text-accent-foreground" onMouseDown={(event) => event.preventDefault()} onClick={() => { setSelectedInvId(item.id); setIngredientSearch(""); setUnit(item.recipeUnit || item.unit || ""); setInlineDensity(item.densityGPerMl || ""); setInlineChefYield(item.chefYieldPerStockUnit || ""); }}>
                         <span className="truncate">{item.name}</span>
                       </button>
                     )) : <p className="px-3 py-3 text-center text-sm text-muted-foreground">No matching ingredients found.</p>}
@@ -331,11 +391,11 @@ if (!resolvedSupplyId || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0
               <UnitSelect
                 value={unit}
                 onChange={(value) => setUnit(typeof value === "string" ? value : value[0] || "")}
-                compatibleDimension={selectedInvId ? getInventoryUnitDimension(inventoryItems.find((item) => item.id === selectedInvId)?.recipeUnit || inventoryItems.find((item) => item.id === selectedInvId)?.unit) : undefined}
-                allowCrossMassVolume={Boolean(selectedInvId && inventoryItems.find((item) => item.id === selectedInvId)?.densityGPerMl)}
+                compatibleDimension={selectedInv ? getInventoryUnitDimension(selectedInv.unit) : undefined}
+                allowCrossMassVolume={true}
                 placeholder="Select unit"
                 className="mt-1"
-                helperText={selectedInvId ? "Compatible units shown (density or all toggle supported)." : "Select an ingredient to see compatible units."}
+                helperText={selectedInv ? `Stocked in ${getInventoryUnitLabel(selectedInv.unit)}.` : "Select an ingredient to see compatible units."}
               />
               <p className="mt-1 text-xs text-muted-foreground">Cooking measurement</p>
             </div>
@@ -343,6 +403,68 @@ if (!resolvedSupplyId || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0
               {isAdding ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" data-icon="inline-start" />} Add ingredient
             </Button>
           </div>
+
+          {selectedInv && unit && (
+            <div className="grid gap-3 rounded-lg border border-orange-200/80 bg-orange-50/60 p-3 text-xs dark:border-orange-800/60 dark:bg-orange-950/20">
+              {needsInlineDensity && (
+                <div className="grid gap-1.5 sm:grid-cols-[minmax(0,12rem)_1fr] sm:items-center">
+                  <Label htmlFor="recipe-inline-density" className="text-orange-800 dark:text-orange-200">
+                    Density (g/ml) *
+                  </Label>
+                  <div className="grid gap-1">
+                    <Input
+                      id="recipe-inline-density"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={inlineDensity}
+                      onChange={(e) => setInlineDensity(e.target.value)}
+                      placeholder="e.g. 0.92 for cooking oil, 1.42 for honey"
+                      className="h-8 bg-background"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Required for weight ↔ volume ({selectedInv.unit} ↔ {unit}). Saved on {selectedInv.name} automatically.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {needsInlineChefYield && (
+                <div className="grid gap-1.5 sm:grid-cols-[minmax(0,14rem)_1fr] sm:items-center">
+                  <Label htmlFor="recipe-inline-yield" className="text-orange-800 dark:text-orange-200">
+                    Portions per {selectedInv.unit} *
+                  </Label>
+                  <div className="grid gap-1">
+                    <Input
+                      id="recipe-inline-yield"
+                      type="number"
+                      min="0.0001"
+                      step="any"
+                      value={inlineChefYield}
+                      onChange={(e) => setInlineChefYield(e.target.value)}
+                      placeholder={`How many ${unit} from 1 ${selectedInv.unit}?`}
+                      className="h-8 bg-background"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Saved on {selectedInv.name} automatically for portion-based deductions ({unit} per {selectedInv.unit}).
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {previewDeductionQty !== null ? (
+                <p className="font-medium text-emerald-700 dark:text-emerald-300">
+                  ✓ Conversion ready: {parseRecipeQuantity(quantity || "1")} {unit} deducts{" "}
+                  <strong>{Number(previewDeductionQty.toFixed(5)).toLocaleString()} {selectedInv.unit}</strong>{" "}
+                  from stock ({selectedInv.name}).
+                </p>
+              ) : (
+                <p className="font-medium text-amber-800 dark:text-amber-300">
+                  Configure {needsInlineDensity ? "density (g/ml)" : `portions per ${selectedInv.unit}`} above to convert {unit} to {selectedInv.unit}.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="overflow-x-auto rounded-md border">
             <Table className="min-w-[34rem]">

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
 import { requirePermission, requireRole } from "@/lib/api-auth";
 import { getInventoryUnitSqlExpression, getRecipeDeductionQuantity, isInventoryUnit } from "@/lib/inventory-units";
+import { publishRealtime } from "@/lib/realtime";
 
 const inventoryUnitSql = `COALESCE(${getInventoryUnitSqlExpression("i.container_unit")}, ${getInventoryUnitSqlExpression("i.unit")})`;
 import { calculateInventoryLineCost } from "@/lib/inventory-cost";
@@ -118,7 +119,7 @@ export async function POST(
     const session = access.session;
 
     const body = await request.json();
-    const { inventory_item_id, quantity, unit } = body;
+    const { inventory_item_id, quantity, unit, density_g_per_ml, chef_yield_per_stock_unit } = body;
     if (typeof unit !== "string" || !unit.trim() || !isInventoryUnit(unit)) {
       return NextResponse.json({ error: "Select a valid recipe unit." }, { status: 400 });
     }
@@ -127,6 +128,16 @@ export async function POST(
     }
     if (!Number.isFinite(Number(quantity)) || Number(quantity) <= 0) {
       return NextResponse.json({ error: "Quantity must be greater than zero." }, { status: 400 });
+    }
+    const hasIncomingDensity = density_g_per_ml !== undefined && density_g_per_ml !== null && density_g_per_ml !== "";
+    const parsedIncomingDensity = hasIncomingDensity ? Number(density_g_per_ml) : null;
+    if (hasIncomingDensity && (!Number.isFinite(parsedIncomingDensity) || (parsedIncomingDensity ?? 0) <= 0)) {
+      return NextResponse.json({ error: "Density must be greater than zero." }, { status: 400 });
+    }
+    const hasIncomingChefYield = chef_yield_per_stock_unit !== undefined && chef_yield_per_stock_unit !== null && chef_yield_per_stock_unit !== "";
+    const parsedIncomingChefYield = hasIncomingChefYield ? Number(chef_yield_per_stock_unit) : null;
+    if (hasIncomingChefYield && (!Number.isFinite(parsedIncomingChefYield) || (parsedIncomingChefYield ?? 0) <= 0)) {
+      return NextResponse.json({ error: "Portions / yield per stock unit must be greater than zero." }, { status: 400 });
     }
 
   const inventoryResult = await query(
@@ -150,35 +161,48 @@ export async function POST(
   const inventory = inventoryResult.rows[0];
   if (!inventory) return NextResponse.json({ error: "Selected inventory item was not found." }, { status: 404 });
   const isSupply = ["supply", "packaging", "disposable", "equipment", "non-food"].includes(String(inventory.category ?? "").toLowerCase());
-  if (isSupply && !inventory.recipe_unit) {
-    return NextResponse.json({ error: "Configure a recipe unit for this Inventory supply before adding it to a menu." }, { status: 400 });
-  }
-  if (isSupply && String(unit).toLowerCase() !== String(inventory.recipe_unit).toLowerCase()) {
-    return NextResponse.json({ error: `Use the Inventory recipe unit: ${inventory.recipe_unit}.` }, { status: 400 });
-  }
+  const effectiveSupplyTargetUnit = inventory.recipe_unit || inventory.unit;
 
   const parseNullableNumber = (value: unknown) =>
     value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value))
       ? Number(value)
       : null;
 
+  const effectiveChefYield = parsedIncomingChefYield ?? parseNullableNumber(inventory.chef_yield_per_stock_unit);
+  const effectiveDensity = parsedIncomingDensity ?? parseNullableNumber(inventory.density_g_per_ml);
+
   const requiredInInventoryUnit = getRecipeDeductionQuantity(
     Number(quantity),
     unit,
     inventory.unit,
     {
-      chefYieldPerStockUnit: parseNullableNumber(inventory.chef_yield_per_stock_unit),
+      chefYieldPerStockUnit: effectiveChefYield,
       yieldFactor: parseNullableNumber(inventory.yield_factor),
       conversionRatio: parseNullableNumber(inventory.conversion_ratio),
       containerUnit: inventory.container_unit ? String(inventory.container_unit) : null,
       quantityPerContainer: parseNullableNumber(inventory.quantity_per_container),
-      densityGPerMl: parseNullableNumber(inventory.density_g_per_ml),
+      densityGPerMl: effectiveDensity,
     }
   );
   if (requiredInInventoryUnit === null) {
     return NextResponse.json({
-      error: `Cannot convert ${unit} to the Inventory stock unit ${inventory.unit}. Configure a compatible recipe unit, conversion ratio, or density first.`,
+      error: isSupply
+        ? `Cannot convert ${unit} to the supply stock unit ${String(effectiveSupplyTargetUnit)}.`
+        : `Cannot convert ${unit} to ${String(inventory.unit)}. Enter density (for weight ↔ volume) or portions per ${String(inventory.unit)} above.`,
     }, { status: 400 });
+  }
+
+  if (hasIncomingDensity || hasIncomingChefYield) {
+    await query(
+      `UPDATE inventory
+       SET density_g_per_ml = COALESCE($1, density_g_per_ml),
+           chef_yield_per_stock_unit = COALESCE($2, chef_yield_per_stock_unit),
+           recipe_unit = COALESCE(NULLIF($3, ''), recipe_unit),
+           last_updated = NOW()
+       WHERE id = $4`,
+      [parsedIncomingDensity, parsedIncomingChefYield, hasIncomingChefYield ? unit : null, inventory_item_id]
+    );
+    await publishRealtime("inventory.updated", inventory_item_id).catch(() => null);
   }
 
   const beforeResult = await query(`SELECT inventory_item_id, quantity, unit FROM recipe_ingredients WHERE menu_item_id = $1 AND inventory_item_id = $2`, [id, inventory_item_id]);
@@ -256,11 +280,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
           throw new Error("Selected inventory ingredient was not found.");
         }
         const isSupply = ["supply", "packaging", "disposable", "equipment", "non-food"].includes(String(inv.category ?? "").toLowerCase());
-        if (isSupply && !inv.recipe_unit) {
-          throw new Error(`Configure a recipe unit for ${String(inv.name || "supply")} before adding it to a menu.`);
-        }
-        if (isSupply && String(item.unit).toLowerCase() !== String(inv.recipe_unit).toLowerCase()) {
-          throw new Error(`Use the Inventory recipe unit (${String(inv.recipe_unit)}) for ${String(inv.name || "supply")}.`);
+        const supplyTargetUnit = inv.recipe_unit || inv.unit;
+        if (isSupply && !supplyTargetUnit) {
+          throw new Error(`Configure a stock unit for ${String(inv.name || "supply")} before adding it to a menu.`);
         }
         const requiredInInventoryUnit = getRecipeDeductionQuantity(
           Number(item.quantity),

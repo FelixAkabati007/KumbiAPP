@@ -10,17 +10,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { UnitSelect } from "@/components/ui/unit-select";
 import {
-  canConvertInventoryUnits,
-  getCompatibleRecipeUnits,
-  getInventoryUnitCompatibilityError,
   getInventoryUnitDimension,
   getInventoryUnitLabel,
   getPurchaseToStockQuantity,
   getRecipeDeductionQuantity,
   normalizeCountLabel,
-  requiresChefYield,
 } from "@/lib/inventory-units";
 import {
+  UtensilsCrossed,
   ArrowLeft,
   Edit,
   Package,
@@ -78,7 +75,7 @@ import { playNotificationSound } from "@/lib/notifications";
 import { RoleGuard } from "@/components/role-guard";
 import { useAuth } from "@/components/auth-provider";
 import { getInventoryBaseUnit } from "@/lib/inventory-units";
-import { canTopUpInventory, canReviewInventoryVariance } from "@/lib/roles";
+import { canAccessPageRoute, canTopUpInventory, canReviewInventoryVariance } from "@/lib/roles";
 import { useRealtime } from "@/components/realtime-provider";
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
@@ -101,66 +98,6 @@ const INVENTORY_PRINT_ROLES = new Set([
 function getEditorComparable(item: InventoryItem | null) {
   if (!item) return "";
   return JSON.stringify(item);
-}
-
-function getUnitSelectionHint(purchaseUnit?: string | null) {
-  const unit = (purchaseUnit ?? "").toLowerCase().trim().replace(/\s*\([^)]*\)\s*$/, "");
-  if (["kg", "kilogram", "kilograms"].includes(unit)) return "Automatic: g, kg, oz, and lb. Portions such as Slice require an explicit yield.";
-  if (["g", "gram", "grams"].includes(unit)) return "Compatible weight units. Choose Slice or portion only when you know the yield per g.";
-  if (["l", "litre", "litres", "liter", "liters"].includes(unit)) return "Automatic: shot (1.5 oz / 44 ml), cl, ml, l, and fl oz. Ladle or portion requires an explicit yield.";
-  if (["ml", "millilitre", "millilitres", "milliliter", "milliliters"].includes(unit)) return "Automatic: shot (1.5 oz / 44 ml), cl, ml, l, and fl oz. Choose Ladle only when you know the yield per ml.";
-  return "Choose a matching count unit, or specify yield per stock unit for portions like Slice or Scoop.";
-}
-
-function getRecipeConversionPreview(
-  stockUnit?: string | null,
-  recipeUnit?: string | null,
-  chefYield?: string | null,
-  densityGPerMl?: string | null,
-  quantityPerContainer?: string | null,
-  containerUnit?: string | null,
-): string | null {
-  if (!stockUnit || !recipeUnit) return null;
-  const sUnit = stockUnit.trim().toLowerCase();
-  const rUnit = recipeUnit.trim().toLowerCase();
-  if (sUnit === rUnit && (!chefYield || Number(chefYield) === 1)) {
-    return `Direct 1:1 usage: 1 ${getInventoryUnitLabel(stockUnit)} = 1 ${getInventoryUnitLabel(recipeUnit)}.`;
-  }
-
-  const density = densityGPerMl ? Number(densityGPerMl) : null;
-  const yieldNum = chefYield ? Number(chefYield) : null;
-  const sDim = getInventoryUnitDimension(stockUnit);
-  const rDim = getInventoryUnitDimension(recipeUnit);
-
-  // Cross-family portion/yield (e.g. slice, scoop, portion)
-  if (yieldNum && yieldNum > 0 && (requiresChefYield(stockUnit, recipeUnit) || sDim === "count" || rDim === "count")) {
-    const deductionPerPortion = (1 / yieldNum).toFixed(4).replace(/\.?0+$/, "");
-    return `✓ Portion yield: 1 ${getInventoryUnitLabel(stockUnit)} yields ${yieldNum} ${getInventoryUnitLabel(recipeUnit)}s. Each order deducts ${deductionPerPortion} ${stockUnit} from stock.`;
-  }
-
-  // Cross-dimensional mass <-> volume with density
-  if (density && density > 0 && ((sDim === "mass" && rDim === "volume") || (sDim === "volume" && rDim === "mass"))) {
-    const sampleDeduction = getRecipeDeductionQuantity(1, recipeUnit, stockUnit, null, density);
-    if (sampleDeduction) {
-      return `✓ Density conversion (${density} g/ml): 1 ${recipeUnit} = ${sampleDeduction.toFixed(4).replace(/\.?0+$/, "")} ${stockUnit}. Deducted automatically with density physics.`;
-    }
-  }
-
-  // Same measurement family (e.g. ml <-> shot, cl, l; kg <-> g)
-  if (sDim !== "unknown" && rDim !== "unknown" && sDim === rDim && sDim !== "count") {
-    const sampleDeduction = getRecipeDeductionQuantity(1, recipeUnit, stockUnit, null, density);
-    if (sampleDeduction) {
-      let preview = `✓ Automatic physics conversion: 1 ${getInventoryUnitLabel(recipeUnit)} = ${sampleDeduction.toFixed(4).replace(/\.?0+$/, "")} ${stockUnit}.`;
-      const qtyCont = Number(quantityPerContainer || 0);
-      if (qtyCont > 0 && containerUnit) {
-        const perCont = (qtyCont / sampleDeduction).toFixed(1).replace(/\.0$/, "");
-        preview += ` One ${containerUnit} (${qtyCont} ${stockUnit}) supplies approximately ${perCont} ${getInventoryUnitLabel(recipeUnit)}s.`;
-      }
-      return preview;
-    }
-  }
-
-  return null;
 }
 
 interface TopUpReviewItem {
@@ -704,18 +641,9 @@ function InventoryContent() {
       setIsNewItem(false);
       const normalizedUnit = normalizeCountLabel(item.unit) || (item.unit || "").toLowerCase();
       const normalizedContainer = normalizeCountLabel(item.containerUnit) || (item.containerUnit || "").toLowerCase();
-      const normalizedRecipe = normalizeCountLabel(item.recipeUnit) || (item.recipeUnit || "").toLowerCase();
-      const hasBulk = Boolean(
-        item.containerUnit &&
-        item.containerUnit.trim() !== "" &&
-        normalizedContainer !== normalizedUnit &&
-        Number(item.quantityPerContainer) > 1
-      );
-      setUseBulkPackaging(hasBulk);
       const hasConversion = Boolean(
         (item.chefYieldPerStockUnit && Number(item.chefYieldPerStockUnit) > 0) ||
-        (item.densityGPerMl && Number(item.densityGPerMl) > 0) ||
-        (item.recipeUnit && item.unit && normalizedRecipe !== normalizedUnit)
+        (item.densityGPerMl && Number(item.densityGPerMl) > 0)
       );
       setUseChefConversion(hasConversion);
       setIsDialogOpen(true);
@@ -842,27 +770,12 @@ function InventoryContent() {
     }
     const effectiveChefConversion = useChefConversion;
     if (effectiveChefConversion) {
-      const stockUnit = editingItem.unit || "unit";
-      const recipeUnit = editingItem.recipeUnit || stockUnit;
-      const density = editingItem.densityGPerMl ? Number(editingItem.densityGPerMl) : null;
-      const stockDim = getInventoryUnitDimension(stockUnit);
-      const recipeDim = getInventoryUnitDimension(recipeUnit);
-      const isCrossMassVolume =
-        (stockDim === "mass" && recipeDim === "volume") ||
-        (stockDim === "volume" && recipeDim === "mass");
-      const requiresYield = requiresChefYield(stockUnit, recipeUnit);
-
-      if (isCrossMassVolume && (!density || density <= 0)) {
-        nextErrors.densityGPerMl = "Enter a valid density (e.g. 1.42 for honey) for mass ↔ volume conversions.";
+      const densityRaw = editingItem.densityGPerMl;
+      if (densityRaw !== undefined && densityRaw !== "" && (!Number.isFinite(Number(densityRaw)) || Number(densityRaw) <= 0)) {
+        nextErrors.densityGPerMl = "Density must be greater than zero (e.g. 0.92 for oil, 1.42 for honey).";
       }
-      if (requiresYield) {
-        if (!editingItem.chefYieldPerStockUnit || Number(editingItem.chefYieldPerStockUnit) <= 0) {
-          nextErrors.chefYieldPerStockUnit = `Enter the number of ${recipeUnit} portions supplied by one ${stockUnit}.`;
-        }
-      }
-      const compatibilityError = getInventoryUnitCompatibilityError(recipeUnit, stockUnit, density);
-      if (compatibilityError && !editingItem.chefYieldPerStockUnit) {
-        nextErrors.recipeUnit = compatibilityError;
+      if (chefYieldPerStockUnit !== null && (!Number.isFinite(chefYieldPerStockUnit) || chefYieldPerStockUnit <= 0)) {
+        nextErrors.chefYieldPerStockUnit = `Portions per ${editingItem.unit || "unit"} must be greater than zero.`;
       }
     }
     setEditorErrors(nextErrors);
@@ -1256,6 +1169,18 @@ function InventoryContent() {
         </div>
         <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           <PropertyClock compact />
+          {canAccessPageRoute(user?.role, "/menu") && (
+            <Button
+              asChild
+              variant="outline"
+              className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300"
+            >
+              <Link href="/menu">
+                <UtensilsCrossed className="mr-2 h-4 w-4" />
+                Menu Management
+              </Link>
+            </Button>
+          )}
           {lowStockCount > 0 && (
             <Badge
               variant="destructive"
@@ -2913,17 +2838,15 @@ function InventoryContent() {
                     </span>
                   </div>
                 </div>
-                {/* Recipe & Portion Conversion (Bar & Kitchen) */}
+                {/* Recipe & Portion Conversion (Optional Density / Custom Yield — primary setup lives in Menu Management) */}
                 <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3 dark:border-orange-700 dark:bg-orange-950/20">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <p className="mb-0.5 text-sm font-medium text-orange-800 dark:text-orange-200">
-                        Recipe & Portion Conversion (Bar & Kitchen)
+                        Recipe & Portion Conversion (Optional)
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {useChefConversion
-                          ? "Configure how this item is used in recipes, cocktails, or portions (e.g. shots, slices, scoops, grams)."
-                          : "Standard 1:1 usage. Enable only if recipes or bar drinks use portions, shots, slices, or different units."}
+                        Recipe units are managed directly inside Menu Management. Expand only if this item needs cross-dimension density or custom portion yield.
                       </p>
                     </div>
                     <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-orange-200 bg-white/80 px-3 py-1.5 text-xs font-medium text-orange-900 shadow-sm transition hover:bg-orange-100/50 dark:border-orange-700 dark:bg-gray-800 dark:text-orange-100">
@@ -2938,9 +2861,10 @@ function InventoryContent() {
                               if (!prev) return prev;
                               return {
                                 ...prev,
-                                recipeUnit: prev.unit || "units",
+                                recipeUnit: prev.unit || "unit",
                                 conversionRatio: "1",
                                 chefYieldPerStockUnit: "",
+                                densityGPerMl: "",
                                 conversionType: "standard",
                               };
                             });
@@ -2948,173 +2872,52 @@ function InventoryContent() {
                         }}
                         className="h-4 w-4 rounded border-orange-300 text-orange-600 focus:ring-orange-500 dark:border-orange-600 dark:bg-gray-800"
                       />
-                      <span>Enable recipe & portion conversion</span>
+                      <span>Set density / custom yield</span>
                     </label>
                   </div>
 
-                  {useChefConversion && (() => {
-                    const stockUnit = editingItem.unit || "unit";
-                    const recipeUnit = editingItem.recipeUnit || stockUnit;
-                    const stockDim = getInventoryUnitDimension(stockUnit);
-                    const recipeDim = getInventoryUnitDimension(recipeUnit);
-                    const isSameFamily = stockDim !== "unknown" && recipeDim !== "unknown" && stockDim === recipeDim && stockDim !== "count";
-                    const isCrossMassVolume = (stockDim === "mass" && recipeDim === "volume") || (stockDim === "volume" && recipeDim === "mass");
-                    const isCustomPortion = requiresChefYield(stockUnit, recipeUnit) || stockDim === "count" || recipeDim === "count";
-                    const previewText = getRecipeConversionPreview(
-                      stockUnit,
-                      recipeUnit,
-                      editingItem.chefYieldPerStockUnit,
-                      editingItem.densityGPerMl,
-                      editingItem.quantityPerContainer,
-                      editingItem.containerUnit
-                    );
-
-                    const computeAutoRatio = (nextRecipeUnit: string) => {
-                      const density = editingItem.densityGPerMl ? Number(editingItem.densityGPerMl) : null;
-                      const perStock = getRecipeDeductionQuantity(1, stockUnit, nextRecipeUnit, {
-                        densityGPerMl: density && Number.isFinite(density) ? density : null,
-                      });
-                      if (perStock !== null && perStock > 0) {
-                        return String(Number(perStock.toFixed(6)));
-                      }
-                      const chefYield = editingItem.chefYieldPerStockUnit ? Number(editingItem.chefYieldPerStockUnit) : null;
-                      if (chefYield !== null && Number.isFinite(chefYield) && chefYield > 0) {
-                        return String(chefYield);
-                      }
-                      return editingItem.conversionRatio && Number(editingItem.conversionRatio) > 0
-                        ? editingItem.conversionRatio
-                        : "1";
-                    };
-
-                    return (
-                      <div className="mt-3 border-t border-orange-200/60 pt-3 dark:border-orange-800/60">
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                          {/* Recipe Unit selection */}
-                          <div className="grid gap-2">
-                            <Label htmlFor="recipeUnit" className="text-orange-700 dark:text-orange-300">Used in recipes / bar pours as</Label>
-                            <UnitSelect
-                              value={editingItem.recipeUnit || ""}
-                              onChange={(value) => {
-                                const nextUnit = String(value);
-                                setEditingItem({ ...editingItem, recipeUnit: nextUnit, conversionRatio: computeAutoRatio(nextUnit) });
-                              }}
-                              placeholder="Shots, slices, grams..."
-                            />
-                            <div className="rounded-xl border border-orange-200/80 bg-white/60 px-3 py-2 text-xs leading-relaxed text-orange-900 dark:border-orange-700/70 dark:bg-orange-950/20 dark:text-orange-100" aria-live="polite">
-                              <p><strong>Suggested units:</strong> automatic conversions; units marked * require Yield.</p>
-                              <div className="mt-2 flex flex-wrap gap-2">
-                                {getCompatibleRecipeUnits(stockUnit).map((suggestion) => (
-                                  <button
-                                    key={suggestion.value}
-                                    type="button"
-                                    className={`rounded-full border px-2.5 py-1 transition-colors ${
-                                      editingItem.recipeUnit === suggestion.value
-                                        ? "border-orange-600 bg-orange-100 font-semibold dark:border-orange-300 dark:bg-orange-900/50"
-                                        : "border-orange-200 bg-background hover:border-orange-500 dark:border-orange-700"
-                                    }`}
-                                    onClick={() => setEditingItem({ ...editingItem, recipeUnit: suggestion.value, conversionRatio: computeAutoRatio(suggestion.value) })}
-                                    aria-pressed={editingItem.recipeUnit === suggestion.value}
-                                  >
-                                    {suggestion.label}{suggestion.kind === "yield" ? "*" : ""}
-                                  </button>
-                                ))}
-                              </div>
-                              <p className="mt-2">{getUnitSelectionHint(stockUnit)}</p>
-                            </div>
-                            {editorErrors.recipeUnit && <p className="text-xs text-destructive">{editorErrors.recipeUnit}</p>}
-                          </div>
-
-                          {/* Dynamic Configuration field based on dimension relationship */}
-                          {isCrossMassVolume ? (
-                            <div className="grid gap-2">
-                              <Label htmlFor="densityGPerMl" className="text-orange-700 dark:text-orange-300">
-                                Density (g/ml) <span className="text-destructive">*</span>
-                              </Label>
-                              <Input
-                                id="densityGPerMl"
-                                type="number"
-                                step="0.01"
-                                min="0.01"
-                                placeholder="e.g. 1.42 for honey, 0.92 for oil"
-                                aria-invalid={Boolean(editorErrors.densityGPerMl)}
-                                value={editingItem.densityGPerMl || ""}
-                                onChange={(e) => setEditingItem({ ...editingItem, densityGPerMl: e.target.value })}
-                              />
-                              <p className="text-xs leading-relaxed text-muted-foreground">
-                                Required for mass ↔ volume conversions. Water = 1.0, Honey ≈ 1.42, Cooking oil ≈ 0.92.
-                              </p>
-                              {editorErrors.densityGPerMl && <p className="text-xs text-destructive">{editorErrors.densityGPerMl}</p>}
-                            </div>
-                          ) : isCustomPortion ? (
-                            <div className="grid gap-2">
-                              <Label htmlFor="chefYieldPerStockUnit" className="text-orange-700 dark:text-orange-300">
-                                Portions / Yield per {stockUnit} <span className="text-destructive">*</span>
-                              </Label>
-                              <Input
-                                id="chefYieldPerStockUnit"
-                                type="number"
-                                min="0.0001"
-                                step="any"
-                                placeholder="e.g. 20 slices per loaf, 30 scoops per tub"
-                                aria-invalid={Boolean(editorErrors.chefYieldPerStockUnit)}
-                                aria-describedby="chef-yield-help"
-                                value={editingItem.chefYieldPerStockUnit || ""}
-                                onChange={(e) => setEditingItem({ ...editingItem, chefYieldPerStockUnit: e.target.value })}
-                              />
-                              <p id="chef-yield-help" className="text-xs leading-relaxed text-muted-foreground">
-                                How many {recipeUnit} portions one {stockUnit} provides.
-                              </p>
-                              {editorErrors.chefYieldPerStockUnit && <p className="text-xs text-destructive">{editorErrors.chefYieldPerStockUnit}</p>}
-                            </div>
-                          ) : isSameFamily ? (
-                            <div className="grid gap-2">
-                              <Label className="text-orange-700 dark:text-orange-300">Conversion Mode</Label>
-                              <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3 text-xs text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-100">
-                                <p className="font-semibold text-emerald-800 dark:text-emerald-200">✓ Fully Automatic</p>
-                                <p className="mt-1 leading-relaxed">
-                                  {getInventoryUnitLabel(stockUnit)} and {getInventoryUnitLabel(recipeUnit)} belong to the same measurement family. The system handles deductions automatically with zero manual math.
-                                </p>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="grid gap-2">
-                              <Label htmlFor="chefYieldPerStockUnit" className="text-orange-700 dark:text-orange-300">
-                                Yield / Ratio per {stockUnit}
-                              </Label>
-                              <Input
-                                id="chefYieldPerStockUnit"
-                                type="number"
-                                min="0.0001"
-                                step="any"
-                                placeholder="e.g. 1"
-                                value={editingItem.chefYieldPerStockUnit || ""}
-                                onChange={(e) => setEditingItem({ ...editingItem, chefYieldPerStockUnit: e.target.value })}
-                              />
-                            </div>
-                          )}
-
-                          {/* Setup type */}
-                          <div className="grid gap-2">
-                            <Label htmlFor="conversionType" className="text-orange-700 dark:text-orange-300">Conversion setup</Label>
-                            <Select value={editingItem.conversionType || "standard"} onValueChange={(value) => setEditingItem({ ...editingItem, conversionType: value as "standard" | "pack" })}>
-                              <SelectTrigger><SelectValue /></SelectTrigger>
-                              <SelectContent><SelectItem value="standard">Automatic</SelectItem><SelectItem value="pack">Pack / container</SelectItem></SelectContent>
-                            </Select>
-                            <p className="text-xs leading-relaxed text-muted-foreground">
-                              Standard automatic converts dynamically by formula; pack mode ties directly to packaging container count.
-                            </p>
-                          </div>
-                        </div>
-
-                        {previewText && (
-                          <div className="mt-3 rounded-xl border border-emerald-300 bg-emerald-50/80 p-3 text-xs leading-relaxed text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-100">
-                            <p className="font-semibold text-emerald-800 dark:text-emerald-200">Live Recipe & Portion Preview:</p>
-                            <p className="mt-0.5">{previewText}</p>
-                          </div>
-                        )}
+                  {useChefConversion && (
+                    <div className="mt-3 grid grid-cols-1 gap-3 border-t border-orange-200/60 pt-3 dark:border-orange-800/60 sm:grid-cols-2">
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="densityGPerMl" className="text-xs text-orange-700 dark:text-orange-300">
+                          Density (g/ml, optional)
+                        </Label>
+                        <Input
+                          id="densityGPerMl"
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          placeholder="e.g. 0.92 for cooking oil, 1.42 for honey"
+                          aria-invalid={Boolean(editorErrors.densityGPerMl)}
+                          value={editingItem.densityGPerMl || ""}
+                          onChange={(e) => setEditingItem({ ...editingItem, densityGPerMl: e.target.value })}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Only needed when converting mass ↔ liquid volume (Water ≈ 1.0, Oil ≈ 0.92, Honey ≈ 1.42).
+                        </p>
+                        {editorErrors.densityGPerMl && <p className="text-xs text-destructive">{editorErrors.densityGPerMl}</p>}
                       </div>
-                    );
-                  })()}
+                      <div className="grid gap-1.5">
+                        <Label htmlFor="chefYieldPerStockUnit" className="text-xs text-orange-700 dark:text-orange-300">
+                          Custom Portions per {editingItem.unit || "unit"} (optional)
+                        </Label>
+                        <Input
+                          id="chefYieldPerStockUnit"
+                          type="number"
+                          min="0.0001"
+                          step="any"
+                          placeholder="e.g. 20 slices per loaf, 30 scoops per tub"
+                          aria-invalid={Boolean(editorErrors.chefYieldPerStockUnit)}
+                          value={editingItem.chefYieldPerStockUnit || ""}
+                          onChange={(e) => setEditingItem({ ...editingItem, chefYieldPerStockUnit: e.target.value })}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Only needed for non-standard portions (slices, scoops, ladles, pinches, or dry spoons).
+                        </p>
+                        {editorErrors.chefYieldPerStockUnit && <p className="text-xs text-destructive">{editorErrors.chefYieldPerStockUnit}</p>}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="grid gap-2">

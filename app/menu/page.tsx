@@ -23,6 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import Link from "next/link";
 import {
   Plus,
   Edit,
@@ -32,7 +33,9 @@ import {
   Loader2,
   AlertCircle,
   ArrowLeft,
+  Package,
 } from "lucide-react";
+import { canAccessPageRoute } from "@/lib/roles";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RecipeManager } from "@/components/menu/recipe-manager";
 import { useAuth } from "@/components/auth-provider";
@@ -632,8 +635,20 @@ function MenuContent() {
         <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
           Menu Management
         </h1>
-        <div className="ml-auto flex w-full items-center gap-2 sm:w-auto">
+        <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
           <PropertyClock compact />
+          {canAccessPageRoute(user?.role, "/inventory") && (
+            <Button
+              asChild
+              variant="outline"
+              className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300"
+            >
+              <Link href="/inventory">
+                <Package className="mr-2 h-4 w-4" />
+                Inventory Management
+              </Link>
+            </Button>
+          )}
           {canManageMenu && <Button
             onClick={handleAddItem}
             className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg relative overflow-hidden flex items-center gap-2"
