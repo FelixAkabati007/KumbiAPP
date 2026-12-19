@@ -185,7 +185,13 @@ const CATEGORY_SECTION_MAP: Record<
   gym: ["gym"],
 };
 
-import { PropertyClock } from "@/components/property-clock";
+import { PropertyClock, usePropertyTime } from "@/components/property-clock";
+import {
+  computeLiveShiftStatus,
+  formatPropertyTime,
+  formatScheduleTime12h,
+  PROPERTY_TIME_ZONE,
+} from "@/lib/property-schedule-clock";
 
 const DashboardAccraClock = PropertyClock;
 
@@ -315,7 +321,17 @@ function DashboardContent() {
     check_in_at?: string | null;
     check_out_at?: string | null;
   } | null>(null);
+  const [roleSchedule, setRoleSchedule] = useState<{
+    schedule_name: string;
+    job_classification: string;
+    department: string;
+    start_time: string;
+    end_time: string;
+    reminder_minutes: number;
+    source?: "schedule" | "assignment" | "fallback";
+  } | null>(null);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
+  const { currentTime } = usePropertyTime();
 
   // Fullscreen helpers (vendor-prefixed support without `any`)
   type FullscreenElement = HTMLElement & {
@@ -363,11 +379,21 @@ function DashboardContent() {
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
-    void fetch("/api/v2/attendance", { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: { record?: typeof attendanceRecord } | null) => {
+    void Promise.all([
+      fetch("/api/v2/attendance", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null),
+      fetch("/api/workforce/schedule", { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null),
+    ])
+      .then(([attendanceData, scheduleData]: [
+        { record?: typeof attendanceRecord } | null,
+        { schedule?: typeof roleSchedule } | null,
+      ]) => {
         if (!cancelled) {
-          setAttendanceRecord(data?.record ?? null);
+          setAttendanceRecord(attendanceData?.record ?? null);
+          setRoleSchedule(scheduleData?.schedule ?? null);
           setAttendanceLoaded(true);
         }
       })
@@ -945,11 +971,44 @@ function DashboardContent() {
                   <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
                     Attendance
                   </div>
-                  <p className="text-base leading-6 text-muted-foreground">
-                    Check in before your scheduled start, check out at or after your
-                    scheduled end, and wait for a manager approval before opening
-                    other workspaces.
-                  </p>
+                  {roleSchedule ? (() => {
+                    const liveShift = computeLiveShiftStatus({
+                      currentTime,
+                      startTime: roleSchedule.start_time,
+                      endTime: roleSchedule.end_time,
+                      checkedInAt: attendanceRecord?.check_in_at,
+                      checkedOutAt: attendanceRecord?.check_out_at,
+                    });
+                    return (
+                      <div className="mt-2 rounded-xl border border-orange-200/80 bg-orange-50/70 p-2.5 text-xs dark:border-orange-800/50 dark:bg-orange-950/30">
+                        <p className="font-semibold text-orange-950 dark:text-orange-100">
+                          {roleSchedule.schedule_name} ({roleSchedule.job_classification})
+                        </p>
+                        <p className="mt-0.5 text-orange-900/90 dark:text-orange-200/90">
+                          Reporting: {formatScheduleTime12h(roleSchedule.start_time)} – {formatScheduleTime12h(roleSchedule.end_time)} · {PROPERTY_TIME_ZONE}
+                        </p>
+                        {liveShift && (
+                          <p className="mt-0.5 font-medium text-emerald-800 dark:text-emerald-300">
+                            {liveShift.label}
+                          </p>
+                        )}
+                        {attendanceRecord?.check_in_at && (
+                          <p className="mt-0.5 text-muted-foreground">
+                            Checked in: {formatPropertyTime(attendanceRecord.check_in_at)}
+                            {attendanceRecord.check_out_at
+                              ? ` · Checked out: ${formatPropertyTime(attendanceRecord.check_out_at)}`
+                              : ""}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })() : (
+                    <p className="text-base leading-6 text-muted-foreground">
+                      Check in before your scheduled start, check out at or after your
+                      scheduled end, and wait for a manager approval before opening
+                      other workspaces.
+                    </p>
+                  )}
                   <DashboardLaunchButton
                     href={!isAttendanceExempt ? "/staff/attendance" : "/attendance"}
                   >

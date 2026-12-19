@@ -23,6 +23,7 @@ import {
   type StaffPermissionRow,
 } from "@/components/attendance/bulk-feature-permissions";
 import { NotificationBell } from "@/components/notification-bell";
+import { formatPropertyTime } from "@/lib/property-schedule-clock";
 
 interface RecordRow {
   id: string;
@@ -102,7 +103,7 @@ export interface EnrichedStaffAccount {
 }
 
 function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+  return formatPropertyTime(value);
 }
 
 function formatLifecycleStatus(value?: string) {

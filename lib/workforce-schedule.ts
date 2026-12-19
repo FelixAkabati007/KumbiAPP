@@ -2,6 +2,11 @@ import { query } from "@/lib/db";
 import type { UserRole } from "@/lib/roles";
 import { managementRoles } from "@/lib/roles";
 import { propertyDayExpression } from "@/lib/operational-day";
+import { getPropertyTimeZone } from "@/lib/property-time";
+import {
+  formatScheduleTime12h as formatClockTime12h,
+  getPropertyDateKey,
+} from "@/lib/property-schedule-clock";
 
 export interface WorkforceSchedule {
   scheduleId?: string;
@@ -654,7 +659,10 @@ export function parseTimeToSeconds(hhmm: string): number | null {
   return h * 3600 + m * 60 + s;
 }
 
-export function getPropertySecondsOfDay(referenceTimestamp?: string | Date, timeZone = "Africa/Accra"): number {
+export function getPropertySecondsOfDay(
+  referenceTimestamp?: string | Date,
+  timeZone = getPropertyTimeZone(),
+): number {
   const date = referenceTimestamp
     ? referenceTimestamp instanceof Date
       ? referenceTimestamp
@@ -711,15 +719,7 @@ function getEffectiveReminderMinutesRemaining(
   return Math.max(1, Math.round((reminderSec - elapsed) / 60));
 }
 
-export function formatScheduleTime12h(hhmm: string): string {
-  const match = /^(\d{1,2}):(\d{2})/.exec(String(hhmm ?? "").trim());
-  if (!match) return hhmm;
-  const h24 = Number(match[1]);
-  const mins = match[2];
-  const suffix = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${String(h12).padStart(2, "0")}:${mins} ${suffix}`;
-}
+export const formatScheduleTime12h = formatClockTime12h;
 
 let lastGlobalReminderSweepMs = 0;
 let workforceDefaultAccountsSeeded = false;
@@ -846,10 +846,23 @@ export async function dispatchWorkforceShiftReminders(options?: {
       schedule.start_time,
       schedule.reminder_minutes,
     );
+    const propertyTimeZone = getPropertyTimeZone();
+    const operationalDate = getPropertyDateKey(tsIso, propertyTimeZone);
     const message = `${schedule.schedule_name} starts in ${minsRemaining} minutes. Reporting time is ${formatScheduleTime12h(schedule.start_time)}.`;
+    const reminderMetadata = JSON.stringify({
+      kind: "shift_reminder",
+      scheduleName: schedule.schedule_name,
+      jobClassification: schedule.job_classification,
+      department: schedule.department,
+      startTime: schedule.start_time,
+      endTime: schedule.end_time,
+      reminderMinutes: schedule.reminder_minutes,
+      operationalDate,
+      timeZone: propertyTimeZone,
+    });
     const ins = await executor(
-      `INSERT INTO notifications (recipient_user_id, title, message, type, created_at, push_sent_at)
-       SELECT $1, 'Shift reminder', $2::text, 'shift_reminder', $4::timestamptz, CURRENT_TIMESTAMP
+      `INSERT INTO notifications (recipient_user_id, title, message, type, metadata, created_at, push_sent_at)
+       SELECT $1, 'Shift reminder', $2::text, 'shift_reminder', $5::jsonb, $4::timestamptz, CURRENT_TIMESTAMP
        WHERE NOT EXISTS (
          SELECT 1 FROM notifications n
          WHERE n.recipient_user_id::text = $3::text
@@ -857,7 +870,7 @@ export async function dispatchWorkforceShiftReminders(options?: {
            AND ${propertyDayExpression("n.created_at")} = ${propertyDayExpression("$4::timestamptz")}
        )
        RETURNING id::text AS id`,
-      [userId, message, userId, tsIso],
+      [userId, message, userId, tsIso, reminderMetadata],
     );
     if ((ins.rowCount ?? ins.rows.length) > 0) {
       created += 1;

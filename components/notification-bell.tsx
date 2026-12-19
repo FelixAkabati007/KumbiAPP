@@ -19,6 +19,16 @@ import {
   X,
 } from "lucide-react";
 import { requestDeviceNotificationPermissionAndSubscribe } from "@/lib/notifications";
+import { usePropertyTime } from "@/components/property-clock";
+import {
+  computeLiveShiftStatus,
+  formatPropertyDateGroup,
+  formatPropertyTime,
+  formatScheduleTime12h,
+  getPropertyDateKey,
+  parseLegacyShiftReminderMessage,
+  PROPERTY_TIME_ZONE,
+} from "@/lib/property-schedule-clock";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -58,6 +68,18 @@ interface TopUpMetadata {
   status?: "pending_review" | "approved" | "disapproved";
 }
 
+interface NotificationMetadata extends TopUpMetadata {
+  kind?: string;
+  scheduleName?: string;
+  jobClassification?: string;
+  department?: string;
+  startTime?: string;
+  endTime?: string;
+  reminderMinutes?: number;
+  operationalDate?: string;
+  timeZone?: string;
+}
+
 interface NotificationItem {
   id: string;
   title: string;
@@ -66,7 +88,7 @@ interface NotificationItem {
   read_at: string | null;
   opened_at: string | null;
   created_at: string;
-  metadata?: TopUpMetadata | null;
+  metadata?: NotificationMetadata | null;
 }
 
 const fetcher = (url: string) =>
@@ -77,6 +99,7 @@ const fetcher = (url: string) =>
 
 export function NotificationBell() {
   const { toast } = useToast();
+  const { currentTime, clockTime, clockPeriod } = usePropertyTime();
   const { data, error, isLoading, mutate } = useSWR<{
     notifications: NotificationItem[];
     unreadCount?: number;
@@ -219,8 +242,15 @@ export function NotificationBell() {
         >
           <div className="flex max-h-[min(34rem,75vh)] flex-col overflow-hidden">
             {/* Header */}
-            <DropdownMenuLabel className="flex items-center justify-between pb-2 pt-3 px-4">
-              <span className="font-semibold text-base">Notifications</span>
+            <DropdownMenuLabel className="flex items-center justify-between gap-2 pb-2 pt-3 px-4">
+              <div>
+                <span className="font-semibold text-base">Notifications</span>
+                {clockTime !== "—" && (
+                  <p className="text-[11px] font-normal text-muted-foreground">
+                    Property Clock: {clockTime} {clockPeriod} ({PROPERTY_TIME_ZONE})
+                  </p>
+                )}
+              </div>
               {unreadCount > 0 ? (
                 <button
                   type="button"
@@ -330,14 +360,29 @@ export function NotificationBell() {
                 </div>
               ) : (
                 displayedNotifications.map((item, index) => {
-                  const date = new Date(item.created_at);
-                  const previous = index > 0 ? new Date(displayedNotifications[index - 1].created_at) : null;
-                  const group = date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
-                  const previousGroup = previous?.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+                  const group = formatPropertyDateGroup(item.created_at);
+                  const previousGroup = index > 0 ? formatPropertyDateGroup(displayedNotifications[index - 1].created_at) : null;
 
                   const isTopUp = item.type === "inventory_topup";
                   const isCheckIn = item.type === "attendance_check_in";
                   const isCheckOut = item.type === "attendance_check_out";
+                  const isShiftReminder = item.type === "shift_reminder";
+                  const legacySchedule = isShiftReminder ? parseLegacyShiftReminderMessage(item.message) : {};
+                  const shiftStartTime = item.metadata?.startTime ?? legacySchedule.startTime;
+                  const shiftEndTime = item.metadata?.endTime;
+                  const shiftName = item.metadata?.scheduleName ?? legacySchedule.scheduleName;
+                  const shiftZone = item.metadata?.timeZone ?? PROPERTY_TIME_ZONE;
+                  const shiftDate = item.metadata?.operationalDate ?? getPropertyDateKey(item.created_at, shiftZone);
+                  const liveShiftStatus =
+                    isShiftReminder && shiftStartTime
+                      ? computeLiveShiftStatus({
+                          currentTime,
+                          startTime: shiftStartTime,
+                          endTime: shiftEndTime,
+                          operationalDate: shiftDate,
+                          timeZone: shiftZone,
+                        })
+                      : null;
                   const status = item.metadata?.status ?? "pending_review";
                   const hasEvidence = Boolean(item.metadata?.evidencePathname);
 
@@ -418,9 +463,25 @@ export function NotificationBell() {
                         </div>
 
                         {/* Message */}
-                        <p className="mt-1 text-xs text-muted-foreground leading-relaxed pl-8">
-                          {item.message}
-                        </p>
+                        {isShiftReminder && liveShiftStatus ? (
+                          <div className="mt-1 space-y-1 pl-8">
+                            <p className="text-xs font-medium text-foreground">
+                              {shiftName || "Scheduled shift"} · {formatScheduleTime12h(shiftStartTime)}
+                              {shiftEndTime ? ` – ${formatScheduleTime12h(shiftEndTime)}` : ""} ({shiftZone})
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                {liveShiftStatus.label}
+                              </span>
+                              {" · "}
+                              {liveShiftStatus.detail}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-muted-foreground leading-relaxed pl-8">
+                            {item.message}
+                          </p>
+                        )}
 
                         {/* Evidence preview button */}
                         {isTopUp && hasEvidence && (
@@ -479,7 +540,7 @@ export function NotificationBell() {
                         {/* Timestamp */}
                         <div className="mt-1.5 pl-8 text-[11px] text-muted-foreground/75">
                           <time dateTime={item.created_at}>
-                            {date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+                            {formatPropertyTime(item.created_at)} · {PROPERTY_TIME_ZONE}
                           </time>
                         </div>
                       </div>

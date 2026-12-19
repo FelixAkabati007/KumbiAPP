@@ -5,7 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Award, CalendarDays, Clock3, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { LogoDisplay } from "@/components/logo-display";
-import { PropertyClock } from "@/components/property-clock";
+import { PropertyClock, usePropertyTime } from "@/components/property-clock";
+import {
+  computeLiveShiftStatus,
+  formatPropertyTime,
+  formatScheduleTime12h,
+  PROPERTY_TIME_ZONE,
+} from "@/lib/property-schedule-clock";
 import { NotificationBell } from "@/components/notification-bell";
 import { useRealtime } from "@/components/realtime-provider";
 import { enqueueOfflineAttendance } from "@/lib/offline-storage";
@@ -49,7 +55,7 @@ interface WorkSchedule {
 }
 
 function formatTime(value?: string) {
-  return value ? new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—";
+  return formatPropertyTime(value);
 }
 
 function attendanceStatus(record: AttendanceRecord | null, nextAction: "check_in" | "check_out" | "complete") {
@@ -62,6 +68,7 @@ function attendanceStatus(record: AttendanceRecord | null, nextAction: "check_in
 export default function StaffPage() {
   const { user, isLoading } = useAuth();
   const { lastEvent } = useRealtime();
+  const { currentTime } = usePropertyTime();
   const [record, setRecord] = useState<AttendanceRecord | null>(null);
   const [schedule, setSchedule] = useState<WorkSchedule | null>(null);
   const [personalPoints, setPersonalPoints] = useState<PersonalPointsData>({ totalPoints: 0, eventCount: 0, events: [] });
@@ -272,20 +279,36 @@ export default function StaffPage() {
             </div>
           </div>
           {schedule ? (
-            <div className="mt-5 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-border bg-background p-3">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Role</p>
-                <p className="mt-1 font-semibold">{schedule.job_classification}</p>
+            <>
+              <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-border bg-background p-3">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Role</p>
+                  <p className="mt-1 font-semibold">{schedule.job_classification}</p>
+                </div>
+                <div className="rounded-xl border border-border bg-background p-3">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Report ({PROPERTY_TIME_ZONE})</p>
+                  <p className="mt-1 font-semibold">{formatScheduleTime12h(schedule.start_time)}</p>
+                </div>
+                <div className="rounded-xl border border-border bg-background p-3">
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Close ({PROPERTY_TIME_ZONE})</p>
+                  <p className="mt-1 font-semibold">{formatScheduleTime12h(schedule.end_time)}</p>
+                </div>
               </div>
-              <div className="rounded-xl border border-border bg-background p-3">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Report</p>
-                <p className="mt-1 font-semibold">{schedule.start_time}</p>
-              </div>
-              <div className="rounded-xl border border-border bg-background p-3">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">Close</p>
-                <p className="mt-1 font-semibold">{schedule.end_time}</p>
-              </div>
-            </div>
+              {(() => {
+                const liveShift = computeLiveShiftStatus({
+                  currentTime,
+                  startTime: schedule.start_time,
+                  endTime: schedule.end_time,
+                  checkedInAt: record?.check_in_at,
+                  checkedOutAt: record?.check_out_at,
+                });
+                return liveShift ? (
+                  <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-sm font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+                    {liveShift.label} · {liveShift.detail}
+                  </p>
+                ) : null;
+              })()}
+            </>
           ) : (
             <p className="mt-5 rounded-xl border border-border bg-background p-3 text-sm text-muted-foreground">No schedule assigned for today.</p>
           )}

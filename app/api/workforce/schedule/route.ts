@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireSession } from "@/lib/api-auth";
+import { getCanonicalTransactionTimestamp, getPropertyTimeZone } from "@/lib/property-time";
 import { ensureWorkforceScheduleTables, resolveWorkforceSchedule } from "@/lib/workforce-schedule";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +11,12 @@ export async function GET() {
 
   try {
     await ensureWorkforceScheduleTables().catch(() => undefined);
-    const schedule = await resolveWorkforceSchedule(session.id, undefined, undefined, session.role);
+    const canonicalNow = await getCanonicalTransactionTimestamp();
+    const schedule = await resolveWorkforceSchedule(session.id, canonicalNow, undefined, session.role);
     return NextResponse.json(
       {
+        serverTimeIso: canonicalNow,
+        timeZone: getPropertyTimeZone(),
         schedule: {
           schedule_name: schedule.schedule_name,
           job_classification: schedule.job_classification,
