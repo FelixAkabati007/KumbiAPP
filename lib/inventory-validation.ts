@@ -1,58 +1,9 @@
-import { isInventoryUnit as isKnownInventoryUnit } from "./inventory-units";
+import {
+  ALL_CANONICAL_UNIT_VALUES,
+  isInventoryUnit as isKnownInventoryUnit,
+} from "./inventory-units";
 
-// Discrete packaging/recipe units that aren't recognized by the mass/volume/count
-// conversion system in lib/inventory-units.ts but are still valid unit labels.
-export const INVENTORY_UNITS = [
-  "cs",
-  "bx",
-  "pk",
-  "bg",
-  "flat",
-  "crate",
-  "tub",
-  "drum",
-  "bbl",
-  "sleeve",
-  "carton",
-  "sack",
-  "bottle",
-  "tin",
-  "tray",
-  "ea",
-  "ct",
-  "dz",
-  "item",
-  "piece",
-  "unit",
-  "bulb",
-  "clove",
-  "knob",
-  "bunch",
-  "head",
-  "leaf",
-  "root",
-  "lb",
-  "oz",
-  "kg",
-  "g",
-  "gal",
-  "qt",
-  "l",
-  "btl",
-  "can",
-  "fl_oz",
-  "ml",
-  "scoop",
-  "ladle",
-  "slice",
-  "pc",
-  "tsp",
-  "tbsp",
-  "c",
-  "pinch",
-  "yield_percent",
-  "units",
-] as const;
+export const INVENTORY_UNITS = ALL_CANONICAL_UNIT_VALUES;
 
 export function validateInventoryNumber(value: unknown, field: string) {
   if (value === undefined || value === null || value === "") return null;

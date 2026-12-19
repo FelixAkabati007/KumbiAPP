@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ChevronsUpDown, Loader2, AlertCircle } from "lucide-react";
+import { Check, ChevronsUpDown, Loader2, AlertCircle, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { getInventoryUnitDimension } from "@/lib/inventory-units";
@@ -43,7 +43,10 @@ interface UnitSelectProps {
   placeholder?: string;
   error?: string;
   excludeValues?: string[];
+  allowedValues?: string[];
   compatibleDimension?: UnitDimension;
+  allowCrossMassVolume?: boolean;
+  customLabels?: Record<string, string>;
   helperText?: string;
 }
 
@@ -56,6 +59,8 @@ const UNIVERSAL_RECIPE_PORTION_UNITS = new Set([
   "ladle",
   "scoop",
   "pinch",
+  "drop",
+  "handful",
   "tsp",
   "tbsp",
   "c",
@@ -77,12 +82,20 @@ function unitDimension(value: string): UnitDimension {
 
 export function isUnitCompatibleWithDimension(
   unitValue: string,
-  compatibleDimension?: UnitDimension
+  compatibleDimension?: UnitDimension,
+  allowCrossMassVolume = false,
 ): boolean {
   if (!compatibleDimension || compatibleDimension === "unknown") return true;
   if (UNIVERSAL_RECIPE_PORTION_UNITS.has(unitValue.toLowerCase())) return true;
   const dim = unitDimension(unitValue);
   if (dim === "unknown") return true;
+  if (
+    allowCrossMassVolume &&
+    ((compatibleDimension === "mass" && dim === "volume") ||
+      (compatibleDimension === "volume" && dim === "mass"))
+  ) {
+    return true;
+  }
   return dim === compatibleDimension;
 }
 
@@ -91,6 +104,7 @@ function normalizeSearchToken(raw: string): string {
     .toLowerCase()
     .replace(/millilitres?/g, "milliliter")
     .replace(/centilitres?/g, "centiliter")
+    .replace(/decilitres?/g, "deciliter")
     .replace(/litres?/g, "liter")
     .replace(/kilogrammes?/g, "kilogram")
     .replace(/milligrammes?/g, "milligram")
@@ -105,7 +119,17 @@ function normalizeSearchToken(raw: string): string {
     .map((word) => {
       if (word === "lbs") return "lb";
       if (word === "pcs") return "pc";
+      if (word === "kgs") return "kg";
+      if (word === "gms") return "gm";
+      if (word === "ltrs") return "ltr";
+      if (word === "ctns") return "ctn";
+      if (word === "btls") return "btl";
+      if (word === "pks") return "pk";
+      if (word === "bxs") return "bx";
+      if (word === "bgs") return "bg";
+      if (word === "mls") return "ml";
       if (word === "leaves") return "leaf";
+      if (word === "loaves") return "loaf";
       if (word.length > 4 && word.endsWith("ches")) return word.slice(0, -2);
       if (word.length > 4 && word.endsWith("xes")) return word.slice(0, -2);
       if (word.length > 4 && word.endsWith("ses")) return word.slice(0, -2);
@@ -185,10 +209,15 @@ export function UnitSelect({
   placeholder,
   error: externalError,
   excludeValues = EMPTY_EXCLUDE_VALUES,
+  allowedValues,
   compatibleDimension,
+  allowCrossMassVolume = false,
+  customLabels,
   helperText,
 }: UnitSelectProps) {
   const [open, setOpen] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [showAllOverride, setShowAllOverride] = React.useState(false);
   const [categories, setCategories] = React.useState<UnitCategory[]>(
     cachedCategories ?? []
   );
@@ -237,25 +266,125 @@ export function UnitSelect({
     fetchUnits();
   }, [fetchUnits]);
 
-  const visibleCategories = React.useMemo(
-    () =>
-      categories
-        .filter((category) => category.category !== "Operational Management Units")
-        .map((category) => ({
-          ...category,
-          units: category.units.filter(
-            (unit) =>
-              !excludeValues.includes(unit.value) &&
-              isUnitCompatibleWithDimension(unit.value, compatibleDimension)
-          ),
-        }))
-        .filter((category) => category.units.length > 0),
-    [categories, excludeValues, compatibleDimension]
-  );
+  React.useEffect(() => {
+    if (!open) {
+      setSearchQuery("");
+      setShowAllOverride(false);
+    } else if (viewportRef.current) {
+      viewportRef.current.scrollTop = 0;
+    }
+  }, [open]);
+
+  React.useEffect(() => {
+    if (viewportRef.current) {
+      viewportRef.current.scrollTop = 0;
+    }
+  }, [searchQuery]);
+
+  const normalizedAllowedMap = React.useMemo(() => {
+    if (!allowedValues || allowedValues.length === 0) return null;
+    const map = new Map<string, string>();
+    for (const val of allowedValues) {
+      map.set(val.trim().toLowerCase(), val);
+    }
+    return map;
+  }, [allowedValues]);
 
   const allAllCategoriesUnits = React.useMemo(
     () => categories.flatMap((c) => c.units),
     [categories]
+  );
+
+  const findMatchingUnit = React.useCallback(
+    (target?: string): Unit | undefined => {
+      if (!target) return undefined;
+      const lower = target.trim().toLowerCase();
+      return (
+        allAllCategoriesUnits.find((u) => u.value.toLowerCase() === lower) ??
+        allAllCategoriesUnits.find((u) =>
+          u.aliases?.some((a) => a.toLowerCase() === lower)
+        )
+      );
+    },
+    [allAllCategoriesUnits]
+  );
+
+  const visibleCategories = React.useMemo(() => {
+    const baseFiltered = categories
+      .filter((category) => category.category !== "Operational Management Units")
+      .map((category) => ({
+        ...category,
+        units: category.units
+          .map((unit) => {
+            if (!normalizedAllowedMap) return unit;
+            const exactAllowed = normalizedAllowedMap.get(unit.value.toLowerCase());
+            if (exactAllowed) {
+              return {
+                ...unit,
+                value: exactAllowed,
+                label: customLabels?.[exactAllowed] ?? unit.label,
+              };
+            }
+            const aliasAllowed = unit.aliases?.find((a) =>
+              normalizedAllowedMap.has(a.toLowerCase())
+            );
+            if (aliasAllowed) {
+              const mappedVal = normalizedAllowedMap.get(aliasAllowed.toLowerCase())!;
+              return {
+                ...unit,
+                value: mappedVal,
+                label: customLabels?.[mappedVal] ?? unit.label,
+              };
+            }
+            return null;
+          })
+          .filter((unit): unit is Unit => {
+            if (!unit) return false;
+            if (excludeValues.includes(unit.value)) return false;
+            if (showAllOverride) return true;
+            return isUnitCompatibleWithDimension(
+              unit.value,
+              compatibleDimension,
+              allowCrossMassVolume
+            );
+          }),
+      }))
+      .filter((category) => category.units.length > 0);
+
+    if (normalizedAllowedMap && allowedValues) {
+      const seenValues = new Set(
+        baseFiltered.flatMap((c) => c.units.map((u) => u.value.toLowerCase()))
+      );
+      const extras: Unit[] = allowedValues
+        .filter((val) => !seenValues.has(val.trim().toLowerCase()))
+        .map((val) => ({
+          value: val,
+          label: customLabels?.[val] ?? val,
+          aliases: [val],
+        }));
+      if (extras.length > 0) {
+        baseFiltered.unshift({
+          category: "Item Units",
+          units: extras,
+        });
+      }
+    }
+
+    return baseFiltered;
+  }, [
+    categories,
+    excludeValues,
+    compatibleDimension,
+    allowCrossMassVolume,
+    showAllOverride,
+    normalizedAllowedMap,
+    allowedValues,
+    customLabels,
+  ]);
+
+  const totalVisibleCount = React.useMemo(
+    () => visibleCategories.reduce((sum, cat) => sum + cat.units.length, 0),
+    [visibleCategories]
   );
 
   const handleSelect = (currentValue: string) => {
@@ -271,11 +400,16 @@ export function UnitSelect({
     }
   };
 
+  const resolvedSelectedSingle = React.useMemo(() => {
+    if (multi || typeof value !== "string" || !value) return undefined;
+    return findMatchingUnit(value)?.value ?? value;
+  }, [multi, value, findMatchingUnit]);
+
   const isSelected = (unitValue: string) => {
     if (multi) {
       return Array.isArray(value) && value.includes(unitValue);
     }
-    return value === unitValue;
+    return value === unitValue || resolvedSelectedSingle === unitValue;
   };
 
   const getDisplayValue = () => {
@@ -288,13 +422,13 @@ export function UnitSelect({
 
     if (multi && Array.isArray(value)) {
       if (value.length === 1) {
-        return allAllCategoriesUnits.find((u) => u.value === value[0])?.label || value[0];
+        return customLabels?.[value[0]] || findMatchingUnit(value[0])?.label || value[0];
       }
       return `${value.length} selected`;
     }
 
     if (typeof value === "string") {
-      return allAllCategoriesUnits.find((u) => u.value === value)?.label || value;
+      return customLabels?.[value] || findMatchingUnit(value)?.label || value;
     }
 
     return placeholder || t.selectUnit;
@@ -327,12 +461,15 @@ export function UnitSelect({
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          className="w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100vh-1rem)] overflow-hidden p-0 z-[100]"
-          onWheel={(e) => {
+          align="start"
+          collisionPadding={12}
+          avoidCollisions={true}
+          className="w-[min(23rem,calc(100vw-2rem))] max-h-[calc(100dvh-1.5rem)] overflow-hidden p-0 z-[100]"
+          onWheelCapture={(e) => {
             // Prevent outer Dialog RemoveScroll from intercepting mouse wheel or two-finger trackpad scroll
             e.stopPropagation();
           }}
-          onTouchMove={(e) => {
+          onTouchMoveCapture={(e) => {
             e.stopPropagation();
           }}
         >
@@ -341,15 +478,34 @@ export function UnitSelect({
             className="w-full overflow-hidden"
             filter={scoreUnitSearchMatch}
           >
-            <CommandInput placeholder={t.searchUnit} />
+            <div className="relative">
+              <CommandInput
+                value={searchQuery}
+                onValueChange={setSearchQuery}
+                placeholder={t.searchUnit}
+                className="pr-8"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear unit search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
             <div
               ref={viewportRef}
+              tabIndex={-1}
               data-testid="unit-select-scroll-viewport"
-              className="unit-selector-scroll-viewport h-64 max-h-64 w-full overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y"
-              onWheel={(e) => {
+              style={{ WebkitOverflowScrolling: "touch" }}
+              className="unit-selector-scroll-viewport max-h-[min(18rem,calc(var(--radix-popover-content-available-height,320px)-5.5rem))] min-h-[7rem] w-full overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y"
+              onWheelCapture={(e) => {
                 e.stopPropagation();
               }}
-              onTouchMove={(e) => {
+              onTouchMoveCapture={(e) => {
                 e.stopPropagation();
               }}
             >
@@ -383,11 +539,7 @@ export function UnitSelect({
                           <CommandItem
                             key={`${category.category}-${unit.value}`}
                             value={`${unit.label} ${unit.value}`}
-                            keywords={[
-                              ...(unit.aliases ?? []),
-                              unit.description ?? "",
-                              category.category,
-                            ]}
+                            keywords={[...(unit.aliases ?? []), unit.value]}
                             onSelect={() => handleSelect(unit.value)}
                           >
                             <Check
@@ -412,6 +564,20 @@ export function UnitSelect({
                 )}
               </CommandList>
             </div>
+            {!loading && !fetchError && (
+              <div className="flex items-center justify-between border-t bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+                <span>{totalVisibleCount} units</span>
+                {compatibleDimension && compatibleDimension !== "unknown" && !normalizedAllowedMap && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllOverride((prev) => !prev)}
+                    className="font-medium text-orange-600 hover:underline dark:text-orange-400"
+                  >
+                    {showAllOverride ? "Filter compatible" : "Show all units"}
+                  </button>
+                )}
+              </div>
+            )}
           </Command>
         </PopoverContent>
       </Popover>

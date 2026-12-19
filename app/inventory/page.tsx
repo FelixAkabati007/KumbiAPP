@@ -3275,14 +3275,16 @@ function InventoryContent() {
                 });
               }
               const stockDim = getInventoryUnitDimension(stockUnit);
-              if (stockDim === "mass") {
-                for (const extra of ["kg", "g", "lb"]) {
+              const hasDensity = Number(topUpItem?.densityGPerMl ?? 0) > 0;
+              if (stockDim === "mass" || (stockDim === "volume" && hasDensity)) {
+                for (const extra of ["t", "kg", "g", "mg", "lb", "oz"]) {
                   if (!unitChoices.some((c) => c.value.toLowerCase() === extra)) {
                     unitChoices.push({ value: extra, label: getInventoryUnitLabel(extra) });
                   }
                 }
-              } else if (stockDim === "volume") {
-                for (const extra of ["l", "ml"]) {
+              }
+              if (stockDim === "volume" || (stockDim === "mass" && hasDensity)) {
+                for (const extra of ["l", "dl", "cl", "ml", "gal", "imp_gal", "qt", "pt", "fl_oz"]) {
                   if (!unitChoices.some((c) => c.value.toLowerCase() === extra)) {
                     unitChoices.push({ value: extra, label: getInventoryUnitLabel(extra) });
                   }
@@ -3312,16 +3314,13 @@ function InventoryContent() {
                       </div>
                       <div className="grid gap-2">
                         <Label htmlFor="top-up-unit">Purchase unit</Label>
-                        <Select value={activePurchaseUnit} onValueChange={setTopUpPurchaseUnit}>
-                          <SelectTrigger id="top-up-unit">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {unitChoices.map((choice) => (
-                              <SelectItem key={choice.value} value={choice.value}>{choice.label}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <UnitSelect
+                          value={activePurchaseUnit}
+                          onChange={(val) => setTopUpPurchaseUnit(String(val) || stockUnit)}
+                          allowedValues={unitChoices.map((choice) => choice.value)}
+                          customLabels={Object.fromEntries(unitChoices.map((choice) => [choice.value, choice.label]))}
+                          placeholder="Search purchase unit..."
+                        />
                       </div>
                     </div>
                     {convertedStockAdd !== null && activePurchaseUnit.toLowerCase() !== stockUnit.toLowerCase() && (

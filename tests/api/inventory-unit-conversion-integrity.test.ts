@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ALL_CANONICAL_UNIT_VALUES,
   getPurchaseToStockQuantity,
   getRecipeDeductionQuantity,
+  INVENTORY_UNIT_CATEGORIES,
+  isInventoryUnit,
   normalizeCountLabel,
+  normalizeInventoryUnit,
 } from "@/lib/inventory-units";
+import { isInventoryUnit as isValidatedInventoryUnit } from "@/lib/inventory-validation";
 import { calculateInventoryLineCost } from "@/lib/inventory-cost";
 import { calculateMenuAvailability } from "@/lib/menu-availability";
 
@@ -312,5 +317,81 @@ describe("Inventory Unit Conversion Integrity", () => {
     const res = await POST(req, { params: Promise.resolve({ id: "inv-coke" }) });
     expect(res.status).toBe(201);
     expect(updatedParams[0]).toBe(48);
+  });
+
+  it("validates and converts newly added metric/imperial/bar units and previously missing aliases consistently", () => {
+    // Previously missing aliases between /api/units and validation/math
+    for (const alias of [
+      "bucket",
+      "pouch",
+      "keg",
+      "split",
+      "ctn",
+      "packet",
+      "tbs",
+      "jigger",
+      "pour",
+      "plate",
+      "disher",
+      "tinned",
+      "gm",
+      "ltr",
+      "drop",
+      "handful",
+    ]) {
+      expect(isInventoryUnit(alias)).toBe(true);
+      expect(isValidatedInventoryUnit(alias)).toBe(true);
+      expect(normalizeInventoryUnit(alias)).not.toBeNull();
+    }
+
+    // New commercial/kitchen/bar units
+    for (const unitCode of [
+      "t",
+      "dl",
+      "imp_gal",
+      "peg",
+      "jerrycan",
+      "keg",
+      "bale",
+      "rack",
+      "strip",
+      "loaf",
+      "cube",
+      "block",
+      "fillet",
+      "stick",
+      "sheet",
+      "wedge",
+      "pod",
+      "stalk",
+      "sprig",
+      "punnet",
+      "pair",
+      "set",
+      "drop",
+      "handful",
+    ]) {
+      expect(ALL_CANONICAL_UNIT_VALUES).toContain(unitCode);
+      expect(isInventoryUnit(unitCode)).toBe(true);
+    }
+
+    // Metric tonne <-> kg (0.5 t = 500 kg), dl <-> ml (2 dl = 200 ml), peg -> ml (30 ml), cup -> ml (236.588 ml)
+    expect(getRecipeDeductionQuantity(0.5, "t", "kg")).toBeCloseTo(500, 4);
+    expect(getRecipeDeductionQuantity(2, "dl", "ml")).toBeCloseTo(200, 4);
+    expect(getRecipeDeductionQuantity(2, "peg", "ml")).toBeCloseTo(60, 4);
+    expect(getRecipeDeductionQuantity(1, "imp_gal", "l")).toBeCloseTo(4.54609, 4);
+    expect(getRecipeDeductionQuantity(1, "cup", "l")).toBeCloseTo(0.236588, 4);
+    expect(getRecipeDeductionQuantity(2, "cup", "kg", { chefYieldPerStockUnit: 4 })).toBeCloseTo(0.5, 4);
+
+    // Every unit entry across INVENTORY_UNIT_CATEGORIES has valid backend recognition
+    for (const category of INVENTORY_UNIT_CATEGORIES) {
+      expect(category.units.length).toBeGreaterThan(0);
+      for (const u of category.units) {
+        expect(isInventoryUnit(u.value)).toBe(true);
+        for (const a of u.aliases) {
+          expect(isInventoryUnit(a)).toBe(true);
+        }
+      }
+    }
   });
 });

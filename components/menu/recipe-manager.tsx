@@ -328,7 +328,15 @@ if (!resolvedSupplyId || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0
             </div>
             <div>
               <Label htmlFor="recipe-unit">Unit</Label>
-              <UnitSelect value={unit} onChange={(value) => setUnit(typeof value === "string" ? value : value[0] || "")} compatibleDimension={selectedInvId ? getInventoryUnitDimension(inventoryItems.find((item) => item.id === selectedInvId)?.recipeUnit || inventoryItems.find((item) => item.id === selectedInvId)?.unit) : undefined} placeholder="Select unit" className="mt-1" helperText={selectedInvId ? "Only compatible units are shown for this inventory item." : "Select an ingredient to see compatible units."} />
+              <UnitSelect
+                value={unit}
+                onChange={(value) => setUnit(typeof value === "string" ? value : value[0] || "")}
+                compatibleDimension={selectedInvId ? getInventoryUnitDimension(inventoryItems.find((item) => item.id === selectedInvId)?.recipeUnit || inventoryItems.find((item) => item.id === selectedInvId)?.unit) : undefined}
+                allowCrossMassVolume={Boolean(selectedInvId && inventoryItems.find((item) => item.id === selectedInvId)?.densityGPerMl)}
+                placeholder="Select unit"
+                className="mt-1"
+                helperText={selectedInvId ? "Compatible units shown (density or all toggle supported)." : "Select an ingredient to see compatible units."}
+              />
               <p className="mt-1 text-xs text-muted-foreground">Cooking measurement</p>
             </div>
             <Button onClick={handleAddIngredient} disabled={isAdding || !unit || !selectedInvId} className="w-full xl:w-auto">

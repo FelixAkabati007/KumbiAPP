@@ -124,6 +124,64 @@ describe("UnitSelect", () => {
     expect(handleChange).toHaveBeenCalledWith("kg");
   });
 
+  it("renders a vertically scrollable viewport, filters by search query, supports clear search, allowedValues, and legacy plural aliases", async () => {
+    const richCategories = [
+      {
+        category: "Weight & Mass Units",
+        units: [
+          { value: "kg", label: "Kilogram (KG)", aliases: ["kg", "kilo", "kilogram"] },
+          { value: "t", label: "Metric Tonne (t)", aliases: ["t", "tonne", "mt"] },
+        ],
+      },
+      {
+        category: "Volume & Bar Liquid Units",
+        units: [
+          { value: "l", label: "Litre / Liter (L)", aliases: ["l", "litre", "litres", "liter"] },
+          { value: "peg", label: "Standard Bar Peg (30 ml)", aliases: ["peg", "pegs", "30ml"] },
+        ],
+      },
+    ];
+    (global.fetch as Mock).mockResolvedValue({
+      ok: true,
+      json: async () => richCategories,
+    });
+
+    const handleChange = vi.fn();
+    render(
+      <UnitSelect
+        value="litres"
+        allowedValues={["litres", "t", "peg"]}
+        onChange={handleChange}
+      />,
+    );
+
+    // Alias-aware display resolves "litres" to Litre / Liter (L)
+    expect(await screen.findByText("Litre / Liter (L)")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("unit-select-trigger"));
+
+    const viewport = await screen.findByTestId("unit-select-scroll-viewport");
+    expect(viewport.className).toContain("unit-selector-scroll-viewport");
+    expect(viewport.className).toContain("overflow-y-auto");
+
+    // Excluded by allowedValues ("kg" is omitted)
+    expect(screen.queryByText("Kilogram (KG)")).not.toBeInTheDocument();
+    expect(screen.getByText("Metric Tonne (t)")).toBeInTheDocument();
+
+    // Filter by alias ("30ml") and verify clear button resets filter
+    const input = screen.getByPlaceholderText(/Search unit/i);
+    fireEvent.change(input, { target: { value: "30ml" } });
+    await waitFor(() => {
+      expect(screen.getByText("Standard Bar Peg (30 ml)")).toBeInTheDocument();
+      expect(screen.queryByText("Metric Tonne (t)")).not.toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear unit search" }));
+    await waitFor(() => {
+      expect(screen.getByText("Metric Tonne (t)")).toBeInTheDocument();
+    });
+  });
+
   it("displays loading state", async () => {
     // Mock a pending promise
     (global.fetch as Mock).mockReturnValue(new Promise(() => {}));
