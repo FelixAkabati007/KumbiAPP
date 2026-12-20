@@ -100,6 +100,8 @@ function EventsWorkspace() {
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"error" | "success">("error");
   const [selectedEventId, setSelectedEventId] = useState("");
+  const [venueInput, setVenueInput] = useState("Kumresh Conference Hall");
+  const [eventDateInput, setEventDateInput] = useState(() => new Date().toISOString().slice(0, 10));
   const [eventStartTime, setEventStartTime] = useState("09:00");
   const [eventEndDate, setEventEndDate] = useState("");
   const [eventEndTime, setEventEndTime] = useState("15:00");
@@ -305,22 +307,22 @@ function EventsWorkspace() {
           : "Confirm approved quote",
         ready: Boolean(selectedEvent.receipt_id),
         href: `/events/${selectedEvent.id}?tab=quote`,
-        cta: selectedEvent.receipt_id ? "View Receipt" : "Secure Venue",
+        cta: selectedEvent.receipt_id ? "View Booking" : "Secure Venue",
       },
       {
         label: "4. Deposit / Payment Collected",
         detail:
           selectedEvent.payment_status === "paid"
-            ? "Paid in full"
+            ? "Paid in full · Official Receipt ready"
             : Number(selectedEvent.total_paid ?? 0) > 0
-              ? `Partially paid (GHS ${Number(selectedEvent.total_paid ?? 0).toFixed(2)})`
+              ? `Partially paid (GHS ${Number(selectedEvent.total_paid ?? 0).toFixed(2)}) · Receipt ready`
               : "Awaiting deposit payment",
         ready: Boolean(
           selectedEvent.payment_status === "paid" ||
             Number(selectedEvent.total_paid ?? 0) > 0,
         ),
         href: `/events/${selectedEvent.id}?tab=payments`,
-        cta: "Record Payment",
+        cta: Number(selectedEvent.total_paid ?? 0) > 0 ? "Payments & Receipt" : "Record Payment",
       },
     ];
   }, [selectedEvent]);
@@ -468,13 +470,53 @@ function EventsWorkspace() {
           </div>
         )}
 
+        {/* 3-Step Event Journey Guide */}
+        <section
+          aria-label="How event booking works"
+          className="grid gap-2.5 sm:grid-cols-3"
+        >
+          {[
+            {
+              step: "1",
+              title: "Create Event Booking",
+              text: "Enter event name, client contact, venue & date.",
+            },
+            {
+              step: "2",
+              title: "Quote, Confirm & Invoice",
+              text: "Build pricing, confirm venue & print 1. Confirmation / 2. Invoice.",
+            },
+            {
+              step: "3",
+              title: "Collect Deposit & Issue Receipt",
+              text: "Record deposit or full payment to unlock 3. Official Receipt.",
+            },
+          ].map((guide) => (
+            <div
+              key={guide.step}
+              className="flex items-start gap-3 rounded-2xl border border-orange-200/80 bg-white/80 p-3.5 dark:border-orange-800/60 dark:bg-gray-900/75"
+            >
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                {guide.step}
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">{guide.title}</p>
+                <p className="text-xs text-muted-foreground">{guide.text}</p>
+              </div>
+            </div>
+          ))}
+        </section>
+
         {/* Step 1: Streamlined New Event Form */}
         {showForm && (
           <Card className="rounded-3xl border-orange-200 bg-white/95 shadow-md dark:border-orange-800 dark:bg-gray-900/95">
             <CardHeader>
-              <CardTitle>Create New Event Booking</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge className="rounded-full">Step 1</Badge>
+                <CardTitle>Create New Event Booking</CardTitle>
+              </div>
               <p className="text-sm text-muted-foreground">
-                Enter client details, choose a venue (with automatic double-booking check), and set the schedule.
+                Enter client details, pick a hall or custom venue (with double-booking guard), and click Create to continue straight to Step 2 (Quote &amp; Booking Confirmation).
               </p>
             </CardHeader>
             <CardContent>
@@ -510,25 +552,39 @@ function EventsWorkspace() {
                   />
                 </label>
 
-                <label className="grid gap-1.5 text-sm font-medium sm:col-span-2">
+                <div className="grid gap-2 text-sm font-medium sm:col-span-2">
                   <span className="flex items-center gap-1.5">
                     <MapPin className="size-4 text-primary" aria-hidden="true" />
                     Venue *
                   </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      "Kumresh Conference Hall",
+                      "Kumbisaly Premises",
+                      "Kumbi Hotel",
+                      "Poolside / Gardens",
+                    ].map((presetVenue) => (
+                      <Button
+                        key={presetVenue}
+                        type="button"
+                        size="sm"
+                        variant={venueInput === presetVenue ? "default" : "outline"}
+                        className="h-7 rounded-full text-xs"
+                        onClick={() => setVenueInput(presetVenue)}
+                      >
+                        {presetVenue}
+                      </Button>
+                    ))}
+                  </div>
                   <Input
                     name="venue"
-                    list="event-venues"
-                    placeholder="Select a registered hall or type external venue"
+                    value={venueInput}
+                    onChange={(e) => setVenueInput(e.target.value)}
+                    placeholder="Select a preset above or type a custom venue"
                     autoComplete="off"
                     required
                   />
-                  <datalist id="event-venues">
-                    <option value="Kumbisaly Premises" />
-                    <option value="Kumbi Hotel" />
-                    <option value="Kumresh Conference Hall" />
-                    <option value="External venue" />
-                  </datalist>
-                </label>
+                </div>
 
                 <label className="grid gap-1.5 text-sm font-medium">
                   Expected Guest Count *
@@ -555,7 +611,9 @@ function EventsWorkspace() {
                         name="eventDate"
                         type="date"
                         min={new Date().toISOString().slice(0, 10)}
+                        value={eventDateInput}
                         onChange={(e) => {
+                          setEventDateInput(e.target.value);
                           if (!eventEndDate) setEventEndDate(e.target.value);
                         }}
                         required

@@ -6,10 +6,10 @@ import { useAuth } from "@/components/auth-provider";
 import { hasPermission } from "@/lib/roles";
 import {
   ArrowLeft,
-  Banknote,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
+  ExternalLink,
   FileText,
   Loader2,
   Printer,
@@ -58,12 +58,12 @@ type EventRecord = {
 };
 
 type Tab =
-  | "overview"
   | "quote"
   | "payments"
-  | "finance"
-  | "operations"
   | "documents"
+  | "operations"
+  | "overview"
+  | "finance"
   | "activity";
 
 const labels: Record<string, string> = {
@@ -74,15 +74,7 @@ const labels: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-const tabs: { id: Tab; label: string; icon: typeof CalendarDays }[] = [
-  { id: "overview", label: "Overview", icon: CalendarDays },
-  { id: "quote", label: "Quote & Booking", icon: FileText },
-  { id: "payments", label: "Payments", icon: Wallet },
-  { id: "finance", label: "Finance", icon: Banknote },
-  { id: "operations", label: "Banquet Tasks", icon: ClipboardList },
-  { id: "documents", label: "Documents", icon: FileText },
-  { id: "activity", label: "Activity Log", icon: CheckCircle2 },
-];
+const validTabs = new Set<Tab>(["quote", "payments", "documents", "operations", "overview", "finance", "activity"]);
 
 export function EventDetailWorkspace({
   eventId,
@@ -177,12 +169,12 @@ export function EventDetailWorkspace({
           (data.events ?? []).find((item: EventRecord) => item.id === eventId) ??
           null;
         setEvent(found);
-        if (requestedTab && tabs.some((item) => item.id === requestedTab)) {
-          setTab(requestedTab as Tab);
+        if (requestedTab && validTabs.has(requestedTab as Tab)) {
+          setTab(requestedTab === "finance" || requestedTab === "activity" ? "overview" : (requestedTab as Tab));
         } else if (found) {
           if (!found.quote_approved || !found.receipt_id) setTab("quote");
           else if (found.payment_status !== "paid") setTab("payments");
-          else setTab("overview");
+          else setTab("documents");
         }
       })
       .finally(() => setLoading(false));
@@ -287,55 +279,94 @@ export function EventDetailWorkspace({
       </main>
     );
 
-  const pipelineSteps: Array<{
-    step: string;
+  const stepGuides: Array<{
+    number: string;
     title: string;
     detail: string;
     done: boolean;
+    nextRecommended: boolean;
     targetTab: Tab;
+    icon: typeof CalendarDays;
   }> = [
     {
-      step: "Step 1",
-      title: "Quote & Pricing",
-      detail: event.quote_approved ? "Quote approved" : "Build & approve quote",
-      done: Boolean(event.quote_approved),
-      targetTab: "quote",
-    },
-    {
-      step: "Step 2",
-      title: "Secure Venue & Invoice",
+      number: "1",
+      title: "Quote & Booking",
       detail: event.receipt_id
-        ? `Secured · GHS ${workspaceData.paymentsSummary.invoiceTotal.toFixed(2)}`
-        : "Confirm booking",
+        ? `Confirmed · GHS ${workspaceData.paymentsSummary.invoiceTotal.toFixed(2)}`
+        : event.quote_approved
+          ? "Quote approved · Click Secure Venue"
+          : "Build & approve quote",
       done: Boolean(event.receipt_id),
+      nextRecommended: !event.receipt_id,
       targetTab: "quote",
+      icon: FileText,
     },
     {
-      step: "Step 3",
-      title: "Deposit & Payments",
+      number: "2",
+      title: "Payments & Receipt",
       detail:
         workspaceData.paymentsSummary.status === "paid"
-          ? "Paid in full"
+          ? "Paid in full · Receipt ready"
           : workspaceData.paymentsSummary.paidTotal > 0
-            ? `GHS ${workspaceData.paymentsSummary.paidTotal.toFixed(2)} paid · GHS ${workspaceData.paymentsSummary.balanceDue.toFixed(2)} due`
-            : "Record deposit",
+            ? `GHS ${workspaceData.paymentsSummary.paidTotal.toFixed(2)} paid · Bal GHS ${workspaceData.paymentsSummary.balanceDue.toFixed(2)}`
+            : event.receipt_id
+              ? "Record deposit or full payment"
+              : "Locked until Step 1 secured",
       done: workspaceData.paymentsSummary.paidTotal > 0,
+      nextRecommended: Boolean(event.receipt_id && workspaceData.paymentsSummary.paidTotal <= 0),
       targetTab: "payments",
+      icon: Wallet,
     },
     {
-      step: "Step 4",
-      title: "Banquet Delivery & Docs",
+      number: "3",
+      title: "Ordered Documents",
+      detail:
+        workspaceData.paymentsSummary.paidTotal > 0
+          ? "1. Confirmation · 2. Invoice · 3. Receipt"
+          : event.receipt_id || event.quote_approved
+            ? "1. Confirmation · 2. Invoice ready"
+            : "1. Confirmation ready",
+      done: Boolean(event.receipt_id && workspaceData.paymentsSummary.paidTotal > 0),
+      nextRecommended: false,
+      targetTab: "documents",
+      icon: ExternalLink,
+    },
+    {
+      number: "4",
+      title: "Banquet Tasks",
       detail:
         workspaceData.delivery.openTasks > 0
           ? `${workspaceData.delivery.openTasks} open task(s)`
           : workspaceData.tasks.length > 0
             ? "All tasks complete"
             : "Assign setup tasks",
-      done:
-        workspaceData.tasks.length > 0 && workspaceData.delivery.openTasks === 0,
+      done: workspaceData.tasks.length > 0 && workspaceData.delivery.openTasks === 0,
+      nextRecommended: Boolean(
+        event.receipt_id &&
+          workspaceData.paymentsSummary.paidTotal > 0 &&
+          (workspaceData.tasks.length === 0 || workspaceData.delivery.openTasks > 0),
+      ),
       targetTab: "operations",
+      icon: ClipboardList,
+    },
+    {
+      number: "5",
+      title: "Overview & Finance",
+      detail: `Ledger: ${workspaceData.finance.reconciliation === "matched" ? "Matched" : workspaceData.finance.status.replace(/_/g, " ")}`,
+      done: workspaceData.finance.reconciliation === "matched" && workspaceData.paymentsSummary.status === "paid",
+      nextRecommended: false,
+      targetTab: "overview",
+      icon: CalendarDays,
     },
   ];
+
+  const activeStep = stepGuides.find((s) => s.targetTab === tab) ?? stepGuides[0];
+  const printDocType =
+    workspaceData.paymentsSummary.paidTotal > 0
+      ? "receipt"
+      : event.receipt_id || event.quote_approved
+        ? "invoice"
+        : "confirmation";
 
   return (
     <main className="flex min-h-screen flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
@@ -377,10 +408,10 @@ export function EventDetailWorkspace({
             {refreshing ? "Refreshing" : "Refresh"}
           </Button>
           <Button asChild variant="outline" size="sm">
-            <Link href={`/events/${event.id}?print=receipt`}>
+            <a href={`/events/${event.id}/documents/${printDocType}`} target="_blank" rel="noreferrer">
               <Printer data-icon="inline-start" />
-              Print
-            </Link>
+              Print {printDocType === "confirmation" ? "Confirmation" : printDocType === "invoice" ? "Invoice" : "Receipt"}
+            </a>
           </Button>
         </div>
       </header>
@@ -451,39 +482,52 @@ export function EventDetailWorkspace({
           </div>
         )}
 
-        {/* Guided 4-Step Pipeline Bar */}
+        {/* Unified 5-Step Badged Guide & Navigation */}
         <section
-          aria-label="Event workflow pipeline"
-          className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
+          aria-label="Event workflow steps 1 to 5"
+          className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5"
         >
-          {pipelineSteps.map((item) => {
-            const active = tab === item.targetTab;
+          {stepGuides.map((item) => {
+            const active = tab === item.targetTab || ((tab === "finance" || tab === "activity") && item.targetTab === "overview");
+            const Icon = item.icon;
             return (
               <button
-                key={item.title}
+                key={item.number}
                 type="button"
                 onClick={() => openTab(item.targetTab)}
                 className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-all ${
                   active
-                    ? "border-primary bg-white shadow-sm ring-2 ring-primary/20 dark:bg-gray-900"
+                    ? "border-primary bg-white shadow-md ring-2 ring-primary/25 dark:bg-gray-900"
                     : item.done
-                      ? "border-emerald-300 bg-emerald-50/70 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30"
-                      : "border-orange-200/80 bg-white/70 hover:bg-white dark:border-orange-800/60 dark:bg-gray-900/60"
+                      ? "border-emerald-300 bg-emerald-50/75 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30"
+                      : "border-orange-200/80 bg-white/75 hover:bg-white dark:border-orange-800/60 dark:bg-gray-900/60"
                 }`}
               >
-                <CheckCircle2
-                  className={`mt-0.5 size-5 shrink-0 ${
+                <span
+                  className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
                     item.done
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground/50"
+                      ? "bg-emerald-600 text-white"
+                      : active
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200"
                   }`}
-                />
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
-                    {item.step}
+                >
+                  {item.done ? <CheckCircle2 className="size-4" /> : item.number}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                      Step {item.number}
+                    </span>
+                    {item.nextRecommended && !item.done && (
+                      <Badge className="h-4 px-1.5 text-[10px]">Next</Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 flex items-center gap-1 truncate text-sm font-semibold">
+                    <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{item.title}</span>
                   </p>
-                  <p className="truncate text-sm font-semibold">{item.title}</p>
-                  <p className="truncate text-xs text-muted-foreground">
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     {item.detail}
                   </p>
                 </div>
@@ -492,112 +536,52 @@ export function EventDetailWorkspace({
           })}
         </section>
 
-        {/* Clean Single-Row Tab Bar */}
-        <nav
-          className="flex gap-1.5 overflow-x-auto rounded-2xl border border-orange-200/80 bg-white/85 p-1.5 dark:border-orange-800/60 dark:bg-gray-900/80"
-          aria-label="Event workspace sections"
-        >
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <Button
-              key={id}
-              variant={tab === id ? "default" : "ghost"}
-              size="sm"
-              className="shrink-0 rounded-xl"
-              onClick={() => openTab(id)}
-            >
-              <Icon data-icon="inline-start" />
-              {label}
-            </Button>
-          ))}
-        </nav>
-
         <Card className="rounded-3xl border-orange-200/80 bg-white/90 shadow-sm dark:border-orange-800/60 dark:bg-gray-900/85">
-          <CardHeader>
-            <CardTitle>{tabs.find((item) => item.id === tab)?.label}</CardTitle>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
+            <div className="flex items-center gap-2.5">
+              <Badge className="rounded-full px-2.5 py-0.5">Step {activeStep.number}</Badge>
+              <CardTitle>{activeStep.title}</CardTitle>
+            </div>
+            <p className="text-xs text-muted-foreground">{activeStep.detail}</p>
           </CardHeader>
-          <CardContent className="space-y-5">
-            {tab === "overview" && (
-              <>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  Review event schedule, client notes, and jump directly to quoting, deposit collection, or banquet setup.
-                </p>
+          <CardContent className="space-y-5 pt-5">
+            {(tab === "overview" || tab === "finance" || tab === "activity") && (
+              <div className="space-y-6">
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div className="rounded-2xl border border-border p-4">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Client Name
-                    </p>
+                    <p className="text-xs font-medium text-muted-foreground">Client Name</p>
                     <p className="mt-1 font-semibold">{event.client_name}</p>
                   </div>
                   <div className="rounded-2xl border border-border p-4">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Venue &amp; Capacity
-                    </p>
+                    <p className="text-xs font-medium text-muted-foreground">Venue &amp; Capacity</p>
                     <p className="mt-1 font-semibold">
                       {event.venue} · {event.guest_count} guests
                     </p>
                   </div>
                   <div className="rounded-2xl border border-border p-4">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Notes &amp; Contact Details
-                    </p>
+                    <p className="text-xs font-medium text-muted-foreground">Notes &amp; Contact Details</p>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {event.notes || "No special notes recorded"}
                     </p>
                   </div>
                 </div>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <Card className="border-primary/30 bg-primary/5">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        1. Quote &amp; Venue Booking
-                      </CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        {event.receipt_id
-                          ? "Booking secured and invoice generated."
-                          : "Build package pricing and lock the venue."}
-                      </p>
-                    </CardHeader>
-                    <CardContent>
-                      <Button size="sm" onClick={() => openTab("quote")}>
-                        {event.receipt_id ? "View Quote & Booking" : "Open Quote Builder"}
-                      </Button>
-                    </CardContent>
-                  </Card>
-                  <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/30">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        2. Deposit &amp; Payments
-                      </CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        Paid: GHS {workspaceData.paymentsSummary.paidTotal.toFixed(2)} ·
-                        Balance: GHS{" "}
-                        {workspaceData.paymentsSummary.balanceDue.toFixed(2)}
-                      </p>
-                    </CardHeader>
-                    <CardContent>
-                      <Button size="sm" onClick={() => openTab("payments")}>
-                        Record or Review Payments
-                      </Button>
-                    </CardContent>
-                  </Card>
-                  <Card className="border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30">
-                    <CardHeader>
-                      <CardTitle className="text-base">
-                        3. Banquet Checklist
-                      </CardTitle>
-                      <p className="text-xs text-muted-foreground">
-                        {workspaceData.delivery.completedTasks} completed ·{" "}
-                        {workspaceData.delivery.openTasks} open tasks
-                      </p>
-                    </CardHeader>
-                    <CardContent>
-                      <Button size="sm" onClick={() => openTab("operations")}>
-                        Manage Banquet Tasks
-                      </Button>
-                    </CardContent>
-                  </Card>
+                <div className="space-y-3 border-t pt-5">
+                  <h3 className="text-base font-semibold">Finance Reconciliation &amp; Ledger</h3>
+                  <EventFinance
+                    data={workspaceData}
+                    eventId={event.id}
+                    onGenerated={() => void refreshWorkspace()}
+                  />
                 </div>
-              </>
+                <div className="space-y-3 border-t pt-5">
+                  <h3 className="text-base font-semibold">Event Activity &amp; Audit Log</h3>
+                  <EventActivity
+                    data={workspaceData}
+                    eventId={event.id}
+                    receiptId={event.receipt_id}
+                  />
+                </div>
+              </div>
             )}
 
             {tab === "quote" && (
@@ -653,13 +637,6 @@ export function EventDetailWorkspace({
                 onRecorded={() => void refreshWorkspace()}
               />
             )}
-            {tab === "finance" && (
-              <EventFinance
-                data={workspaceData}
-                eventId={event.id}
-                onGenerated={() => void refreshWorkspace()}
-              />
-            )}
             {tab === "operations" && (
               <EventOperations
                 event={event}
@@ -672,16 +649,10 @@ export function EventDetailWorkspace({
               <EventDocuments
                 eventId={event.id}
                 receiptId={event.receipt_id}
+                paidTotal={workspaceData.paymentsSummary.paidTotal}
                 invoiceEnabled={Boolean(
                   event.quote_approved || event.receipt_id || selectedQuoteId,
                 )}
-              />
-            )}
-            {tab === "activity" && (
-              <EventActivity
-                data={workspaceData}
-                eventId={event.id}
-                receiptId={event.receipt_id}
               />
             )}
           </CardContent>

@@ -74,11 +74,11 @@ export function EventBookingPanel({
       return;
     }
     const data = await response.json();
-    setMessage("Venue and services secured. Receipt and financial records are ready.");
+    setMessage("Venue and services secured. Booking Confirmation & Invoice are ready.");
     await onSecured();
     setSaving(false);
     if (data.receiptId) {
-      window.open(`/api/hotels/receipts/${data.receiptId}`, "_blank", "noopener,noreferrer");
+      window.open(`/events/${eventId}/documents/invoice`, "_blank", "noopener,noreferrer");
     }
   }
 
@@ -112,21 +112,31 @@ export function EventBookingPanel({
             <div>
               <p className="font-medium">Booking is secured</p>
               <p className="text-sm text-muted-foreground">
-                Receipt, invoice documents, and deposit collections are now active.
+                1. Booking Confirmation &amp; 2. Official Invoice are active. Record a deposit or payment next to unlock 3. Official Receipt.
               </p>
             </div>
-            {receiptId && (
+            <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline" size="sm">
                 <a
-                  href={`/api/hotels/receipts/${receiptId}`}
+                  href={`/events/${eventId}/documents/confirmation`}
                   target="_blank"
                   rel="noreferrer"
                 >
                   <ExternalLink data-icon="inline-start" />
-                  View receipt
+                  1. Confirmation
                 </a>
               </Button>
-            )}
+              <Button asChild variant="outline" size="sm">
+                <a
+                  href={`/events/${eventId}/documents/invoice`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <ExternalLink data-icon="inline-start" />
+                  2. Invoice
+                </a>
+              </Button>
+            </div>
           </div>
         ) : !quoteApproved ? (
           <div className="rounded-2xl border border-border bg-background/70 p-4">

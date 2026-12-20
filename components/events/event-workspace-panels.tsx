@@ -178,6 +178,23 @@ export function EventPayments({
           </p>
         )}
       </div>
+      {summary.paidTotal > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50/70 p-4 dark:border-emerald-800 dark:bg-emerald-950/30">
+          <div>
+            <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">
+              Official Payment Receipt Ready
+            </p>
+            <p className="text-xs text-emerald-800/80 dark:text-emerald-200/80">
+              GHS {summary.paidTotal.toFixed(2)} received · Balance due GHS {summary.balanceDue.toFixed(2)}
+            </p>
+          </div>
+          <Button asChild size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700">
+            <a href={`/events/${eventId}/documents/receipt`} target="_blank" rel="noreferrer">
+              Open Payment Receipt
+            </a>
+          </Button>
+        </div>
+      )}
       <RecordPaymentForm
         eventId={eventId}
         receiptId={summary.receiptId}
@@ -504,60 +521,74 @@ export function EventDocuments({
   eventId,
   receiptId,
   invoiceEnabled,
-  activeDocument = "invoice",
+  paidTotal = 0,
 }: {
   eventId: string;
   receiptId?: string | null;
   invoiceEnabled: boolean;
-  activeDocument?: "confirmation" | "invoice";
+  paidTotal?: number;
+  activeDocument?: "confirmation" | "invoice" | "receipt";
 }) {
+  const receiptUnlocked = Boolean(receiptId && paidTotal > 0);
+  const docs = [
+    {
+      step: "1",
+      title: "Booking Confirmation",
+      description: "Provisional or confirmed schedule, venue, guest count & package summary.",
+      ready: true,
+      href: `/events/${eventId}/documents/confirmation`,
+      cta: "Open Confirmation",
+    },
+    {
+      step: "2",
+      title: "Official Event Invoice",
+      description: invoiceEnabled
+        ? "Itemized quotation with statutory levies, deposit request & balance due."
+        : "Approve the quote and secure the venue first to unlock the Official Invoice.",
+      ready: invoiceEnabled,
+      href: `/events/${eventId}/documents/invoice`,
+      cta: "Open Invoice",
+    },
+    {
+      step: "3",
+      title: "Official Payment Receipt",
+      description: receiptUnlocked
+        ? `Payment acknowledgement (GHS ${paidTotal.toFixed(2)} received) with GRA fiscal details.`
+        : "Record a deposit or full payment in Step 3 (Payments) first to unlock the Receipt.",
+      ready: receiptUnlocked,
+      href: `/events/${eventId}/documents/receipt`,
+      cta: "Open Receipt",
+    },
+  ];
+
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        variant={activeDocument === "confirmation" ? "secondary" : "outline"}
-        onClick={() =>
-          window.open(
-            `/events/${eventId}/documents/confirmation`,
-            "_blank",
-            "noopener,noreferrer",
-          )
-        }
-      >
-        Booking confirmation
-      </Button>
-      <Button
-        variant={activeDocument === "invoice" ? "secondary" : "outline"}
-        disabled={!invoiceEnabled}
-        title={
-          invoiceEnabled
-            ? "Print the current selected quote as an invoice"
-            : "Secure a quote first to enable the invoice"
-        }
-        onClick={() =>
-          invoiceEnabled &&
-          window.open(
-            `/events/${eventId}/documents/invoice`,
-            "_blank",
-            "noopener,noreferrer",
-          )
-        }
-      >
-        Invoice
-      </Button>
-      <Button
-        variant="outline"
-        disabled={!receiptId}
-        onClick={() =>
-          receiptId &&
-          window.open(
-            `/api/hotels/receipts/${receiptId}`,
-            "_blank",
-            "noopener,noreferrer",
-          )
-        }
-      >
-        Receipt
-      </Button>
+    <div className="grid gap-3 md:grid-cols-3">
+      {docs.map((doc) => (
+        <div
+          key={doc.step}
+          className={`flex flex-col justify-between gap-3 rounded-2xl border p-4 ${
+            doc.ready
+              ? "border-emerald-200 bg-emerald-50/40 dark:border-emerald-900 dark:bg-emerald-950/20"
+              : "border-border bg-muted/20"
+          }`}
+        >
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <Badge variant={doc.ready ? "default" : "secondary"}>Step {doc.step}</Badge>
+              <p className="font-semibold text-sm">{doc.title}</p>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">{doc.description}</p>
+          </div>
+          <Button
+            variant={doc.ready ? "default" : "outline"}
+            size="sm"
+            disabled={!doc.ready}
+            onClick={() => doc.ready && window.open(doc.href, "_blank", "noopener,noreferrer")}
+          >
+            {doc.ready ? doc.cta : `Locked (Complete Step ${Number(doc.step) - 1 || 1})`}
+          </Button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -572,23 +603,24 @@ export function EventActivity({
   receiptId?: string | null;
 }) {
   const [printed, setPrinted] = useState(false);
+  const hasPaid = data.paymentsSummary.paidTotal > 0;
+  const docUrl = hasPaid
+    ? `/events/${eventId}/documents/receipt`
+    : `/events/${eventId}/documents/invoice`;
   const print = async () => {
     const response = await fetch(`/api/events/${eventId}/workspace`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        description: `Receipt ${receiptId ?? ""} printed`,
+        description: `Event ${hasPaid ? "receipt" : "invoice"} ${receiptId ?? ""} printed`,
         eventType: "receipt_printed",
         receiptId,
       }),
     });
     setPrinted(response.ok);
-    if (receiptId)
-      window.open(
-        `/api/hotels/receipts/${receiptId}`,
-        "_blank",
-        "noopener,noreferrer",
-      );
+    if (receiptId) {
+      window.open(docUrl, "_blank", "noopener,noreferrer");
+    }
   };
   return (
     <div className="grid gap-3">
@@ -598,8 +630,11 @@ export function EventActivity({
         disabled={!receiptId || printed}
         onClick={() => void print()}
       >
-        {" "}
-        {printed ? "Receipt print logged" : "Print latest receipt"}
+        {printed
+          ? "Print logged"
+          : hasPaid
+            ? "Print official payment receipt"
+            : "Print official invoice"}
       </Button>
       {data.activity.length ? (
         data.activity.map((item) => (
