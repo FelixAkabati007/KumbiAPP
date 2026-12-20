@@ -18,7 +18,8 @@ export async function GET(request: Request) {
   const params: string[] = [];
   const filters: string[] = [
     "LOWER(status) IN ('posted','completed','paid','succeeded','refunded','reversed','cancelled')",
-    "COALESCE(source, '') NOT IN ('event_booking', 'event_booking_void')",
+    "COALESCE(source, '') NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')",
+    "COALESCE(payment_method, '') <> 'guest-folio'",
   ];
   if (startDate) { filters.push(`occurred_at >= $${params.length + 1}`); params.push(startDate); }
   if (endDate) { filters.push(`occurred_at < ($${params.length + 1}::date + INTERVAL '1 day')`); params.push(endDate); }

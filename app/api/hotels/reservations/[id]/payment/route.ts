@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     const result = await transaction(async (client) => {
       const reservation = await client.query(
-        `SELECT r.id, r.reservation_number, r.status, r.room_id, rt.base_price,
+        `SELECT r.id, r.reservation_number, r.status, r.room_id, rt.base_price, rt.name AS room_type_name,
            concat_ws(' ', g.first_name, g.last_name) AS guest_name,
            EXISTS (
              SELECT 1 FROM complimentary_authorizations ca
@@ -91,7 +91,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         paymentMethod: method,
         entityType: "reservation",
         entityId: reservationId,
-        metadata: { department: "hotel", departmentLabel: "Hotel", reservationNumber: booking.reservation_number, isVip: effectiveVip, performedBy: { id: session.id, accountName: session.name, name: session.name, email: session.email, role: session.role } },
+        metadata: {
+          department: "hotel",
+          departmentLabel: "Hotel",
+          reservationNumber: booking.reservation_number,
+          customerName: booking.guest_name,
+          description: `Room accommodation (${booking.room_type_name || "Standard"}) · ${booking.reservation_number}`,
+          items: [
+            {
+              name: `Room accommodation (${booking.room_type_name || "Standard"})`,
+              quantity: 1,
+              price: amount,
+            },
+          ],
+          isVip: effectiveVip,
+          performedBy: { id: session.id, accountName: session.name, name: session.name, email: session.email, role: session.role },
+        },
       });
       return { reservationId, reference, amount, isVip: effectiveVip };
     });

@@ -22,6 +22,8 @@ const addChargeSchema = z.object({
   description: z.string().max(255).optional(),
   inventoryItemId: z.string().uuid().optional(),
   quantity: z.coerce.number().positive().optional(),
+  payNow: z.boolean().optional(),
+  paymentMethod: z.enum(["cash", "card", "mobile"]).optional(),
 });
 
 const chargeColumn: Record<
@@ -124,9 +126,32 @@ export async function GET(
       [reservationId],
     );
 
+    const [restaurantOrdersRes, refundsRes] = await Promise.all([
+      query(
+        `SELECT ko.id, ko.ordernumber, ko.total, ko.paymentmethod, ko.status, ko.created_at,
+                t.transaction_reference, t.metadata->'items' AS items
+         FROM transactions t
+         LEFT JOIN kitchenorders ko ON ko.ordernumber = t.transaction_reference
+         WHERE t.metadata->>'reservationId' = $1
+           AND t.metadata->>'source' = 'hotel-restaurant-paid-at-order'
+           AND t.status = 'completed'
+         ORDER BY t.created_at DESC`,
+        [reservationId],
+      ).catch(() => ({ rows: [] })),
+      query(
+        `SELECT id, orderid, ordernumber, refundamount, paymentmethod, refundmethod, reason, status, requestedat, transactionid
+         FROM refundrequests
+         WHERE orderid = $1 OR COALESCE(additionalnotes, '') ILIKE '%' || $1 || '%'
+         ORDER BY requestedat DESC`,
+        [reservationId],
+      ).catch(() => ({ rows: [] })),
+    ]);
+
     return NextResponse.json({
       ...result.rows[0],
       items: items.rows,
+      restaurantOrders: restaurantOrdersRes.rows,
+      refundRequests: refundsRes.rows,
       overdueStay: syncResult,
     });
   } catch (error) {
@@ -167,39 +192,59 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    const { chargeType, amount } = validationResult.data;
+    const { chargeType, amount, payNow = false, paymentMethod = "cash" } = validationResult.data;
     const column = chargeColumn[chargeType];
 
     const result = await transaction(async (client) => {
       const folioResult = await client.query(
-        `SELECT id FROM guest_folios WHERE reservation_id = $1 FOR UPDATE`,
+        `SELECT gf.id, r.reservation_number, concat_ws(' ', g.first_name, g.last_name) AS guest_name, rm.room_number
+         FROM guest_folios gf
+         JOIN reservations r ON r.id = gf.reservation_id
+         JOIN guests g ON g.id = r.guest_id
+         LEFT JOIN rooms rm ON rm.id = r.room_id
+         WHERE gf.reservation_id = $1 FOR UPDATE OF gf`,
         [reservationId],
       );
       const folio = folioResult.rows[0];
       if (!folio) return null;
 
+      const rawDescription = validationResult.data.description?.trim() || `${chargeType} charge`;
+      const itemDescription = payNow
+        ? `${rawDescription} (Paid Instantly · ${paymentMethod})`
+        : rawDescription;
+
       await client.query(
         `INSERT INTO guest_folio_items
           (reservation_id, folio_id, category, description, quantity, unit_amount, total_amount, source_type, created_by)
-         VALUES ($1, $2, $3, $4, 1, $5, $5, 'folio', $6)`,
+         VALUES ($1, $2, $3, $4, 1, $5, $5, $6, $7)`,
         [
           reservationId,
           folio.id,
           chargeType,
-          validationResult.data.description || `${chargeType} charge`,
+          itemDescription,
           amount,
+          payNow ? "folio_instant" : "folio",
           session.id,
         ],
       );
 
       const chargeReference = `FOLIO-${reservationId}-${crypto.randomUUID()}`;
+      const isFoodCharge = chargeType === "food";
       const chargeMetadata = {
-        source: "hotel-folio-charge",
-        department: chargeType === "food" ? "restaurant" : "hotel",
+        source: payNow
+          ? (isFoodCharge ? "hotel-folio-instant-food" : "hotel-folio-instant")
+          : "hotel-folio-charge",
+        department: isFoodCharge ? "restaurant" : "hotel",
+        departmentLabel: isFoodCharge ? "Restaurant" : "Hotel",
         reservationId,
+        reservationNumber: folio.reservation_number,
+        customerName: folio.guest_name,
+        roomNumber: folio.room_number,
         chargeType,
-        description:
-          validationResult.data.description || `${chargeType} charge`,
+        payNow,
+        paymentMethod: payNow ? paymentMethod : "guest-folio",
+        description: rawDescription,
+        items: [{ name: rawDescription, quantity: 1, price: amount, category: chargeType }],
         grossAmount: amount,
         performedBy: {
           id: session.id,
@@ -209,30 +254,58 @@ export async function PATCH(
         },
       };
       const folioActorUserId = session?.id && /^[0-9a-f-]{36}$/i.test(session.id) ? session.id : null;
-      await client.query(
-        `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
-         SELECT NULL, $1::text, $2::numeric, 'GHS', 'guest-folio', 'completed', $3::jsonb, $4::uuid
-         WHERE NOT EXISTS (
-           SELECT 1 FROM transactions WHERE transaction_reference = $1::text
-         )`,
-        [
-          chargeReference,
-          amount.toFixed(2),
-          JSON.stringify(chargeMetadata),
-          folioActorUserId,
-        ],
-      );
-      await recordFinancialLedgerEntry(client, {
-        eventKey: `folio-charge:${chargeReference}`,
-        amount,
-        direction: "debit",
-        status: "posted",
-        source: "hotel_folio",
-        paymentMethod: "guest-folio",
-        entityType: "reservation",
-        entityId: reservationId,
-        metadata: chargeMetadata,
-      });
+      if (payNow) {
+        await client.query(
+          `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
+           SELECT NULL, $1::text, $2::numeric, 'GHS', $3::payment_method_enum, 'completed', $4::jsonb, $5::uuid
+           WHERE NOT EXISTS (
+             SELECT 1 FROM transactions WHERE transaction_reference = $1::text
+           )`,
+          [
+            chargeReference,
+            amount.toFixed(2),
+            paymentMethod,
+            JSON.stringify(chargeMetadata),
+            folioActorUserId,
+          ],
+        );
+        await recordFinancialLedgerEntry(client, {
+          eventKey: `folio-instant:${chargeReference}`,
+          amount,
+          direction: "credit",
+          status: "posted",
+          source: isFoodCharge ? "hotel_folio_instant_food" : "hotel_folio_instant",
+          paymentMethod,
+          entityType: "reservation",
+          entityId: reservationId,
+          metadata: chargeMetadata,
+        });
+      } else {
+        await client.query(
+          `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
+           SELECT NULL, $1::text, $2::numeric, 'GHS', 'guest-folio', 'completed', $3::jsonb, $4::uuid
+           WHERE NOT EXISTS (
+             SELECT 1 FROM transactions WHERE transaction_reference = $1::text
+           )`,
+          [
+            chargeReference,
+            amount.toFixed(2),
+            JSON.stringify(chargeMetadata),
+            folioActorUserId,
+          ],
+        );
+        await recordFinancialLedgerEntry(client, {
+          eventKey: `folio-charge:${chargeReference}`,
+          amount,
+          direction: "debit",
+          status: "posted",
+          source: "hotel_folio",
+          paymentMethod: "guest-folio",
+          entityType: "reservation",
+          entityId: reservationId,
+          metadata: chargeMetadata,
+        });
+      }
 
       if (validationResult.data.inventoryItemId && validationResult.data.quantity) {
         const deductQty = Number(validationResult.data.quantity);
@@ -260,10 +333,11 @@ export async function PATCH(
         `UPDATE guest_folios
          SET ${column} = COALESCE(${column}, 0) + $1,
              total_charges = COALESCE(room_charge, 0) + COALESCE(service_charges, 0) + COALESCE(food_charges, 0) + COALESCE(other_charges, 0) + $1,
-             balance = GREATEST(0, COALESCE(room_charge, 0) + COALESCE(service_charges, 0) + COALESCE(food_charges, 0) + COALESCE(other_charges, 0) + $1 - COALESCE(paid_amount, 0)),
+             paid_amount = COALESCE(paid_amount, 0) + $3,
+             balance = GREATEST(0, COALESCE(room_charge, 0) + COALESCE(service_charges, 0) + COALESCE(food_charges, 0) + COALESCE(other_charges, 0) + $1 - (COALESCE(paid_amount, 0) + $3)),
              last_updated = NOW()
          WHERE reservation_id = $2 RETURNING *`,
-        [amount, reservationId],
+        [amount, reservationId, payNow ? amount : 0],
       );
       if (!updated.rows[0]) return null;
       const items = await client.query(

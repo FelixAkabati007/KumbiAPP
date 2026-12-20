@@ -39,13 +39,25 @@ export async function GET(request: Request) {
         LEFT JOIN users u ON u.id = t.performed_by
         WHERE COALESCE(t.amount, 0) <> 0
           AND LOWER(t.status) IN ('completed','paid','success','succeeded','posted')
-          AND NOT EXISTS (SELECT 1 FROM canonical_financial_ledger l WHERE l.event_key = t.transaction_reference)
+          AND COALESCE(t.method::text, '') <> 'guest-folio'
+          AND COALESCE(t.metadata->>'source', '') <> 'hotel-folio-charge'
+          AND NOT EXISTS (
+            SELECT 1 FROM canonical_financial_ledger l
+            WHERE l.event_key = t.transaction_reference
+               OR l.event_key = 'pos-order:' || t.transaction_reference
+               OR (l.entity_type = 'restaurant_order' AND l.metadata->>'orderNumber' = t.transaction_reference)
+          )
         ON CONFLICT (event_key) DO NOTHING`, []);
     } catch {
       // Ignore if transactions table does not exist in testing sandbox
     }
     const params: (string | number)[] = [];
-    const conditions = ["LOWER(status) IN ('completed','succeeded','success','paid','posted','refunded','reversed','cancelled')", "COALESCE(amount, 0) <> 0"];
+    const conditions = [
+      "LOWER(status) IN ('completed','succeeded','success','paid','posted','refunded','reversed','cancelled')",
+      "COALESCE(amount, 0) <> 0",
+      "COALESCE(source, '') NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')",
+      "COALESCE(payment_method, '') <> 'guest-folio'",
+    ];
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
     const source = searchParams.get("source");

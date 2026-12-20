@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { transaction } from "@/lib/db";
 import { getServerSettings } from "@/lib/server-settings";
 import { requirePermission } from "@/lib/api-auth";
+import { canConfirmRefund } from "@/lib/roles";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 import {
   completeEventRefundLedgerAndSync,
@@ -19,8 +20,17 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const { error: authError } = await requirePermission("refunds");
+    const { session, error: authError } = await requirePermission("refunds");
     if (authError) return authError;
+    if (!canConfirmRefund(session.role)) {
+      return NextResponse.json(
+        {
+          error:
+            "Forbidden: only Admin, General Manager, Hotel Manager, or Restaurant Manager can confirm refunds.",
+        },
+        { status: 403 },
+      );
+    }
 
     const { id } = await params;
     const body = await request.json();
@@ -244,33 +254,114 @@ export async function PUT(
           });
         }
 
-        const originalTransaction = targetTransactionId
-          ? await client.query(`SELECT metadata FROM transaction_logs WHERE transaction_id = $1 LIMIT 1`, [targetTransactionId])
+        const lookupRef = targetTransactionId || String(row.ordernumber || "").trim();
+        const originalTransaction = lookupRef
+          ? await client
+              .query(`SELECT items, metadata FROM transaction_logs WHERE transaction_id = $1 LIMIT 1`, [lookupRef])
+              .catch(() => ({ rows: [] as Array<{ items?: unknown; metadata?: Record<string, unknown> }> }))
+          : { rows: [] as Array<{ items?: unknown; metadata?: Record<string, unknown> }> };
+        const originalCoreTxn = lookupRef
+          ? await client
+              .query(`SELECT metadata FROM transactions WHERE transaction_reference = $1 LIMIT 1`, [lookupRef])
+              .catch(() => ({ rows: [] as Array<{ metadata?: Record<string, unknown> }> }))
           : { rows: [] as Array<{ metadata?: Record<string, unknown> }> };
-        const originalMetadata = originalTransaction.rows[0]?.metadata ?? {};
-        const originalSource = isEventOrder
+
+        const originalMetadata = {
+          ...(originalCoreTxn.rows[0]?.metadata ?? {}),
+          ...(originalTransaction.rows[0]?.metadata ?? {}),
+        } as Record<string, unknown>;
+        const originalItems = originalTransaction.rows[0]?.items ?? originalMetadata.items ?? null;
+        const notesText = String(row.additionalnotes ?? "");
+        const orderNumUpper = String(row.ordernumber ?? "").toUpperCase();
+        const folioSourceMatch = notesText.match(/\[FolioSource:([^\]]+)\]/i)?.[1]?.toLowerCase() ?? "";
+        const reservationIdMatch =
+          notesText.match(/\[Reservation:([^\]]+)\]/i)?.[1] ??
+          (typeof originalMetadata.reservationId === "string" ? originalMetadata.reservationId : null);
+
+        let originalSource = isEventOrder
           ? "event_payment"
           : typeof originalMetadata.source === "string"
             ? originalMetadata.source
             : null;
-        const originalDepartment = isEventOrder
+        let resolvedDepartment = isEventOrder
           ? "event"
-          : typeof originalMetadata.businessUnit === "string"
-            ? originalMetadata.businessUnit
-            : null;
+          : typeof originalMetadata.department === "string"
+            ? originalMetadata.department.toLowerCase()
+            : typeof originalMetadata.businessUnit === "string"
+              ? originalMetadata.businessUnit.toLowerCase()
+              : "";
+
+        if (!isEventOrder) {
+          if (
+            folioSourceMatch === "hotel_folio_restaurant" ||
+            originalSource === "hotel-restaurant-paid-at-order" ||
+            originalSource === "hotel-folio-restaurant" ||
+            originalSource === "hotel-folio-instant-food"
+          ) {
+            resolvedDepartment = "restaurant";
+            originalSource = originalSource || "hotel-folio-restaurant";
+          } else if (
+            folioSourceMatch === "hotel_folio" ||
+            orderNumUpper.startsWith("HOTEL-") ||
+            orderNumUpper.startsWith("RES-") ||
+            orderNumUpper.startsWith("FOLIO-") ||
+            ["hotel", "hotel-pre-check-in", "hotel-checkout", "hotel-folio-instant", "hotel-folio-charge"].includes(resolvedDepartment) ||
+            ["hotel-pre-check-in", "hotel-checkout", "hotel-folio-instant", "hotel-folio-charge"].includes(String(originalSource || ""))
+          ) {
+            resolvedDepartment = "hotel";
+            originalSource = folioSourceMatch === "hotel_folio" ? "hotel_folio_refund" : originalSource || "hotel_refund";
+          } else if (orderNumUpper.startsWith("GYM-") || resolvedDepartment === "gym") {
+            resolvedDepartment = "gym";
+            originalSource = originalSource || "gym_refund";
+          } else if (resolvedDepartment === "shared_event" || String(originalSource || "").startsWith("vip-authorization")) {
+            resolvedDepartment = "shared_event";
+            originalSource = originalSource || "shared_event_refund";
+          } else if (orderNumUpper.startsWith("F0-") || resolvedDepartment === "shared" || resolvedDepartment === "corporate") {
+            resolvedDepartment = "shared";
+            originalSource = originalSource || "shared_refund";
+          } else {
+            resolvedDepartment = "restaurant";
+            originalSource = originalSource || "pos-refund";
+          }
+        }
+
+        const deptLabelMap: Record<string, string> = {
+          hotel: "Hotel",
+          restaurant: "Restaurant",
+          event: "Event Organization",
+          gym: "Gym & Fitness",
+          shared_event: "Shared Event",
+          shared: "Shared / Corporate",
+        };
+        const confirmingActorName = session.name || session.email || String(row.approvedby || approvedBy || "Manager");
+
         await client.query(
           `
             INSERT INTO transaction_logs (transaction_id, amount, currency, status, payment_method, customer_id, items, metadata, created_at)
-            VALUES ($1, $2, 'GHS', 'refunded', $3, NULL, NULL, $4::jsonb, NOW())
+            VALUES ($1, $2, 'GHS', 'refunded', $3, NULL, $4::jsonb, $5::jsonb, NOW())
             ON CONFLICT (transaction_id) DO NOTHING
           `,
           [
             `REFUND-${row.id}`,
             Number(row.refundamount),
             refundMethod,
-            JSON.stringify({ source: 'refund', refundId: row.id, orderId: row.orderid, orderNumber: row.ordernumber, originalTransactionId: targetTransactionId, originalSource, originalDepartment, reason: row.reason }),
+            originalItems ? JSON.stringify(originalItems) : null,
+            JSON.stringify({
+              source: "refund",
+              refundId: row.id,
+              orderId: row.orderid,
+              orderNumber: row.ordernumber,
+              originalTransactionId: targetTransactionId,
+              originalSource,
+              originalDepartment: resolvedDepartment,
+              customerName: row.customername,
+              description: originalMetadata.description ?? null,
+              items: originalItems,
+              reason: row.reason,
+            }),
           ],
         );
+
         if (!isEventOrder) {
           await recordFinancialLedgerEntry(client, {
             eventKey: `refund:${row.id}`,
@@ -280,24 +371,44 @@ export async function PUT(
             status: "posted",
             source: originalSource || "pos-refund",
             paymentMethod: refundMethod,
-            entityType: "order_refund",
-            entityId: row.orderid || row.id,
+            entityType: folioSourceMatch === "hotel_folio" || resolvedDepartment === "hotel" ? "reservation" : "order_refund",
+            entityId: (reservationIdMatch && folioSourceMatch === "hotel_folio") ? reservationIdMatch : (row.orderid || row.id),
             originalEntryId: targetTransactionId,
             journalType: "refund",
             metadata: {
-              department: originalDepartment || "restaurant",
-              departmentLabel: originalDepartment === "hotel" ? "Hotel" : "Restaurant",
+              department: resolvedDepartment,
+              departmentLabel: deptLabelMap[resolvedDepartment] || "Shared / Corporate",
+              businessUnit: resolvedDepartment === "shared" ? "Corporate" : deptLabelMap[resolvedDepartment] || "Restaurant",
               refundId: row.id,
               orderId: row.orderid,
               orderNumber: row.ordernumber,
+              customerName: row.customername,
+              reservationId: reservationIdMatch,
               originalTransactionId: targetTransactionId,
               originalSource,
+              description: originalMetadata.description ?? notesText.replace(/\[[^\]]+\]/g, "").trim(),
+              items: originalItems,
               reason: row.reason,
-              approvedBy,
-              performedBy: approvedBy ? { id: approvedBy, accountName: approvedBy } : undefined,
+              approvedBy: { id: session.id, accountName: confirmingActorName, role: session.role },
+              performedBy: { id: session.id, accountName: confirmingActorName, role: session.role },
             },
             occurredAt: nowIso,
           });
+
+          if (folioSourceMatch === "hotel_folio" && reservationIdMatch) {
+            const refundAmt = Number(row.refundamount);
+            await client
+              .query(
+                `UPDATE guest_folios
+                 SET paid_amount = GREATEST(0, COALESCE(paid_amount, 0) - $1),
+                     total_charges = GREATEST(0, COALESCE(total_charges, 0) - $1),
+                     balance = GREATEST(0, GREATEST(0, COALESCE(total_charges, 0) - $1) - GREATEST(0, COALESCE(paid_amount, 0) - $1)),
+                     last_updated = NOW()
+                 WHERE reservation_id::text = $2::text`,
+                [refundAmt, reservationIdMatch],
+              )
+              .catch(() => undefined);
+          }
         }
         await client.query(
           `

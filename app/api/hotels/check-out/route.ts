@@ -36,7 +36,9 @@ export async function POST(request: NextRequest) {
     const result = await transaction(async (client) => {
       // Serialize this reservation transition and lock the exact row first.
       const lockedReservation = await client.query(
-        `SELECT r.id, r.room_id, r.guest_id, r.status, r.check_in_date,
+        `SELECT r.id, r.room_id, r.guest_id, r.status, r.check_in_date, r.reservation_number,
+              concat_ws(' ', g.first_name, g.last_name) AS guest_name,
+              rm.room_number,
               (
                 SELECT h.snapshot->>'checkedInAt'
                 FROM hotel_receipts h
@@ -45,8 +47,10 @@ export async function POST(request: NextRequest) {
                 LIMIT 1
               ) AS checked_in_at
          FROM reservations r
+         LEFT JOIN guests g ON g.id = r.guest_id
+         LEFT JOIN rooms rm ON rm.id = r.room_id
          WHERE r.id = $1::uuid
-         FOR UPDATE`,
+         FOR UPDATE OF r`,
         [reservationId]
       );
       const currentReservation = lockedReservation.rows[0];
@@ -95,10 +99,19 @@ export async function POST(request: NextRequest) {
       const checkoutActor = { id: session?.id ?? null, name: session?.name ?? null, email: session?.email ?? null, role: session?.role ?? null };
       const actorUserId = checkoutActor.id && /^[0-9a-f-]{36}$/i.test(checkoutActor.id) ? checkoutActor.id : null;
 
+      const formattedItems = folioItems.rows.map((item) => ({
+        description: item.description,
+        quantity: Number(item.quantity) || 1,
+        total_amount: Number(item.total_amount) || 0,
+        category: item.category,
+      }));
       if (roundedPaid > 0) {
         await client.query(`UPDATE guest_folios SET paid_amount = COALESCE(paid_amount, 0) + $1, balance = GREATEST(0, balance - $1), last_updated = $3::timestamptz WHERE reservation_id = $2::uuid`, [roundedPaid, reservationId, canonicalNow]);
 
         const paymentRef = `HOTEL-CHECKOUT-${reservationId}`;
+        const checkoutItemSummary = formattedItems
+          .filter((i) => i.category !== "room" || Number(i.total_amount) > 0)
+          .map((i) => `${i.quantity}x ${i.description}`);
         await client.query(
           `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
            SELECT NULL, $1::text, $2::numeric, 'GHS', 'cash', 'completed', $3::jsonb, $4::uuid
@@ -108,7 +121,18 @@ export async function POST(request: NextRequest) {
           [
             paymentRef,
             roundedPaid.toFixed(2),
-            JSON.stringify({ source: "hotel-checkout", department: "hotel", departmentLabel: "Hotel", reservationId, performedBy: checkoutActor }),
+            JSON.stringify({
+              source: "hotel-checkout",
+              department: "hotel",
+              departmentLabel: "Hotel",
+              reservationId,
+              reservationNumber: currentReservation.reservation_number,
+              customerName: currentReservation.guest_name,
+              roomNumber: currentReservation.room_number,
+              description: checkoutItemSummary.length ? `Checkout: ${checkoutItemSummary.join(", ")}` : `Room ${currentReservation.room_number || ""} checkout settlement`.trim(),
+              items: formattedItems.map((i) => ({ name: i.description, quantity: i.quantity, price: i.total_amount, category: i.category })),
+              performedBy: checkoutActor,
+            }),
             actorUserId,
           ],
         );
@@ -122,7 +146,17 @@ export async function POST(request: NextRequest) {
           paymentMethod: "cash",
           entityType: "reservation",
           entityId: reservationId,
-          metadata: { department: "hotel", departmentLabel: "Hotel", reservationId, performedBy: checkoutActor },
+          metadata: {
+            department: "hotel",
+            departmentLabel: "Hotel",
+            reservationId,
+            reservationNumber: currentReservation.reservation_number,
+            customerName: currentReservation.guest_name,
+            roomNumber: currentReservation.room_number,
+            description: checkoutItemSummary.length ? `Checkout: ${checkoutItemSummary.join(", ")}` : `Room ${currentReservation.room_number || ""} checkout settlement`.trim(),
+            items: formattedItems.map((i) => ({ name: i.description, quantity: i.quantity, price: i.total_amount, category: i.category })),
+            performedBy: checkoutActor,
+          },
         });
       }
 
@@ -192,12 +226,6 @@ export async function POST(request: NextRequest) {
           ],
         );
       }
-      const formattedItems = folioItems.rows.map((item) => ({
-        description: item.description,
-        quantity: Number(item.quantity) || 1,
-        total_amount: Number(item.total_amount) || 0,
-        category: item.category,
-      }));
 
       let checkoutReceiptId = null;
       let checkoutReceiptSnapshot = null;

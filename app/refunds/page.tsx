@@ -23,6 +23,7 @@ import {
   type RefundRequest,
 } from "@/lib/refund-service";
 import { useAuth } from "@/components/auth-provider";
+import { canConfirmRefund } from "@/lib/roles";
 import { RefundRequestDialog } from "@/components/refund-request-dialog";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
@@ -322,6 +323,7 @@ function RefundsPageContent() {
         </div>
         <RefundStats stats={stats} />
         <RefundList
+          canConfirm={canConfirmRefund(user?.role)}
           refunds={
             sourceFilter === "all"
               ? refunds

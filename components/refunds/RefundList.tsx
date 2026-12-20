@@ -26,6 +26,7 @@ import { RefundRequest } from "@/lib/refund-service";
 
 interface RefundListProps {
   refunds: RefundRequest[];
+  canConfirm?: boolean;
   onProcess: (refund: RefundRequest) => void;
   onApprove: (refund: RefundRequest) => void;
   onReject: (refund: RefundRequest) => void;
@@ -41,6 +42,7 @@ interface RefundListProps {
 
 export function RefundList({
   refunds,
+  canConfirm = false,
   onProcess,
   onApprove,
   onReject,
@@ -351,7 +353,7 @@ export function RefundList({
                       <Eye className="h-4 w-4" />
                     </Button>
 
-                    {refund.status === "pending" && (
+                    {canConfirm && refund.status === "pending" && (
                       <>
                         <Button
                           variant="outline"
@@ -372,7 +374,7 @@ export function RefundList({
                       </>
                     )}
 
-                    {refund.status === "approved" && (
+                    {canConfirm && refund.status === "approved" && (
                       <Button
                         size="sm"
                         onClick={() => onProcess(refund)}
@@ -380,6 +382,12 @@ export function RefundList({
                       >
                         Process
                       </Button>
+                    )}
+
+                    {!canConfirm && (refund.status === "pending" || refund.status === "approved") && (
+                      <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                        Manager confirmation required
+                      </Badge>
                     )}
                   </div>
                 </div>

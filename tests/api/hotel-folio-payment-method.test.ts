@@ -17,7 +17,7 @@ describe("hotel folio restaurant payment contract", () => {
     expect(routeSource).toContain("ca.valid_until > NOW()");
     expect(routeSource).toContain("ca.scope IN ('restaurant', 'both')");
     expect(routeSource).toContain("valid_from, valid_until, folio_waived");
-    expect(routeSource).toContain('businessUnit: "shared"');
+    expect(routeSource).toContain('businessUnit: "restaurant"');
     expect(routeSource).toContain('grossAmount: total');
     expect(routeSource).toContain("'paid-at-order'");
     expect(routeSource).toContain('paidAtOrder: true');

@@ -5,6 +5,7 @@ import { join } from "node:path";
 const mockQuery = vi.fn();
 const mockTransaction = vi.fn();
 const mockRequirePermission = vi.fn();
+const mockRequireSession = vi.fn();
 const mockRequireFinanceAccess = vi.fn();
 const mockGetServerSettings = vi.fn();
 
@@ -16,6 +17,7 @@ vi.mock("@/lib/db", () => ({
 
 vi.mock("@/lib/api-auth", () => ({
   requirePermission: (...args: unknown[]) => mockRequirePermission(...args),
+  requireSession: (...args: unknown[]) => mockRequireSession(...args),
   requireFinanceAccess: (...args: unknown[]) => mockRequireFinanceAccess(...args),
 }));
 
@@ -56,6 +58,8 @@ describe("Event Cancellation, Linked Refunds, Finance Integrity & Documents", ()
     vi.clearAllMocks();
     mockQuery.mockReset();
     mockTransaction.mockReset();
+    mockRequirePermission.mockReset();
+    mockRequireSession.mockReset();
     mockGetServerSettings.mockResolvedValue({
       system: {
         refunds: {
@@ -161,14 +165,10 @@ describe("Event Cancellation, Linked Refunds, Finance Integrity & Documents", ()
     expect(sqlCalls.some((s) => s.includes("INSERT INTO event_refund_requests"))).toBe(true);
   });
 
-  it("blocks non-finance users from approving event refunds and syncs net paid on finance approval", async () => {
-    mockRequirePermission.mockResolvedValueOnce({
-      session: null,
-      error: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
-    });
-    mockRequireFinanceAccess.mockResolvedValueOnce({
-      session: null,
-      error: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+  it("blocks non-confirming roles from approving event refunds and syncs net paid on manager approval", async () => {
+    mockRequireSession.mockResolvedValueOnce({
+      session: { id: "u-fin", email: "fin@kumbi.com", name: "Finance", role: "finance" },
+      error: null,
     });
 
     const { PATCH } = await import("@/app/api/events/refunds/approve/route");
@@ -180,8 +180,8 @@ describe("Event Cancellation, Linked Refunds, Finance Integrity & Documents", ()
     );
     expect(denied.status).toBe(403);
 
-    mockRequirePermission.mockResolvedValueOnce({
-      session: { id: "u-fin", email: "fin@kumbi.com", name: "Finance", role: "finance" },
+    mockRequireSession.mockResolvedValueOnce({
+      session: { id: "u-gm", email: "gm@kumbi.com", name: "GM", role: "manager" },
       error: null,
     });
 
@@ -239,7 +239,7 @@ describe("Event Cancellation, Linked Refunds, Finance Integrity & Documents", ()
 
   it("routes central /refunds completion for EVT-REF requests to event_refund ledger without misbooking to restaurant", async () => {
     mockRequirePermission.mockResolvedValue({
-      session: { id: "u-fin", role: "finance" },
+      session: { id: "u-gm", role: "manager", name: "General Manager" },
       error: null,
     });
     const clientQuery = vi
@@ -349,7 +349,7 @@ describe("Event Cancellation, Linked Refunds, Finance Integrity & Documents", ()
 
   it("excludes event_booking and event_booking_void from P&L, Sales report, and payment reversal balance sums", () => {
     const pnlRoute = readFileSync(join(process.cwd(), "app/api/finance/pnl/route.ts"), "utf8");
-    expect(pnlRoute).toContain("NOT IN ('event_booking', 'event_booking_void')");
+    expect(pnlRoute).toContain("NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')");
 
     const salesRoute = readFileSync(join(process.cwd(), "app/api/reports/sales/route.ts"), "utf8");
     expect(salesRoute).toContain("NOT IN ('event_booking', 'event_booking_void')");

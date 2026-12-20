@@ -148,7 +148,26 @@ export async function POST(request: Request) {
 
     const fullSettings = await getServerSettings();
 
-    if (source === "hotel" || typeof reservationId === "string") {
+    if (source === "hotel_folio" || source === "hotel_folio_restaurant") {
+      const targetReservationId = typeof reservationId === "string" ? reservationId : String(orderId ?? "");
+      const folioCheck = await query<{ id: string; paid_amount: string | number }>(
+        `SELECT r.id, COALESCE(gf.paid_amount, 0) AS paid_amount
+         FROM reservations r
+         LEFT JOIN guest_folios gf ON gf.reservation_id = r.id
+         WHERE r.id::text = $1
+         LIMIT 1`,
+        [targetReservationId],
+      );
+      if (!folioCheck.rows[0]) {
+        return NextResponse.json({ error: "Hotel folio reservation not found" }, { status: 404 });
+      }
+      if (source === "hotel_folio" && Number(folioCheck.rows[0].paid_amount ?? 0) + 0.005 < Number(refundAmount)) {
+        return NextResponse.json(
+          { error: "Refund amount cannot exceed paid folio balance" },
+          { status: 409 },
+        );
+      }
+    } else if (source === "hotel" || typeof reservationId === "string") {
       const reservationResult = await query<{
         status: string;
         paid_amount: string | number;

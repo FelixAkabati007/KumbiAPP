@@ -81,6 +81,8 @@ export function normalizePaymentSource(input: {
     "pos_order_completion",
     "restaurant_order",
     "hotel_folio_restaurant",
+    "hotel_restaurant_paid_at_order",
+    "hotel_folio_instant_food",
     "food_beverage",
     "food_and_beverage",
     "kitchen_orders",

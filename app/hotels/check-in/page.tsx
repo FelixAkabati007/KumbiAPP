@@ -141,6 +141,23 @@ interface GuestFolio {
     performed_by_name?: string | null;
     performed_by_email?: string | null;
   }>;
+  restaurantOrders?: Array<{
+    id?: string;
+    ordernumber: string;
+    total: string | number;
+    paymentmethod?: string;
+    status?: string;
+    created_at?: string;
+    items?: Array<{ name?: string; quantity?: number; price?: number }>;
+  }>;
+  refundRequests?: Array<{
+    id: string;
+    ordernumber: string;
+    refundamount: string | number;
+    reason?: string;
+    status: string;
+    requestedat?: string;
+  }>;
 }
 
 function CheckInPage() {
@@ -202,7 +219,18 @@ function CheckInPage() {
   );
   const [chargeAmount, setChargeAmount] = useState("");
   const [chargeDescription, setChargeDescription] = useState("");
+  const [instantPayMethod, setInstantPayMethod] = useState<"cash" | "card" | "mobile">("cash");
   const [addingCharge, setAddingCharge] = useState(false);
+  const [folioRefundTarget, setFolioRefundTarget] = useState<{
+    label: string;
+    reference: string;
+    maxAmount: number;
+    source: "hotel_folio" | "hotel_folio_restaurant";
+  } | null>(null);
+  const [folioRefundAmount, setFolioRefundAmount] = useState("");
+  const [folioRefundMethod, setFolioRefundMethod] = useState<"cash" | "card" | "mobile">("cash");
+  const [folioRefundReason, setFolioRefundReason] = useState("");
+  const [submittingFolioRefund, setSubmittingFolioRefund] = useState(false);
   const [latestReceiptId, setLatestReceiptId] = useState<string | null>(null);
   const [latestHotelReceipt, setLatestHotelReceipt] = useState<{
     orderNumber: string;
@@ -901,7 +929,7 @@ function CheckInPage() {
     }
   };
 
-  const handleAddCharge = async () => {
+  const handleAddCharge = async (payNow = false) => {
     if (!folioGuest) return;
     const amount = Number(chargeAmount);
     if (!chargeAmount || isNaN(amount) || amount <= 0) {
@@ -922,15 +950,26 @@ function CheckInPage() {
           chargeType,
           amount,
           description: chargeDescription || undefined,
+          payNow,
+          paymentMethod: payNow ? instantPayMethod : undefined,
         }),
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok)
         throw new Error(payload?.error || "Failed to add charge");
-      setFolio(payload);
+      setFolio((prev) => ({
+        ...payload,
+        restaurantOrders: prev?.restaurantOrders ?? payload.restaurantOrders,
+        refundRequests: prev?.refundRequests ?? payload.refundRequests,
+      }));
       setChargeAmount("");
       setChargeDescription("");
-      toast({ title: "Charge added", description: "Folio balance updated" });
+      toast({
+        title: payNow ? "Instant payment confirmed" : "Charge added to folio",
+        description: payNow
+          ? `GHS ${amount.toFixed(2)} paid immediately (${instantPayMethod}). Outstanding folio balance remains clear for checkout.`
+          : "Added to guest folio balance for payment at checkout.",
+      });
       await fetchCheckedInGuests();
     } catch (error) {
       console.error("Error adding charge:", error);
@@ -942,6 +981,66 @@ function CheckInPage() {
       });
     } finally {
       setAddingCharge(false);
+    }
+  };
+
+  const handleRequestFolioRefund = async () => {
+    if (!folioGuest || !folioRefundTarget) return;
+    const refundAmt = Number(folioRefundAmount);
+    if (!Number.isFinite(refundAmt) || refundAmt <= 0 || refundAmt > folioRefundTarget.maxAmount + 0.005) {
+      toast({
+        title: "Invalid refund amount",
+        description: `Enter an amount between GHS 0.01 and GHS ${folioRefundTarget.maxAmount.toFixed(2)}.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!folioRefundReason.trim()) {
+      toast({
+        title: "Reason required",
+        description: "Please provide a reason for this folio refund.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setSubmittingFolioRefund(true);
+    try {
+      const res = await fetch("/api/refunds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: folioGuest.id,
+          orderNumber: folioRefundTarget.reference,
+          reservationId: folioGuest.id,
+          source: folioRefundTarget.source,
+          customerName: `${folioGuest.first_name} ${folioGuest.last_name}`,
+          originalAmount: folioRefundTarget.maxAmount,
+          refundAmount: refundAmt,
+          paymentMethod: folioRefundMethod,
+          reason: folioRefundReason.trim(),
+          additionalNotes: `[FolioSource:${folioRefundTarget.source}] [Reservation:${folioGuest.id}] Item: ${folioRefundTarget.label}`,
+        }),
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(payload?.error || "Unable to submit folio refund request");
+      }
+      toast({
+        title: "Refund request submitted",
+        description: "Sent to Refund Management (/refunds) for Admin / GM / Hotel or Restaurant Manager confirmation.",
+      });
+      setFolioRefundTarget(null);
+      setFolioRefundReason("");
+      const refreshed = await fetch(`/api/hotels/folios/${folioGuest.id}`, { cache: "no-store" });
+      if (refreshed.ok) setFolio(await refreshed.json());
+    } catch (error) {
+      toast({
+        title: "Refund request failed",
+        description: error instanceof Error ? error.message : "Could not request refund",
+        variant: "destructive",
+      });
+    } finally {
+      setSubmittingFolioRefund(false);
     }
   };
 
@@ -1872,7 +1971,7 @@ A short-stay booking includes two hours. Guests may check out at any time after 
         open={!!folioGuest}
         onOpenChange={(open) => !open && setFolioGuest(null)}
       >
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Guest Folio</DialogTitle>
             <DialogDescription>
@@ -2063,7 +2162,12 @@ Select active menu items, take payment immediately, and send the
               </div>
 
               <div className="space-y-3 rounded-lg border p-3">
-                <p className="text-sm font-medium">Add a Charge</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-medium">Add a Charge (Service / Food / Other)</p>
+                  <Badge variant="outline" className="text-[11px]">
+                    Instant pay keeps checkout balance at GHS 0.00
+                  </Badge>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <Select
                     value={chargeType}
@@ -2089,19 +2193,146 @@ Select active menu items, take payment immediately, and send the
                   />
                 </div>
                 <Input
-                  placeholder="Description (optional)"
+                  placeholder="Item or service description (e.g. Toothbrush, Laundry)"
                   value={chargeDescription}
                   onChange={(e) => setChargeDescription(e.target.value)}
                   className="rounded-lg"
                 />
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
+                  <Select
+                    value={instantPayMethod}
+                    onValueChange={(v) => setInstantPayMethod(v as typeof instantPayMethod)}
+                  >
+                    <SelectTrigger className="rounded-lg" aria-label="Instant payment method">
+                      <SelectValue placeholder="Instant pay method" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="cash">Instant Pay: Cash</SelectItem>
+                      <SelectItem value="card">Instant Pay: Card</SelectItem>
+                      <SelectItem value="mobile">Instant Pay: Mobile Money</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    onClick={() => void handleAddCharge(true)}
+                    disabled={addingCharge || !chargeAmount}
+                    className="rounded-lg bg-emerald-600 text-white hover:bg-emerald-700"
+                  >
+                    {addingCharge ? "Saving…" : "Confirm Instant Payment"}
+                  </Button>
+                </div>
                 <Button
-                  onClick={handleAddCharge}
+                  type="button"
+                  variant="outline"
+                  onClick={() => void handleAddCharge(false)}
                   disabled={addingCharge || !chargeAmount}
-                  className="w-full rounded-lg bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white"
+                  className="w-full rounded-lg"
                 >
-                  Add Charge
+                  Add to Folio Balance (Pay at Checkout)
                 </Button>
               </div>
+
+              {(Boolean(folio.items?.length) || Boolean(folio.restaurantOrders?.length)) && (
+                <div className="space-y-2 rounded-lg border p-3">
+                  <p className="text-sm font-medium">Folio Items &amp; Refunds</p>
+                  <p className="text-xs text-muted-foreground">
+                    Request a refund on any paid item or room-service order; Admin, GM, Hotel or Restaurant Manager confirms in Refund Management.
+                  </p>
+                  <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                    {(folio.items ?? [])
+                      .filter((it) => Number(it.total_amount) > 0)
+                      .map((item) => {
+                        const isPaidInstant = item.source_type === "folio_instant" || Number(folio.paid_amount) > 0;
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border bg-background p-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-medium">{item.description}</p>
+                              <p className="text-muted-foreground capitalize">
+                                {item.category || "charge"} · GHS {Number(item.total_amount).toFixed(2)}
+                              </p>
+                            </div>
+                            {isPaidInstant && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-7 shrink-0 text-xs"
+                                onClick={() => {
+                                  const maxAmt = Math.min(Number(item.total_amount), Number(folio.paid_amount || 0)) || Number(item.total_amount);
+                                  setFolioRefundTarget({
+                                    label: item.description,
+                                    reference: folio.reservation_number || folioGuest?.reservation_number || `FOLIO-${folio.reservation_id.slice(0, 8)}`,
+                                    maxAmount: maxAmt,
+                                    source: item.category === "food" ? "hotel_folio_restaurant" : "hotel_folio",
+                                  });
+                                  setFolioRefundAmount(maxAmt.toFixed(2));
+                                  setFolioRefundMethod("cash");
+                                  setFolioRefundReason("");
+                                }}
+                              >
+                                Refund
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    {(folio.restaurantOrders ?? []).map((ord) => {
+                      const itemNames = Array.isArray(ord.items)
+                        ? ord.items.map((x) => `${x.quantity ?? 1}x ${x.name ?? "Item"}`).join(", ")
+                        : ord.ordernumber;
+                      return (
+                        <div
+                          key={ord.ordernumber}
+                          className="flex items-center justify-between gap-2 rounded-lg border bg-background p-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-medium">{itemNames}</p>
+                            <p className="text-muted-foreground">
+                              Room Service ({ord.ordernumber}) · Paid GHS {Number(ord.total).toFixed(2)}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 shrink-0 text-xs"
+                            onClick={() => {
+                              const maxAmt = Number(ord.total || 0);
+                              setFolioRefundTarget({
+                                label: itemNames,
+                                reference: ord.ordernumber,
+                                maxAmount: maxAmt,
+                                source: "hotel_folio_restaurant",
+                              });
+                              setFolioRefundAmount(maxAmt.toFixed(2));
+                              setFolioRefundMethod("cash");
+                              setFolioRefundReason("");
+                            }}
+                          >
+                            Refund
+                          </Button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {(folio.refundRequests?.length ?? 0) > 0 && (
+                    <div className="space-y-1 border-t pt-2">
+                      <p className="text-xs font-medium text-muted-foreground">Recent Folio Refund Requests</p>
+                      {folio.refundRequests?.map((rf) => (
+                        <div key={rf.id} className="flex items-center justify-between text-xs">
+                          <span className="truncate">{rf.ordernumber} · {rf.reason}</span>
+                          <Badge variant="secondary" className="capitalize">
+                            GHS {Number(rf.refundamount).toFixed(2)} ({rf.status})
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground py-4">
@@ -2184,6 +2415,78 @@ Select active menu items, take payment immediately, and send the
               className="rounded-lg"
             >
               Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(folioRefundTarget)}
+        onOpenChange={(open) => !open && !submittingFolioRefund && setFolioRefundTarget(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Request Folio Refund</DialogTitle>
+            <DialogDescription>
+              Submit a refund request for <strong>{folioRefundTarget?.label}</strong> ({folioRefundTarget?.reference}). Only Admin, GM, Hotel Manager, or Restaurant Manager can confirm it in Refund Management.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label htmlFor="folio-refund-amt">Amount (Max GHS {folioRefundTarget?.maxAmount.toFixed(2)})</Label>
+                <Input
+                  id="folio-refund-amt"
+                  type="number"
+                  min="0.01"
+                  max={folioRefundTarget?.maxAmount.toFixed(2)}
+                  step="0.01"
+                  value={folioRefundAmount}
+                  onChange={(e) => setFolioRefundAmount(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="folio-refund-method">Method</Label>
+                <Select
+                  value={folioRefundMethod}
+                  onValueChange={(v) => setFolioRefundMethod(v as typeof folioRefundMethod)}
+                >
+                  <SelectTrigger id="folio-refund-method">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="card">Card</SelectItem>
+                    <SelectItem value="mobile">Mobile Money</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="folio-refund-reason">Reason</Label>
+              <Input
+                id="folio-refund-reason"
+                placeholder="e.g. Unopened item returned / billing correction"
+                value={folioRefundReason}
+                onChange={(e) => setFolioRefundReason(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setFolioRefundTarget(null)}
+              disabled={submittingFolioRefund}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleRequestFolioRefund()}
+              disabled={submittingFolioRefund}
+            >
+              {submittingFolioRefund ? "Submitting…" : "Submit Refund Request"}
             </Button>
           </DialogFooter>
         </DialogContent>

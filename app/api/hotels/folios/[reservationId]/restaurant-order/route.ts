@@ -162,7 +162,7 @@ export async function POST(
         await client.query(
           `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
            VALUES (NULL, $1, $2, 'GHS', 'paid-at-order', 'completed', $3::jsonb, $4)`,
-          [orderNumber, paidAtOrderTotal.toFixed(2), JSON.stringify({ source: "hotel-restaurant-paid-at-order", businessUnit: "shared", orderNumber, orderId, items: orderItems, orderType: "room-service", tableNumber: folioDetails.room_number, customerName, reservationId: params.data.reservationId, kitchenOrderId: orderId, grossAmount: total, paidAtOrder: true, complimentary: isWaived, performedBy: { id: session.id, name: session.name, email: session.email, role: session.role } }), session.id]
+          [orderNumber, paidAtOrderTotal.toFixed(2), JSON.stringify({ source: "hotel-restaurant-paid-at-order", department: "restaurant", departmentLabel: "Restaurant", businessUnit: "restaurant", orderNumber, orderId, items: orderItems, orderType: "room-service", tableNumber: folioDetails.room_number, customerName, reservationId: params.data.reservationId, kitchenOrderId: orderId, grossAmount: total, paidAtOrder: true, complimentary: isWaived, performedBy: { id: session.id, name: session.name, email: session.email, role: session.role } }), session.id]
         );
       }
 

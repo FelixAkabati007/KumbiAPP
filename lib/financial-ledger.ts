@@ -41,8 +41,8 @@ export async function recordFinancialLedgerEntry(
   if (entry.occurredAt) metadata.clientOccurredAt = entry.occurredAt instanceof Date ? entry.occurredAt.toISOString() : entry.occurredAt;
   metadata.clockSource = "kumbi-property-authoritative-clock";
   metadata.timeZone = "Africa/Accra";
-  const classificationSource = [entry.source, metadata.source, metadata.department, metadata.businessUnit]
-    .find((value): value is string => typeof value === "string" && /^(f0-|fo-|vip-authorization|event-payment:|gym[-_:])/i.test(value))
+  const classificationSource = [metadata.source, entry.source, metadata.department, metadata.businessUnit]
+    .find((value): value is string => typeof value === "string" && /^(f0-|fo-|vip-authorization|event-payment:|gym[-_:]|hotel-restaurant-paid-at-order|hotel-folio-restaurant|hotel_folio_instant_food)/i.test(value))
     ?? entry.source;
   const sourceClassification = financeClassificationMetadata(classificationSource, typeof metadata.department === "string" ? metadata.department : null);
   if (sourceClassification.classificationRule) {

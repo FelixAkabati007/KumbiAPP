@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
-import { requireFinanceAccess, requirePermission } from "@/lib/api-auth";
+import { requireSession } from "@/lib/api-auth";
+import { canConfirmRefund } from "@/lib/roles";
 import { transaction } from "@/lib/db";
 import { completeEventRefundLedgerAndSync } from "@/lib/event-refunds";
 
 export async function PATCH(request: Request) {
-  let auth = await requirePermission("refunds");
-  if (auth.error) auth = await requireFinanceAccess();
-  if (auth.error) return auth.error;
-  const session = auth.session;
+  const { session, error } = await requireSession();
+  if (error) return error;
+  if (!canConfirmRefund(session.role)) {
+    return NextResponse.json(
+      {
+        error:
+          "Forbidden: only Admin, General Manager, Hotel Manager, or Restaurant Manager can confirm event refunds.",
+      },
+      { status: 403 },
+    );
+  }
 
   const body = await request.json().catch(() => ({}));
   const id = String(body.id ?? "").trim();

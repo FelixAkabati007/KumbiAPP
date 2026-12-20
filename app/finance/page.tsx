@@ -107,6 +107,13 @@ const departmentLabels = {
 
 function classifyTransaction(item: Pick<Transaction, "transaction_id" | "metadata" | "source">) {
   const metadata = item.metadata ?? {};
+  const explicitSource = String(metadata.source ?? item.source ?? "").toLowerCase().replaceAll("_", "-");
+  if (
+    ["hotel-restaurant-paid-at-order", "hotel-folio-restaurant", "hotel-folio-instant-food"].includes(explicitSource) ||
+    String(metadata.orderType ?? "").toLowerCase() === "room-service"
+  ) {
+    return "restaurant";
+  }
   const raw = [item.transaction_id, item.source, metadata.source, metadata.department, metadata.businessUnit]
     .find((value): value is string => typeof value === "string" && /^(f0-|fo-|vip-authorization|event-payment:|gym[-_:])/i.test(value))
     ?.toLowerCase()
@@ -114,13 +121,57 @@ function classifyTransaction(item: Pick<Transaction, "transaction_id" | "metadat
   if (raw.startsWith("f0-") || raw.startsWith("fo-")) return "shared";
   if (raw.startsWith("vip-authorization")) return "shared_event";
   if (raw.startsWith("gym-") || raw.startsWith("gym:") || ["gym", "fitness", "wellness", "gym & fitness"].includes(raw)) return "gym";
-  if (raw.startsWith("event-payment:")) return "event";
+  if (raw.startsWith("event-payment:") || raw.startsWith("event-refund")) return "event";
   if (raw === "event-booking" || raw.includes("event")) {
     return raw.includes("shared") ? "shared_event" : "event";
   }
-  if (["hotel", "room", "accommodation", "hotel-pre-checkin", "hotel-pre-check-in", "hotel-folio", "hotel-payment"].includes(raw) || raw.startsWith("hotel-")) return "hotel";
-  if (["restaurant", "pos", "food-beverage", "restaurant-order", "pos-order-completion", "hotel-folio-restaurant"].includes(raw) || raw.startsWith("restaurant-")) return "restaurant";
+  if (["hotel", "room", "rooms", "accommodation", "hotel-pre-checkin", "hotel-pre-check-in", "hotel-folio", "hotel-folio-instant", "hotel-folio-refund", "hotel-refund", "hotel-payment", "hotel-checkout"].includes(raw) || raw.startsWith("hotel-")) return "hotel";
+  if (["restaurant", "pos", "food-beverage", "restaurant-order", "pos-order-completion", "hotel-folio-restaurant", "hotel-restaurant-paid-at-order", "pos-refund"].includes(raw) || raw.startsWith("restaurant-")) return "restaurant";
   return raw === "shared-event" ? "shared_event" : "shared";
+}
+
+function isRefundEntry(item: Pick<Transaction, "status" | "journal_type" | "direction" | "source" | "metadata">) {
+  const status = String(item.status ?? "").toLowerCase();
+  const journal = String(item.journal_type ?? "").toLowerCase();
+  const source = String(item.source ?? "").toLowerCase();
+  const metaSource = String(item.metadata?.source ?? "").toLowerCase();
+  return (
+    journal === "refund" ||
+    journal === "reversal" ||
+    status === "refunded" ||
+    status === "reversed" ||
+    metaSource === "refund" ||
+    (item.direction === "debit" &&
+      ["event_refund", "event_payment_reversal", "gym_refund", "hotel_folio_refund", "hotel_refund", "pos-refund", "shared_refund", "shared_event_refund"].includes(source))
+  );
+}
+
+function formatTransactionItems(item: Pick<Transaction, "metadata" | "source" | "transaction_id">): string {
+  const metadata = item.metadata ?? {};
+  const parts: string[] = [];
+  if (Array.isArray(metadata.items) && metadata.items.length > 0) {
+    const itemText = (metadata.items as Array<Record<string, unknown>>)
+      .map((entry) => {
+        const name = String(entry.name ?? entry.description ?? "Item").trim();
+        const qty = Number(entry.quantity ?? 1);
+        return qty > 1 ? `${qty}x ${name}` : name;
+      })
+      .filter(Boolean)
+      .join(", ");
+    if (itemText) parts.push(itemText);
+  }
+  if (!parts.length && typeof metadata.description === "string" && metadata.description.trim()) {
+    parts.push(metadata.description.trim());
+  }
+  if (typeof metadata.reason === "string" && metadata.reason.trim()) {
+    parts.push(`Reason: ${metadata.reason.trim()}`);
+  }
+  const customer = typeof metadata.customerName === "string" ? metadata.customerName.trim() : "";
+  const room = metadata.roomNumber ? `Rm ${String(metadata.roomNumber)}` : "";
+  const ref = typeof metadata.orderNumber === "string" ? metadata.orderNumber : typeof metadata.reservationNumber === "string" ? metadata.reservationNumber : "";
+  const context = [customer, room, ref].filter(Boolean).join(" · ");
+  if (parts.length && context) return `${parts.join(" · ")} (${context})`;
+  return parts.join(" · ") || context || "—";
 }
 
 function transactionDestination(item: Pick<Transaction, "transaction_id" | "metadata" | "source">) {
@@ -167,6 +218,7 @@ export default function FinancePage() {
   const [selectedDepartment, setSelectedDepartment] = useState<
     DepartmentResult["department"] | null
   >(null);
+  const [refundDeptFilter, setRefundDeptFilter] = useState<"all" | DepartmentResult["department"]>("all");
   const [departmentTransactions, setDepartmentTransactions] = useState<Transaction[]>([]);
   const [departmentTransactionsLoading, setDepartmentTransactionsLoading] = useState(false);
 
@@ -277,11 +329,11 @@ export default function FinancePage() {
   }, [department]);
 
   const totals = useMemo(() => {
-    const completed = transactions.filter((item) =>
-      ["completed", "succeeded", "success"].includes(item.status.toLowerCase()),
-    );
-    const refunded = transactions.filter(
-      (item) => item.status.toLowerCase() === "refunded",
+    const refunded = transactions.filter((item) => isRefundEntry(item));
+    const completed = transactions.filter(
+      (item) =>
+        !isRefundEntry(item) &&
+        ["completed", "succeeded", "success", "paid", "posted"].includes(item.status.toLowerCase()),
     );
     return {
       gross: completed.reduce((sum, item) => sum + Number(item.amount || 0), 0),
@@ -293,6 +345,12 @@ export default function FinancePage() {
       refunds: refunded.length,
     };
   }, [transactions]);
+
+  const refundLogs = useMemo(() => {
+    const allRefunds = transactions.filter((item) => isRefundEntry(item));
+    if (refundDeptFilter === "all") return allRefunds;
+    return allRefunds.filter((item) => classifyTransaction(item) === refundDeptFilter);
+  }, [transactions, refundDeptFilter]);
 
   const resolveException = async (transactionId: string) => {
     if (resolutionReason.trim().length < 10 || resolutionSaving) return;
@@ -338,6 +396,7 @@ export default function FinancePage() {
         "Payment Method",
         "Source",
         "Department",
+        "Items / Order Details",
         "Initiated By",
         "Initiator Role",
         "Approved By",
@@ -357,6 +416,7 @@ export default function FinancePage() {
           item.metadata?.departmentLabel ??
             (item.metadata?.department === "event" ? "Event Organization" : ""),
         ),
+        formatTransactionItems(item),
         item.performed_by_account_name ?? item.performed_by_name ?? item.performed_by_email ?? "",
         item.performed_by_role ?? "",
         item.approved_by_name ?? item.approved_by_email ?? "",
@@ -597,6 +657,82 @@ export default function FinancePage() {
                 </Button>
               </CardContent>
             </Card>
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
+                    <p className="text-sm text-muted-foreground">
+                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
+                    </p>
+                  </div>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/refunds">Open Refund Management</Link>
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={refundDeptFilter === "all" ? "default" : "outline"}
+                    onClick={() => setRefundDeptFilter("all")}
+                  >
+                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
+                  </Button>
+                  {(pnl?.departments ?? []).map((dept) => (
+                    <Button
+                      key={dept.department}
+                      type="button"
+                      size="sm"
+                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
+                      onClick={() => setRefundDeptFilter(dept.department)}
+                    >
+                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
+                    </Button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent>
+                {refundLogs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
+                  </p>
+                ) : (
+                  <div className="max-h-64 overflow-auto">
+                    <table className="w-full min-w-[780px] text-sm">
+                      <thead>
+                        <tr className="border-b text-left">
+                          <th className="p-2.5">Reference</th>
+                          <th className="p-2.5">Business Area</th>
+                          <th className="p-2.5">Item / Order &amp; Reason</th>
+                          <th className="p-2.5">Method</th>
+                          <th className="p-2.5">Deducted</th>
+                          <th className="p-2.5">Confirmed by</th>
+                          <th className="p-2.5">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {refundLogs.slice(0, 100).map((item, idx) => (
+                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
+                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
+                            <td className="p-2.5">{transactionDestination(item)}</td>
+                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
+                              {formatTransactionItems(item)}
+                            </td>
+                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
+                            <td className="p-2.5 font-semibold text-destructive">
+                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
+                            </td>
+                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
+                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </section>
           {authority?.actingAuthority && (
             <Alert className="border-border bg-muted/50">
@@ -666,8 +802,14 @@ export default function FinancePage() {
                       GHS {item.profit.toFixed(2)}
                     </p>
                     <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Revenue GHS {item.revenue.toFixed(2)}</span>
+                      <span>Net Rev GHS {item.revenue.toFixed(2)}</span>
                       <span>Costs GHS {item.expense.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-[11px] text-muted-foreground">
+                      <span>Gross GHS {item.grossRevenue.toFixed(2)}</span>
+                      <span className={item.refundAmount > 0 ? "font-medium text-destructive" : ""}>
+                        Refunds -GHS {item.refundAmount.toFixed(2)}
+                      </span>
                     </div>
                     <div className="h-2 overflow-hidden rounded-full bg-muted">
                       <div
@@ -741,6 +883,82 @@ export default function FinancePage() {
                         </span>
                       </p>
                     </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
+                    <p className="text-sm text-muted-foreground">
+                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
+                    </p>
+                  </div>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/refunds">Open Refund Management</Link>
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={refundDeptFilter === "all" ? "default" : "outline"}
+                    onClick={() => setRefundDeptFilter("all")}
+                  >
+                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
+                  </Button>
+                  {(pnl?.departments ?? []).map((dept) => (
+                    <Button
+                      key={dept.department}
+                      type="button"
+                      size="sm"
+                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
+                      onClick={() => setRefundDeptFilter(dept.department)}
+                    >
+                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
+                    </Button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent>
+                {refundLogs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
+                  </p>
+                ) : (
+                  <div className="max-h-64 overflow-auto">
+                    <table className="w-full min-w-[780px] text-sm">
+                      <thead>
+                        <tr className="border-b text-left">
+                          <th className="p-2.5">Reference</th>
+                          <th className="p-2.5">Business Area</th>
+                          <th className="p-2.5">Item / Order &amp; Reason</th>
+                          <th className="p-2.5">Method</th>
+                          <th className="p-2.5">Deducted</th>
+                          <th className="p-2.5">Confirmed by</th>
+                          <th className="p-2.5">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {refundLogs.slice(0, 100).map((item, idx) => (
+                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
+                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
+                            <td className="p-2.5">{transactionDestination(item)}</td>
+                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
+                              {formatTransactionItems(item)}
+                            </td>
+                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
+                            <td className="p-2.5 font-semibold text-destructive">
+                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
+                            </td>
+                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
+                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </CardContent>
@@ -954,6 +1172,82 @@ export default function FinancePage() {
               </p>
             </div>
             <StaffRewardsPanel />
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
+                    <p className="text-sm text-muted-foreground">
+                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
+                    </p>
+                  </div>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/refunds">Open Refund Management</Link>
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={refundDeptFilter === "all" ? "default" : "outline"}
+                    onClick={() => setRefundDeptFilter("all")}
+                  >
+                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
+                  </Button>
+                  {(pnl?.departments ?? []).map((dept) => (
+                    <Button
+                      key={dept.department}
+                      type="button"
+                      size="sm"
+                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
+                      onClick={() => setRefundDeptFilter(dept.department)}
+                    >
+                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
+                    </Button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent>
+                {refundLogs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
+                  </p>
+                ) : (
+                  <div className="max-h-64 overflow-auto">
+                    <table className="w-full min-w-[780px] text-sm">
+                      <thead>
+                        <tr className="border-b text-left">
+                          <th className="p-2.5">Reference</th>
+                          <th className="p-2.5">Business Area</th>
+                          <th className="p-2.5">Item / Order &amp; Reason</th>
+                          <th className="p-2.5">Method</th>
+                          <th className="p-2.5">Deducted</th>
+                          <th className="p-2.5">Confirmed by</th>
+                          <th className="p-2.5">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {refundLogs.slice(0, 100).map((item, idx) => (
+                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
+                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
+                            <td className="p-2.5">{transactionDestination(item)}</td>
+                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
+                              {formatTransactionItems(item)}
+                            </td>
+                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
+                            <td className="p-2.5 font-semibold text-destructive">
+                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
+                            </td>
+                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
+                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </section>
           <section
             className="grid gap-4 sm:grid-cols-3"
@@ -1014,6 +1308,82 @@ export default function FinancePage() {
                 </p>
               </CardContent>
             </Card>
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
+                    <p className="text-sm text-muted-foreground">
+                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
+                    </p>
+                  </div>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/refunds">Open Refund Management</Link>
+                  </Button>
+                </div>
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={refundDeptFilter === "all" ? "default" : "outline"}
+                    onClick={() => setRefundDeptFilter("all")}
+                  >
+                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
+                  </Button>
+                  {(pnl?.departments ?? []).map((dept) => (
+                    <Button
+                      key={dept.department}
+                      type="button"
+                      size="sm"
+                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
+                      onClick={() => setRefundDeptFilter(dept.department)}
+                    >
+                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
+                    </Button>
+                  ))}
+                </div>
+              </CardHeader>
+              <CardContent>
+                {refundLogs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
+                  </p>
+                ) : (
+                  <div className="max-h-64 overflow-auto">
+                    <table className="w-full min-w-[780px] text-sm">
+                      <thead>
+                        <tr className="border-b text-left">
+                          <th className="p-2.5">Reference</th>
+                          <th className="p-2.5">Business Area</th>
+                          <th className="p-2.5">Item / Order &amp; Reason</th>
+                          <th className="p-2.5">Method</th>
+                          <th className="p-2.5">Deducted</th>
+                          <th className="p-2.5">Confirmed by</th>
+                          <th className="p-2.5">Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {refundLogs.slice(0, 100).map((item, idx) => (
+                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
+                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
+                            <td className="p-2.5">{transactionDestination(item)}</td>
+                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
+                              {formatTransactionItems(item)}
+                            </td>
+                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
+                            <td className="p-2.5 font-semibold text-destructive">
+                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
+                            </td>
+                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
+                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </section>
           <Card id="transactions">
             <CardHeader>
@@ -1048,6 +1418,7 @@ export default function FinancePage() {
                       <tr className="border-b text-left">
                         <th className="p-3">Transaction</th>
                         <th className="p-3">Source</th>
+                        <th className="p-3">Items / Details</th>
                         <th className="p-3">Amount</th>
                         <th className="p-3">Discount</th>
                         <th className="p-3">Status</th>
@@ -1064,9 +1435,7 @@ export default function FinancePage() {
                           typeof metadata.source === "string"
                             ? metadata.source
                             : "unclassified";
-                        const isRefund =
-                          item.status.toLowerCase() === "refunded" ||
-                          itemSource === "refund";
+                        const isRefund = isRefundEntry(item);
                         return (
                           <tr
                             className="border-b last:border-0"
@@ -1080,13 +1449,16 @@ export default function FinancePage() {
                             </td>
                             <td className="p-3 capitalize">
                               {isRefund
-                                ? "Refund"
+                                ? `Refund (${transactionDestination(item)})`
                                 : itemSource.replaceAll("_", " ")}
+                            </td>
+                            <td className="max-w-[240px] truncate p-3 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
+                              {formatTransactionItems(item)}
                             </td>
                             <td
                               className={`p-3 ${isRefund ? "text-destructive" : ""}`}
                             >
-                              GHS {Number(item.amount || 0).toFixed(2)}
+                              {isRefund ? "- " : ""}GHS {Number(item.amount || 0).toFixed(2)}
                             </td>
                             <td className="p-3">
                               {Number(item.discount_count || 0) > 0 ? (
@@ -1158,16 +1530,17 @@ export default function FinancePage() {
                   <Download className="mr-2 h-4 w-4" /> Download Excel
                 </Button>
               </div>
-  <div className="mb-3 flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm">
+  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
   <span>Canonical ledger postings: {departmentTransactions.length}</span>
   <span className="font-semibold">Net revenue GHS {departmentRevenue.toFixed(2)}</span>
   </div>
   <div className="max-h-[50vh] overflow-auto rounded-md border">
-  <table className="w-full min-w-[640px] text-sm">
+  <table className="w-full min-w-[760px] text-sm">
                   <thead>
                     <tr className="border-b text-left">
                       <th className="p-3">Transaction</th>
                       <th className="p-3">Source</th>
+                      <th className="p-3">Items / Ordered</th>
                       <th className="p-3">Amount</th>
                       <th className="p-3">Status</th>
                       <th className="p-3">Performed by</th>
@@ -1178,7 +1551,7 @@ export default function FinancePage() {
                   <tbody>
                     {departmentTransactionsLoading || departmentTransactions.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-6 text-center text-sm text-muted-foreground">
+                        <td colSpan={8} className="p-6 text-center text-sm text-muted-foreground">
                           {departmentTransactionsLoading ? "Loading canonical ledger entries…" : "No canonical ledger postings match this department."}
                         </td>
                       </tr>
@@ -1198,8 +1571,11 @@ export default function FinancePage() {
                             <div>{String(item.metadata?.source ?? item.source ?? "unclassified").replaceAll("_", " ")}</div>
                             <div className="text-xs text-muted-foreground">{transactionDestination(item)}</div>
                           </td>
-                          <td className="p-3">
-                            GHS {Number(item.amount || 0).toFixed(2)}
+                          <td className="max-w-[260px] p-3 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
+                            {formatTransactionItems(item)}
+                          </td>
+                          <td className={`p-3 ${isRefundEntry(item) ? "font-semibold text-destructive" : ""}`}>
+                            {isRefundEntry(item) ? "- " : ""}GHS {Number(item.amount || 0).toFixed(2)}
                           </td>
                           <td className="p-3 capitalize">{item.status}</td>
                           <td className="p-3">

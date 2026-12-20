@@ -56,6 +56,18 @@ export function canTopUpInventory(role?: string | null): boolean {
   return Boolean(role && inventoryTopUpRoles.includes(role as UserRole));
 }
 
+/** Roles authorized to approve, reject, or process/confirm customer refunds. */
+export const refundConfirmationRoles: readonly UserRole[] = [
+  "admin",
+  "manager",
+  "hotelManager",
+  "restaurantManager",
+];
+
+export function canConfirmRefund(role?: string | null): boolean {
+  return Boolean(role && refundConfirmationRoles.includes(role as UserRole));
+}
+
 /** Roles authorized to review, approve (write off), or reject inventory stock issue variance reports. */
 export const inventoryVarianceReviewRoles: readonly UserRole[] = ["admin", "manager", "restaurantManager"];
 
@@ -689,7 +701,7 @@ rolePermissions.hotelManager = {
   payments: false,
   receipt: false,
   system: false,
-  refunds: false,
+  refunds: true,
   rooms: true,
   reservations: true,
   checkIn: true,

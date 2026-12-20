@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/components/auth-provider";
-import { hasPermission } from "@/lib/roles";
+import { canConfirmRefund, hasPermission } from "@/lib/roles";
 import {
   ArrowLeft,
   CalendarDays,
@@ -86,9 +86,7 @@ export function EventDetailWorkspace({
 }) {
   const { user } = useAuth();
   const canPrice = Boolean(user?.role && hasPermission(user.role, "eventPricing"));
-  const canApproveRefund = Boolean(
-    user?.role && (hasPermission(user.role, "refunds") || hasPermission(user.role, "finance")),
-  );
+  const canApproveRefund = Boolean(user?.role && canConfirmRefund(user.role));
   const [event, setEvent] = useState<EventRecord | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CancelEventTarget | null>(null);
   const [cancelNotice, setCancelNotice] = useState("");

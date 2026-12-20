@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireFinanceAccess, requirePermission } from "@/lib/api-auth";
+import { requireFinanceAccess, requirePermission, requireSession } from "@/lib/api-auth";
+import { canConfirmRefund } from "@/lib/roles";
 import { query, transaction } from "@/lib/db";
 import { ensureGymSchema, notifyFinanceAndManagementForGym } from "@/lib/gym/schema";
 import { createGymRefundRequestTx, reviewGymRefundByFinanceTx } from "@/lib/gym/service";
@@ -101,8 +102,16 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const { session, error } = await requireSession();
+  if (error) return error;
+  if (!canConfirmRefund(session.role)) {
+    return NextResponse.json(
+      { error: "Forbidden: only Admin, General Manager, Hotel Manager, or Restaurant Manager can confirm gym refunds." },
+      { status: 403 },
+    );
+  }
   const access = await requireFinanceAccess();
-  if (access.error) return access.error;
+  const actingActor = access.error ? session : access.session;
 
   try {
     await ensureGymSchema();
@@ -122,7 +131,7 @@ export async function PATCH(request: NextRequest) {
         refundId,
         action,
         rejectionReason: body.rejectionReason ?? body.reason ?? null,
-        actor: access.session,
+        actor: actingActor,
       }),
     );
 

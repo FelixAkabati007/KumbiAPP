@@ -13,6 +13,7 @@ export async function backfillCanonicalFinancialLedger(force = false): Promise<v
   await query(
     `UPDATE canonical_financial_ledger
      SET metadata = CASE
+       WHEN LOWER(COALESCE(metadata->>'source', source, '')) IN ('hotel-restaurant-paid-at-order', 'hotel-folio-restaurant', 'hotel_folio_instant_food') THEN metadata || jsonb_build_object('department','Restaurant','businessUnit','Restaurant','classificationRule','hotel-folio-restaurant','classificationResolvedAt',now())
        WHEN LOWER(COALESCE(event_key, '')) LIKE 'f0-%' OR LOWER(COALESCE(event_key, '')) LIKE 'fo-%' OR LOWER(COALESCE(source, '')) LIKE 'f0-%' OR LOWER(COALESCE(source, '')) LIKE 'fo-%' OR LOWER(COALESCE(metadata->>'source', '')) LIKE 'f0-%' OR LOWER(COALESCE(metadata->>'source', '')) LIKE 'fo-%' OR LOWER(COALESCE(metadata->>'department', '')) LIKE 'f0-%' OR LOWER(COALESCE(metadata->>'department', '')) LIKE 'fo-%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'f0-%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'fo-%' THEN metadata || jsonb_build_object('department','Shared','businessUnit','Corporate','classificationRule','f0-corporate','classificationResolvedAt',now())
        WHEN LOWER(COALESCE(event_key, '')) LIKE 'vip-authorization%' OR LOWER(COALESCE(source, '')) LIKE 'vip-authorization%' OR LOWER(COALESCE(metadata->>'source', '')) LIKE 'vip-authorization%' OR LOWER(COALESCE(metadata->>'department', '')) LIKE 'vip-authorization%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'vip-authorization%' THEN metadata || jsonb_build_object('department','Shared Event','businessUnit','Shared Event','classificationRule','vip-authorization-shared-event','classificationResolvedAt',now())
        WHEN LOWER(COALESCE(event_key, '')) LIKE 'event-payment:%' OR LOWER(COALESCE(source, '')) LIKE 'event-payment:%' OR LOWER(COALESCE(metadata->>'source', '')) LIKE 'event-payment:%' OR LOWER(COALESCE(metadata->>'department', '')) LIKE 'event-payment:%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'event-payment:%' THEN metadata || jsonb_build_object('department','Event Organization','businessUnit','Event Organization','classificationRule','event-payment-event-organization','classificationResolvedAt',now())
@@ -64,7 +65,14 @@ export async function backfillCanonicalFinancialLedger(force = false): Promise<v
      LEFT JOIN users u ON u.id = t.performed_by
      WHERE COALESCE(t.amount, 0) <> 0
        AND LOWER(t.status) IN ('completed','paid','success','succeeded','posted')
-       AND NOT EXISTS (SELECT 1 FROM canonical_financial_ledger l WHERE l.event_key = t.transaction_reference)
+       AND COALESCE(t.method::text, '') <> 'guest-folio'
+       AND COALESCE(t.metadata->>'source', '') <> 'hotel-folio-charge'
+       AND NOT EXISTS (
+         SELECT 1 FROM canonical_financial_ledger l
+         WHERE l.event_key = t.transaction_reference
+            OR l.event_key = 'pos-order:' || t.transaction_reference
+            OR (l.entity_type = 'restaurant_order' AND l.metadata->>'orderNumber' = t.transaction_reference)
+       )
      ON CONFLICT (event_key) DO NOTHING`,
     [],
   );
