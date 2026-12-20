@@ -1,15 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Download,
+  RefreshCw,
+  Search,
+  TrendingUp,
+} from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -17,185 +24,99 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { RoleGuard } from "@/components/role-guard";
-import Link from "next/link";
-import {
-  ArrowLeft,
-  CreditCard,
-  Download,
-  RefreshCw,
-  TrendingUp,
-} from "lucide-react";
+import { LogoDisplay } from "@/components/logo-display";
 import { StaffRewardsPanel } from "@/components/finance/staff-rewards-panel";
 import { GymFinanceQueuePanel } from "@/components/finance/gym-finance-queue-panel";
-import { LogoDisplay } from "@/components/logo-display";
+import { RefundsDeductionsCard } from "@/components/finance/refunds-deductions-card";
+import {
+  actorName,
+  classifyTransaction,
+  DatePreset,
+  DepartmentKey,
+  departmentLabels,
+  ExceptionHistoryItem,
+  exportTransactionsToCsv,
+  exportTransactionsToExcel,
+  filterTransactionsBySearch,
+  formatTransactionItems,
+  isRefundEntry,
+  PnlResponse,
+  resolveDateRange,
+  Transaction,
+  transactionDestination,
+} from "@/components/finance/finance-utils";
 
-type Transaction = {
-  transaction_id?: string;
-  amount: number | string;
-  status: string;
-  direction?: string | null;
-  journal_type?: string | null;
-  payment_method?: string;
-  metadata?: Record<string, unknown>;
-  discount_amount?: number;
-  discount_count?: number;
-  source?: string | null;
-  created_at: string;
-  performed_by_name?: string | null;
-  performed_by_account_name?: string | null;
-  performed_by_email?: string | null;
-  performed_by_role?: string | null;
-  approved_by_name?: string | null;
-  approved_by_account_name?: string | null;
-  approved_by_email?: string | null;
-  approved_by_role?: string | null;
-};
+const DepartmentTransactionsDialog = dynamic(
+  () =>
+    import("@/components/finance/department-transactions-dialog").then(
+      (mod) => mod.DepartmentTransactionsDialog,
+    ),
+  { ssr: false },
+);
 
-type DepartmentResult = {
-  department: "hotel" | "restaurant" | "event" | "gym" | "shared_event" | "shared";
-  revenue: number;
-  grossRevenue: number;
-  refundAmount: number;
-  expense: number;
-  profit: number;
-  margin: number;
-};
-
-type PnlResponse = {
-  departments: DepartmentResult[];
-  totals: {
-    revenue: number;
-    grossRevenue: number;
-    refundAmount: number;
-    expense: number;
-    profit: number;
-    margin: number;
-  };
-  complimentary: { waivedAmount: number; usageCount: number };
-  exceptions: Array<{
-    transactionId?: string;
-    amount: number;
-    status: string;
-    createdAt: string;
-    source?: string | null;
-    paymentMethod?: string | null;
-    classification?: string | null;
-    initiatedBy?: string | { name?: string | null; accountName?: string | null; email?: string | null } | null;
-    approvedBy?: string | { name?: string | null; accountName?: string | null; email?: string | null } | null;
-  }>;
-};
-type ExceptionHistoryItem = {
-  transactionId: string;
-  resolver: string;
-  assignedSource: string | null;
-  originalSource: string | null;
-  reason: string;
-  resolvedAt: string;
-};
-
-const departmentLabels = {
-  hotel: "Hotel",
-  restaurant: "Restaurant",
-  event: "Event Organization",
-  gym: "Gym & Fitness",
-  shared_event: "Shared Event",
-  shared: "Shared / Corporate",
-} as const;
-
-function classifyTransaction(item: Pick<Transaction, "transaction_id" | "metadata" | "source">) {
-  const metadata = item.metadata ?? {};
-  const explicitSource = String(metadata.source ?? item.source ?? "").toLowerCase().replaceAll("_", "-");
-  if (
-    ["hotel-restaurant-paid-at-order", "hotel-folio-restaurant", "hotel-folio-instant-food"].includes(explicitSource) ||
-    String(metadata.orderType ?? "").toLowerCase() === "room-service"
-  ) {
-    return "restaurant";
-  }
-  const raw = [item.transaction_id, item.source, metadata.source, metadata.department, metadata.businessUnit]
-    .find((value): value is string => typeof value === "string" && /^(f0-|fo-|vip-authorization|event-payment:|gym[-_:])/i.test(value))
-    ?.toLowerCase()
-    .replaceAll("_", "-") ?? String(metadata.department ?? metadata.businessUnit ?? metadata.source ?? item.source ?? "shared").toLowerCase().replaceAll("_", "-");
-  if (raw.startsWith("f0-") || raw.startsWith("fo-")) return "shared";
-  if (raw.startsWith("vip-authorization")) return "shared_event";
-  if (raw.startsWith("gym-") || raw.startsWith("gym:") || ["gym", "fitness", "wellness", "gym & fitness"].includes(raw)) return "gym";
-  if (raw.startsWith("event-payment:") || raw.startsWith("event-refund")) return "event";
-  if (raw === "event-booking" || raw.includes("event")) {
-    return raw.includes("shared") ? "shared_event" : "event";
-  }
-  if (["hotel", "room", "rooms", "accommodation", "hotel-pre-checkin", "hotel-pre-check-in", "hotel-folio", "hotel-folio-instant", "hotel-folio-refund", "hotel-refund", "hotel-payment", "hotel-checkout"].includes(raw) || raw.startsWith("hotel-")) return "hotel";
-  if (["restaurant", "pos", "food-beverage", "restaurant-order", "pos-order-completion", "hotel-folio-restaurant", "hotel-restaurant-paid-at-order", "pos-refund"].includes(raw) || raw.startsWith("restaurant-")) return "restaurant";
-  return raw === "shared-event" ? "shared_event" : "shared";
+function useDebouncedValue<T>(value: T, delayMs = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebounced(value), delayMs);
+    return () => window.clearTimeout(id);
+  }, [value, delayMs]);
+  return debounced;
 }
 
-function isRefundEntry(item: Pick<Transaction, "status" | "journal_type" | "direction" | "source" | "metadata">) {
-  const status = String(item.status ?? "").toLowerCase();
-  const journal = String(item.journal_type ?? "").toLowerCase();
-  const source = String(item.source ?? "").toLowerCase();
-  const metaSource = String(item.metadata?.source ?? "").toLowerCase();
-  return (
-    journal === "refund" ||
-    journal === "reversal" ||
-    status === "refunded" ||
-    status === "reversed" ||
-    metaSource === "refund" ||
-    (item.direction === "debit" &&
-      ["event_refund", "event_payment_reversal", "gym_refund", "hotel_folio_refund", "hotel_refund", "pos-refund", "shared_refund", "shared_event_refund"].includes(source))
-  );
-}
-
-function formatTransactionItems(item: Pick<Transaction, "metadata" | "source" | "transaction_id">): string {
-  const metadata = item.metadata ?? {};
-  const parts: string[] = [];
-  if (Array.isArray(metadata.items) && metadata.items.length > 0) {
-    const itemText = (metadata.items as Array<Record<string, unknown>>)
-      .map((entry) => {
-        const name = String(entry.name ?? entry.description ?? "Item").trim();
-        const qty = Number(entry.quantity ?? 1);
-        return qty > 1 ? `${qty}x ${name}` : name;
-      })
-      .filter(Boolean)
-      .join(", ");
-    if (itemText) parts.push(itemText);
-  }
-  if (!parts.length && typeof metadata.description === "string" && metadata.description.trim()) {
-    parts.push(metadata.description.trim());
-  }
-  if (typeof metadata.reason === "string" && metadata.reason.trim()) {
-    parts.push(`Reason: ${metadata.reason.trim()}`);
-  }
-  const customer = typeof metadata.customerName === "string" ? metadata.customerName.trim() : "";
-  const room = metadata.roomNumber ? `Rm ${String(metadata.roomNumber)}` : "";
-  const ref = typeof metadata.orderNumber === "string" ? metadata.orderNumber : typeof metadata.reservationNumber === "string" ? metadata.reservationNumber : "";
-  const context = [customer, room, ref].filter(Boolean).join(" · ");
-  if (parts.length && context) return `${parts.join(" · ")} (${context})`;
-  return parts.join(" · ") || context || "—";
-}
-
-function transactionDestination(item: Pick<Transaction, "transaction_id" | "metadata" | "source">) {
-  return departmentLabels[classifyTransaction(item) as keyof typeof departmentLabels];
-}
-
-function actorName(item: Transaction, kind: "performed" | "approved") {
-  const accountName = kind === "performed" ? item.performed_by_account_name : item.approved_by_account_name;
-  const name = kind === "performed" ? item.performed_by_name : item.approved_by_name;
-  const email = kind === "performed" ? item.performed_by_email : item.approved_by_email;
-  return accountName ?? name ?? email ?? "—";
-}
+const FINANCE_AREAS = [
+  {
+    title: "Reconciliation",
+    summary: "Sales, refunds & payment methods",
+    href: "#transactions",
+    cta: "Review ledger",
+  },
+  {
+    title: "Operating expenses",
+    summary: "Electricity, repairs & approved costs",
+    href: "/expenses",
+    cta: "Expense register",
+  },
+  {
+    title: "Payroll & comp",
+    summary: "Staff pay profiles & preparation",
+    href: "/payroll",
+    cta: "Open payroll",
+  },
+  {
+    title: "Payables",
+    summary: "Supplier & service obligations",
+    href: "/inventory",
+    cta: "View procurement",
+  },
+  {
+    title: "Reports",
+    summary: "Department vs shared comparisons",
+    href: "/reports",
+    cta: "Open reports",
+  },
+] as const;
 
 export default function FinancePage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [pnl, setPnl] = useState<PnlResponse | null>(null);
   const [source, setSource] = useState("all");
   const [department, setDepartment] = useState("all");
+  const [datePreset, setDatePreset] = useState<DatePreset>("all");
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
   const [discountMenuItem, setDiscountMenuItem] = useState("");
   const [discountStaff, setDiscountStaff] = useState("");
   const [minDiscount, setMinDiscount] = useState("");
   const [maxDiscount, setMaxDiscount] = useState("");
+  const [txSearch, setTxSearch] = useState("");
+  const [txPage, setTxPage] = useState(1);
+  const [txPageSize, setTxPageSize] = useState(25);
   const [loading, setLoading] = useState(true);
   const [pnlLoading, setPnlLoading] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
   const [authority, setAuthority] = useState<{
     actingAuthority: boolean;
     authorityLabel: string;
@@ -215,142 +136,265 @@ export default function FinancePage() {
   const [historySource, setHistorySource] = useState("all");
   const [historyFrom, setHistoryFrom] = useState("");
   const [historyTo, setHistoryTo] = useState("");
-  const [selectedDepartment, setSelectedDepartment] = useState<
-    DepartmentResult["department"] | null
-  >(null);
-  const [refundDeptFilter, setRefundDeptFilter] = useState<"all" | DepartmentResult["department"]>("all");
-  const [departmentTransactions, setDepartmentTransactions] = useState<Transaction[]>([]);
-  const [departmentTransactionsLoading, setDepartmentTransactionsLoading] = useState(false);
-
-  const departmentRevenue = useMemo(
-    () => departmentTransactions.reduce((sum, item) => {
-      if (item.source === "event_booking" || item.source === "event_booking_void") return sum;
-      const amount = Number(item.amount || 0);
-      if (item.direction === "credit" && !["refund", "reversal", "adjustment"].includes(item.journal_type ?? "")) return sum + amount;
-      if (item.direction === "debit" && ["refund", "reversal", "adjustment"].includes(item.journal_type ?? "")) return sum - amount;
-      return sum;
-    }, 0),
-    [departmentTransactions],
+  const [selectedDepartment, setSelectedDepartment] =
+    useState<DepartmentKey | null>(null);
+  const [refundDeptFilter, setRefundDeptFilter] = useState<"all" | DepartmentKey>(
+    "all",
   );
 
-  const loadExceptionHistory = async () => {
-    const params = new URLSearchParams();
-    if (historyResolver.trim()) params.set("resolver", historyResolver.trim());
-    if (historySource !== "all") params.set("source", historySource);
-    if (historyFrom) params.set("from", historyFrom);
-    if (historyTo) params.set("to", historyTo);
-    const response = await fetch(`/api/finance/exceptions?${params}`, {
-      cache: "no-store",
-    });
-    if (response.ok) setExceptionHistory(await response.json());
-  };
+  // Debounce free-text and numeric filters so typing does not fire 1000-row API fetches on every keystroke.
+  const debouncedMenuItem = useDebouncedValue(discountMenuItem, 300);
+  const debouncedStaff = useDebouncedValue(discountStaff, 300);
+  const debouncedMinDiscount = useDebouncedValue(minDiscount, 300);
+  const debouncedMaxDiscount = useDebouncedValue(maxDiscount, 300);
+  const debouncedHistoryResolver = useDebouncedValue(historyResolver, 300);
+
+  const activeDateRange = useMemo(
+    () => resolveDateRange(datePreset, customStartDate, customEndDate),
+    [datePreset, customStartDate, customEndDate],
+  );
+
+  const fetchTransactions = useCallback(
+    async (signal?: AbortSignal, silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const params = new URLSearchParams({ limit: "1000" });
+        if (source !== "all") params.set("source", source);
+        if (activeDateRange.startDate) {
+          params.set("startDate", activeDateRange.startDate);
+        }
+        if (activeDateRange.endDate) {
+          params.set("endDate", activeDateRange.endDate);
+        }
+        if (debouncedMenuItem.trim()) {
+          params.set("menuItem", debouncedMenuItem.trim());
+        }
+        if (debouncedStaff.trim()) {
+          params.set("staff", debouncedStaff.trim());
+        }
+        if (debouncedMinDiscount) params.set("minDiscount", debouncedMinDiscount);
+        if (debouncedMaxDiscount) params.set("maxDiscount", debouncedMaxDiscount);
+
+        const response = await fetch(`/api/transactions?${params.toString()}`, {
+          cache: "no-store",
+          signal,
+        });
+        if (response.ok) {
+          const data = await response.json();
+          setTransactions(
+            Array.isArray(data) ? data : (data.transactions ?? []),
+          );
+          setLastSyncedAt(new Date());
+        }
+      } catch (error: unknown) {
+        if ((error as { name?: string })?.name !== "AbortError") {
+          // Keep previous data intact on transient poll errors
+        }
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [
+      source,
+      activeDateRange.startDate,
+      activeDateRange.endDate,
+      debouncedMenuItem,
+      debouncedStaff,
+      debouncedMinDiscount,
+      debouncedMaxDiscount,
+    ],
+  );
+
+  const fetchPnl = useCallback(
+    async (signal?: AbortSignal, silent = false) => {
+      if (!silent) setPnlLoading(true);
+      try {
+        const params = new URLSearchParams();
+        if (department !== "all") params.set("department", department);
+        if (activeDateRange.startDate) {
+          params.set("startDate", activeDateRange.startDate);
+        }
+        if (activeDateRange.endDate) {
+          params.set("endDate", activeDateRange.endDate);
+        }
+        const qs = params.toString();
+        const response = await fetch(`/api/finance/pnl${qs ? `?${qs}` : ""}`, {
+          cache: "no-store",
+          signal,
+        });
+        if (response.ok) {
+          const data = await response.json();
+          if (data) setPnl(data);
+        }
+      } catch (error: unknown) {
+        if ((error as { name?: string })?.name !== "AbortError") {
+          // Non-fatal
+        }
+      } finally {
+        if (!signal?.aborted) setPnlLoading(false);
+      }
+    },
+    [department, activeDateRange.startDate, activeDateRange.endDate],
+  );
+
+  const fetchExceptionHistory = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const params = new URLSearchParams();
+        if (debouncedHistoryResolver.trim()) {
+          params.set("resolver", debouncedHistoryResolver.trim());
+        }
+        if (historySource !== "all") params.set("source", historySource);
+        if (historyFrom) params.set("from", historyFrom);
+        if (historyTo) params.set("to", historyTo);
+        const response = await fetch(`/api/finance/exceptions?${params}`, {
+          cache: "no-store",
+          signal,
+        });
+        if (response.ok) setExceptionHistory(await response.json());
+      } catch (error: unknown) {
+        if ((error as { name?: string })?.name !== "AbortError") {
+          // Non-fatal
+        }
+      }
+    },
+    [debouncedHistoryResolver, historySource, historyFrom, historyTo],
+  );
 
   useEffect(() => {
-    fetch("/api/finance/access", { cache: "no-store" })
+    const controller = new AbortController();
+    fetch("/api/finance/access", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then((response) => (response.ok ? response.json() : null))
       .then((data) => data && setAuthority(data))
       .catch(() => undefined);
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    void loadExceptionHistory();
-  }, [historyResolver, historySource, historyFrom, historyTo]);
+    const controller = new AbortController();
+    void fetchExceptionHistory(controller.signal);
+    return () => controller.abort();
+  }, [fetchExceptionHistory]);
 
-    const loadTransactions = async () => {
-  setLoading(true);
-  try {
-  const params = new URLSearchParams({ limit: "1000" });
-  if (source !== "all") params.set("source", source);
-  if (discountMenuItem.trim()) params.set("menuItem", discountMenuItem.trim());
-  if (discountStaff.trim()) params.set("staff", discountStaff.trim());
-  if (minDiscount) params.set("minDiscount", minDiscount);
-  if (maxDiscount) params.set("maxDiscount", maxDiscount);
-  const response = await fetch(
-    `/api/transactions?${params.toString()}`,
-        { cache: "no-store" },
-      );
-      if (response.ok) {
-        const data = await response.json();
-        setTransactions(Array.isArray(data) ? data : (data.transactions ?? []));
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchTransactions(controller.signal, false);
+    return () => controller.abort();
+  }, [fetchTransactions]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchPnl(controller.signal, false);
+    return () => controller.abort();
+  }, [fetchPnl]);
+
+  // Single coordinated visibility-aware background poll (30s) instead of separate uncoordinated 15s timers.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void Promise.all([
+          fetchTransactions(undefined, true),
+          fetchPnl(undefined, true),
+        ]);
       }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void loadTransactions();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadTransactions();
-    }, 15000);
+    }, 30000);
     return () => window.clearInterval(timer);
-  }, [source, discountMenuItem, discountStaff, minDiscount, maxDiscount]);
+  }, [fetchTransactions, fetchPnl]);
 
-  useEffect(() => {
-    if (!selectedDepartment) {
-      setDepartmentTransactions([]);
-      return;
-    }
-    let cancelled = false;
-    setDepartmentTransactionsLoading(true);
-    fetch(`/api/transactions?limit=1000&source=${selectedDepartment}`, { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : []))
-      .then((data) => {
-        if (!cancelled) setDepartmentTransactions(Array.isArray(data) ? data : data.transactions ?? []);
-      })
-      .catch(() => {
-        if (!cancelled) setDepartmentTransactions([]);
-      })
-      .finally(() => {
-        if (!cancelled) setDepartmentTransactionsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedDepartment]);
+  const handleRefreshAll = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+    void Promise.all([
+      fetchTransactions(undefined, false),
+      fetchPnl(undefined, false),
+      fetchExceptionHistory(undefined),
+    ]);
+  }, [fetchTransactions, fetchPnl, fetchExceptionHistory]);
 
-  useEffect(() => {
-    const loadPnl = () => {
-      setPnlLoading(true);
-      fetch(
-        `/api/finance/pnl${department !== "all" ? `?department=${department}` : ""}`,
-        { cache: "no-store" },
-      )
-        .then((response) => (response.ok ? response.json() : null))
-        .then((data) => data && setPnl(data))
-        .catch(() => undefined)
-        .finally(() => setPnlLoading(false));
-    };
-    loadPnl();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") loadPnl();
-    }, 15000);
-    return () => window.clearInterval(timer);
-  }, [department]);
+  const handleGymUpdated = useCallback(() => {
+    void Promise.all([
+      fetchTransactions(undefined, true),
+      fetchPnl(undefined, true),
+    ]);
+  }, [fetchTransactions, fetchPnl]);
 
   const totals = useMemo(() => {
-    const refunded = transactions.filter((item) => isRefundEntry(item));
-    const completed = transactions.filter(
-      (item) =>
-        !isRefundEntry(item) &&
-        ["completed", "succeeded", "success", "paid", "posted"].includes(item.status.toLowerCase()),
-    );
-    return {
-      gross: completed.reduce((sum, item) => sum + Number(item.amount || 0), 0),
-      refundValue: refunded.reduce(
-        (sum, item) => sum + Math.abs(Number(item.amount || 0)),
-        0,
-      ),
-      count: completed.length,
-      refunds: refunded.length,
-    };
+    let gross = 0;
+    let refundValue = 0;
+    let count = 0;
+    let refunds = 0;
+    for (const item of transactions) {
+      if (isRefundEntry(item)) {
+        refunds += 1;
+        refundValue += Math.abs(Number(item.amount || 0));
+      } else if (
+        ["completed", "succeeded", "success", "paid", "posted"].includes(
+          item.status.toLowerCase(),
+        )
+      ) {
+        count += 1;
+        gross += Number(item.amount || 0);
+      }
+    }
+    return { gross, refundValue, count, refunds };
   }, [transactions]);
 
   const refundLogs = useMemo(() => {
     const allRefunds = transactions.filter((item) => isRefundEntry(item));
     if (refundDeptFilter === "all") return allRefunds;
-    return allRefunds.filter((item) => classifyTransaction(item) === refundDeptFilter);
+    return allRefunds.filter(
+      (item) => classifyTransaction(item) === refundDeptFilter,
+    );
   }, [transactions, refundDeptFilter]);
+
+  const filteredTransactions = useMemo(
+    () => filterTransactionsBySearch(transactions, txSearch),
+    [transactions, txSearch],
+  );
+
+  useEffect(() => {
+    setTxPage(1);
+  }, [
+    txSearch,
+    txPageSize,
+    source,
+    datePreset,
+    customStartDate,
+    customEndDate,
+    debouncedMenuItem,
+    debouncedStaff,
+    debouncedMinDiscount,
+    debouncedMaxDiscount,
+  ]);
+
+  const txTotalPages = Math.max(
+    1,
+    Math.ceil(filteredTransactions.length / txPageSize),
+  );
+  const safeTxPage = Math.min(txPage, txTotalPages);
+
+  // Format heavy strings once per rendered row on the current page instead of during render loops.
+  const visibleTransactionRows = useMemo(() => {
+    const start = (safeTxPage - 1) * txPageSize;
+    return filteredTransactions.slice(start, start + txPageSize).map((item) => {
+      const metadata = item.metadata ?? {};
+      const itemSource =
+        typeof metadata.source === "string" ? metadata.source : "unclassified";
+      const isRefund = isRefundEntry(item);
+      return {
+        item,
+        isRefund,
+        sourceLabel: isRefund
+          ? `Refund (${transactionDestination(item)})`
+          : itemSource.replaceAll("_", " "),
+        details: formatTransactionItems(item),
+        performedBy: actorName(item, "performed"),
+        approvedBy: actorName(item, "approved"),
+      };
+    });
+  }, [filteredTransactions, safeTxPage, txPageSize]);
 
   const resolveException = async (transactionId: string) => {
     if (resolutionReason.trim().length < 10 || resolutionSaving) return;
@@ -369,129 +413,15 @@ export default function FinancePage() {
       setResolvingException(null);
       setResolutionReason("");
       setResolutionSource("shared");
-      const refreshed = await fetch(
-        `/api/finance/pnl${department !== "all" ? `?department=${department}` : ""}`,
-        { cache: "no-store" },
-      );
-      if (refreshed.ok) setPnl(await refreshed.json());
+      await Promise.all([
+        fetchPnl(undefined, true),
+        fetchExceptionHistory(undefined),
+      ]);
     } else {
       const payload = await response.json().catch(() => null);
       setResolutionError(payload?.error || "Unable to save classification.");
     }
     setResolutionSaving(false);
-  };
-
-  const exportExcel = (departmentFilter?: DepartmentResult["department"]) => {
-    const exportTransactions = departmentFilter
-      ? transactions.filter((item) => {
-          return departmentFilter ? classifyTransaction(item) === departmentFilter : true;
-        })
-      : transactions;
-    const rows = [
-      [
-        "Transaction",
-        "Amount",
-        "Currency",
-        "Status",
-        "Payment Method",
-        "Source",
-        "Department",
-        "Items / Order Details",
-        "Initiated By",
-        "Initiator Role",
-        "Approved By",
-        "Approver Role",
-        "Event ID",
-        "Quote ID",
-        "Created",
-      ],
-      ...exportTransactions.map((item) => [
-        item.transaction_id ?? "",
-        String(item.amount),
-        String((item as Transaction & { currency?: string }).currency ?? "GHS"),
-        item.status,
-        item.payment_method ?? "",
-        String(item.metadata?.source ?? item.metadata?.department ?? ""),
-        String(
-          item.metadata?.departmentLabel ??
-            (item.metadata?.department === "event" ? "Event Organization" : ""),
-        ),
-        formatTransactionItems(item),
-        item.performed_by_account_name ?? item.performed_by_name ?? item.performed_by_email ?? "",
-        item.performed_by_role ?? "",
-        item.approved_by_name ?? item.approved_by_email ?? "",
-        item.approved_by_role ?? "",
-        String(item.metadata?.eventId ?? item.metadata?.event_id ?? ""),
-        String(item.metadata?.quoteId ?? item.metadata?.quote_id ?? ""),
-        item.created_at,
-      ]),
-    ];
-    const escape = (value: string) =>
-      value
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
-    const table = `<table><thead><tr>${rows[0].map((cell) => `<th>${escape(cell)}</th>`).join("")}</tr></thead><tbody>${rows
-      .slice(1)
-      .map(
-        (row) =>
-          `<tr>${row.map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`,
-      )
-      .join("")}</tbody></table>`;
-    const blob = new Blob(
-      [
-        `<html><head><meta charset="utf-8"><style>table{border-collapse:collapse}th,td{border:1px solid #999;padding:6px;text-align:left}</style></head><body>${table}</body></html>`,
-      ],
-      { type: "application/vnd.ms-excel" },
-    );
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `finance-transactions-${new Date().toISOString().slice(0, 10)}.xls`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const exportCsv = () => {
-    const rows = [
-      [
-        "Transaction",
-        "Amount",
-        "Status",
-        "Payment Method",
-        "Source",
-        "Event ID",
-        "Quote ID",
-        "Created",
-      ],
-      ...transactions.map((item) => [
-        item.transaction_id ?? "",
-        String(item.amount),
-        item.status,
-        item.payment_method ?? "",
-        String(item.metadata?.source ?? ""),
-        String(item.metadata?.eventId ?? item.metadata?.event_id ?? ""),
-        String(item.metadata?.quoteId ?? item.metadata?.quote_id ?? ""),
-        item.created_at,
-      ]),
-    ];
-    const blob = new Blob(
-      [
-        rows
-          .map((row) =>
-            row.map((value) => `"${value.replaceAll('"', '""')}"`).join(","),
-          )
-          .join("\n"),
-      ],
-      { type: "text/csv" },
-    );
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `finance-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
-    anchor.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -507,7 +437,10 @@ export default function FinancePage() {
               aria-label="Back to dashboard"
             >
               <Link href="/">
-                <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+                <ArrowLeft
+                  className="h-4 w-4 text-orange-600 dark:text-orange-400"
+                  aria-hidden="true"
+                />
               </Link>
             </Button>
             <LogoDisplay size="sm" />
@@ -521,6 +454,42 @@ export default function FinancePage() {
             </div>
           </div>
           <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+            <Select
+              value={datePreset}
+              onValueChange={(value) => setDatePreset(value as DatePreset)}
+            >
+              <SelectTrigger
+                className="w-full sm:w-[140px]"
+                aria-label="Reporting period"
+              >
+                <SelectValue placeholder="All time" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All time</SelectItem>
+                <SelectItem value="today">Today</SelectItem>
+                <SelectItem value="7d">Last 7 days</SelectItem>
+                <SelectItem value="30d">Last 30 days</SelectItem>
+                <SelectItem value="custom">Custom range</SelectItem>
+              </SelectContent>
+            </Select>
+            {datePreset === "custom" && (
+              <>
+                <input
+                  type="date"
+                  value={customStartDate}
+                  onChange={(e) => setCustomStartDate(e.target.value)}
+                  aria-label="Report start date"
+                  className="h-10 rounded-md border bg-background px-2.5 text-sm"
+                />
+                <input
+                  type="date"
+                  value={customEndDate}
+                  onChange={(e) => setCustomEndDate(e.target.value)}
+                  aria-label="Report end date"
+                  className="h-10 rounded-md border bg-background px-2.5 text-sm"
+                />
+              </>
+            )}
             <Select value={source} onValueChange={setSource}>
               <SelectTrigger
                 className="w-full sm:w-[150px]"
@@ -541,7 +510,7 @@ export default function FinancePage() {
             </Select>
             <Select value={department} onValueChange={setDepartment}>
               <SelectTrigger
-                className="w-full sm:w-[170px]"
+                className="w-full sm:w-[165px]"
                 aria-label="Profit and loss department"
               >
                 <SelectValue placeholder="All departments" />
@@ -558,182 +527,62 @@ export default function FinancePage() {
             </Select>
             <Button
               variant="outline"
-              onClick={() => void loadTransactions()}
-              disabled={loading}
+              onClick={handleRefreshAll}
+              disabled={loading || pnlLoading}
               aria-label="Refresh finance transactions"
+              title={
+                lastSyncedAt
+                  ? `Last synced at ${lastSyncedAt.toLocaleTimeString()}`
+                  : "Refresh finance data"
+              }
             >
-              <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />{" "}
+              <RefreshCw
+                className={`mr-2 h-4 w-4 ${loading || pnlLoading ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
               Refresh
             </Button>
             <Button asChild variant="outline">
               <Link href="/expenses">Operating expenses</Link>
             </Button>
             <Button
-              onClick={() => exportExcel()}
-              disabled={!transactions.length}
+              onClick={() => exportTransactionsToExcel(filteredTransactions)}
+              disabled={filteredTransactions.length === 0}
             >
               <Download className="mr-2 h-4 w-4" aria-hidden="true" /> Export
               Excel
             </Button>
           </div>
         </header>
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 p-3 sm:gap-6 sm:p-4 lg:p-8">
+
+        <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-3 sm:p-4 lg:p-8">
+          {/* Compact quick-links strip so Profit and loss by business area stays immediately above the fold */}
           <section
             aria-labelledby="finance-areas-heading"
-            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5"
+            className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5"
           >
             <h2 id="finance-areas-heading" className="sr-only">
               Finance areas
             </h2>
-            <Card className="flex min-h-[250px] flex-col">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Reconciliation</CardTitle>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Review completed sales, refunds, and payment methods to
-                  confirm reported revenue.
-                </p>
-              </CardHeader>
-              <CardContent className="mt-auto pt-0">
-                <Button asChild variant="link" className="h-auto p-0">
-                  <Link href="#transactions">Open reconciliation</Link>
-                </Button>
-              </CardContent>
-            </Card>
-            <Card className="flex min-h-[250px] flex-col">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Operating expenses</CardTitle>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Submit and track electricity, repairs, supplies, and other
-                  approved business costs.
-                </p>
-              </CardHeader>
-              <CardContent className="mt-auto pt-0">
-                <Button asChild variant="link" className="h-auto p-0">
-                  <Link href="/expenses">Open expense register</Link>
-                </Button>
-              </CardContent>
-            </Card>
-            <Card className="flex min-h-[250px] flex-col">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">
-                  Payroll &amp; compensation
-                </CardTitle>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Maintain recurring staff pay profiles used for payroll
-                  preparation and review.
-                </p>
-              </CardHeader>
-              <CardContent className="mt-auto pt-0">
-                <Button asChild variant="link" className="h-auto p-0">
-                  <Link href="/payroll">Open payroll</Link>
-                </Button>
-              </CardContent>
-            </Card>
-            <Card className="flex min-h-[250px] flex-col">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Payables</CardTitle>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Track approved supplier and service obligations without
-                  duplicating purchase orders.
-                </p>
-              </CardHeader>
-              <CardContent className="mt-auto pt-0">
-                <Button asChild variant="link" className="h-auto p-0">
-                  <Link href="/inventory">View procurement</Link>
-                </Button>
-              </CardContent>
-            </Card>
-            <Card className="flex min-h-[250px] flex-col">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Reports</CardTitle>
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  Compare hotel, restaurant, and shared costs against revenue
-                  and payment activity.
-                </p>
-              </CardHeader>
-              <CardContent className="mt-auto pt-0">
-                <Button asChild variant="link" className="h-auto p-0">
-                  <Link href="/reports">Open reports</Link>
-                </Button>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
-                    </p>
-                  </div>
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/refunds">Open Refund Management</Link>
-                  </Button>
+            {FINANCE_AREAS.map((area) => (
+              <Link
+                key={area.title}
+                href={area.href}
+                className="group flex flex-col justify-between rounded-xl border bg-card/90 px-3.5 py-2.5 shadow-sm transition hover:border-primary hover:bg-card"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">{area.title}</span>
+                  <span className="text-xs font-medium text-primary group-hover:underline">
+                    {area.cta}
+                  </span>
                 </div>
-                <div className="flex flex-wrap gap-2 pt-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={refundDeptFilter === "all" ? "default" : "outline"}
-                    onClick={() => setRefundDeptFilter("all")}
-                  >
-                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
-                  </Button>
-                  {(pnl?.departments ?? []).map((dept) => (
-                    <Button
-                      key={dept.department}
-                      type="button"
-                      size="sm"
-                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
-                      onClick={() => setRefundDeptFilter(dept.department)}
-                    >
-                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
-                    </Button>
-                  ))}
-                </div>
-              </CardHeader>
-              <CardContent>
-                {refundLogs.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
-                  </p>
-                ) : (
-                  <div className="max-h-64 overflow-auto">
-                    <table className="w-full min-w-[780px] text-sm">
-                      <thead>
-                        <tr className="border-b text-left">
-                          <th className="p-2.5">Reference</th>
-                          <th className="p-2.5">Business Area</th>
-                          <th className="p-2.5">Item / Order &amp; Reason</th>
-                          <th className="p-2.5">Method</th>
-                          <th className="p-2.5">Deducted</th>
-                          <th className="p-2.5">Confirmed by</th>
-                          <th className="p-2.5">Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {refundLogs.slice(0, 100).map((item, idx) => (
-                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
-                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
-                            <td className="p-2.5">{transactionDestination(item)}</td>
-                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
-                              {formatTransactionItems(item)}
-                            </td>
-                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
-                            <td className="p-2.5 font-semibold text-destructive">
-                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
-                            </td>
-                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
-                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {area.summary}
+                </p>
+              </Link>
+            ))}
           </section>
+
           {authority?.actingAuthority && (
             <Alert className="border-border bg-muted/50">
               <AlertTitle>Acting Finance Authority</AlertTitle>
@@ -744,22 +593,8 @@ export default function FinancePage() {
               </AlertDescription>
             </Alert>
           )}
+
           <section aria-labelledby="pnl-heading" className="space-y-4">
-            <div className="rounded-lg border border-primary/20 bg-primary/5 p-4 text-foreground">
-              <p className="text-sm font-semibold">Finance terms at a glance</p>
-              <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                <span className="font-semibold">Gross Value</span> is sales
-                before waivers.{" "}
-                <span className="font-semibold">Complimentary</span> is the
-                value waived.{" "}
-                <span className="font-semibold">Net Collected</span> is cash
-                received. <span className="font-semibold">Cost</span> is the
-                operational cost consumed.{" "}
-                <span className="font-semibold">Net Impact</span> is net
-                collected minus cost. Stock is deducted by the fulfilled
-                operational order, not by Finance.
-              </p>
-            </div>
             <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <p className="text-sm font-medium text-primary">
@@ -772,67 +607,90 @@ export default function FinancePage() {
                   Profit and loss by business area
                 </h2>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Revenue minus approved expenses and processed payroll.
-              </p>
+              <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                <span>Revenue minus approved expenses and processed payroll.</span>
+                {lastSyncedAt && (
+                  <span className="rounded-md bg-background/80 px-2 py-0.5 font-medium">
+                    Synced {lastSyncedAt.toLocaleTimeString()}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {(pnl?.departments ?? []).map((item) => (
-                <Card
-                  key={item.department}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => setSelectedDepartment(item.department)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ")
-                      setSelectedDepartment(item.department);
-                  }}
-                  className="cursor-pointer overflow-hidden transition hover:border-primary hover:shadow-md"
-                >
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-base">
-                      {departmentLabels[item.department]}
-                    </CardTitle>
-                    <p className="text-xs text-muted-foreground">
-                      {item.margin.toFixed(1)}% margin · View transactions
-                    </p>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <p className="text-2xl font-bold">
-                      GHS {item.profit.toFixed(2)}
-                    </p>
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Net Rev GHS {item.revenue.toFixed(2)}</span>
-                      <span>Costs GHS {item.expense.toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-[11px] text-muted-foreground">
-                      <span>Gross GHS {item.grossRevenue.toFixed(2)}</span>
-                      <span className={item.refundAmount > 0 ? "font-medium text-destructive" : ""}>
-                        Refunds -GHS {item.refundAmount.toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={`h-full ${item.profit >= 0 ? "bg-primary" : "bg-destructive"}`}
-                        style={{
-                          width: `${Math.min(Math.max(item.revenue ? Math.abs(item.profit / item.revenue) * 100 : 0, 0), 100)}%`,
-                        }}
-                      />
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+
+            {pnlLoading && !pnl ? (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, index) => (
+                  <Card key={index} className="h-36 animate-pulse bg-card/60" />
+                ))}
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {(pnl?.departments ?? []).map((item) => (
+                  <Card
+                    key={item.department}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedDepartment(item.department)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        setSelectedDepartment(item.department);
+                      }
+                    }}
+                    className="cursor-pointer overflow-hidden transition hover:border-primary hover:shadow-md"
+                  >
+                    <CardHeader className="pb-2">
+                      <CardTitle className="text-base">
+                        {departmentLabels[item.department]}
+                      </CardTitle>
+                      <p className="text-xs text-muted-foreground">
+                        {item.margin.toFixed(1)}% margin · View transactions
+                      </p>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      <p className="text-2xl font-bold">
+                        GHS {item.profit.toFixed(2)}
+                      </p>
+                      <div className="flex justify-between text-xs text-muted-foreground">
+                        <span>Net Rev GHS {item.revenue.toFixed(2)}</span>
+                        <span>Costs GHS {item.expense.toFixed(2)}</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-muted-foreground">
+                        <span>Gross GHS {item.grossRevenue.toFixed(2)}</span>
+                        <span
+                          className={
+                            item.refundAmount > 0
+                              ? "font-medium text-destructive"
+                              : ""
+                          }
+                        >
+                          Refunds -GHS {item.refundAmount.toFixed(2)}
+                        </span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={`h-full ${item.profit >= 0 ? "bg-primary" : "bg-destructive"}`}
+                          style={{
+                            width: `${Math.min(Math.max(item.revenue ? Math.abs(item.profit / item.revenue) * 100 : 0, 0), 100)}%`,
+                          }}
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            )}
+
             <Card>
-              <CardHeader>
-                <CardTitle>Consolidated P&L</CardTitle>
+              <CardHeader className="pb-3">
+                <CardTitle>Consolidated P&amp;L</CardTitle>
                 <p className="text-sm text-muted-foreground">
                   Use this view for management decisions; reconciliation remains
                   in the transaction register below.
                 </p>
               </CardHeader>
               <CardContent>
-                {pnlLoading ? (
+                {pnlLoading && !pnl ? (
                   <p className="text-sm text-muted-foreground">
                     Calculating departmental results...
                   </p>
@@ -887,88 +745,39 @@ export default function FinancePage() {
                 )}
               </CardContent>
             </Card>
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
-                    </p>
-                  </div>
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/refunds">Open Refund Management</Link>
-                  </Button>
-                </div>
-                <div className="flex flex-wrap gap-2 pt-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={refundDeptFilter === "all" ? "default" : "outline"}
-                    onClick={() => setRefundDeptFilter("all")}
-                  >
-                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
-                  </Button>
-                  {(pnl?.departments ?? []).map((dept) => (
-                    <Button
-                      key={dept.department}
-                      type="button"
-                      size="sm"
-                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
-                      onClick={() => setRefundDeptFilter(dept.department)}
-                    >
-                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
-                    </Button>
-                  ))}
-                </div>
-              </CardHeader>
-              <CardContent>
-                {refundLogs.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
-                  </p>
-                ) : (
-                  <div className="max-h-64 overflow-auto">
-                    <table className="w-full min-w-[780px] text-sm">
-                      <thead>
-                        <tr className="border-b text-left">
-                          <th className="p-2.5">Reference</th>
-                          <th className="p-2.5">Business Area</th>
-                          <th className="p-2.5">Item / Order &amp; Reason</th>
-                          <th className="p-2.5">Method</th>
-                          <th className="p-2.5">Deducted</th>
-                          <th className="p-2.5">Confirmed by</th>
-                          <th className="p-2.5">Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {refundLogs.slice(0, 100).map((item, idx) => (
-                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
-                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
-                            <td className="p-2.5">{transactionDestination(item)}</td>
-                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
-                              {formatTransactionItems(item)}
-                            </td>
-                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
-                            <td className="p-2.5 font-semibold text-destructive">
-                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
-                            </td>
-                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
-                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+
+            <RefundsDeductionsCard
+              pnl={pnl}
+              refundLogs={refundLogs}
+              refundDeptFilter={refundDeptFilter}
+              onRefundDeptFilterChange={setRefundDeptFilter}
+            />
+
+            <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-5 text-muted-foreground">
+              <span className="font-semibold text-foreground">
+                Finance terms:
+              </span>{" "}
+              <span className="font-medium text-foreground">Gross Value</span>{" "}
+              is sales before waivers ·{" "}
+              <span className="font-medium text-foreground">Complimentary</span>{" "}
+              is waived value ·{" "}
+              <span className="font-medium text-foreground">Net Collected</span>{" "}
+              is cash received ·{" "}
+              <span className="font-medium text-foreground">Cost</span> is
+              operational cost consumed · Stock is deducted by the fulfilled
+              operational order, not by Finance.
+            </div>
           </section>
+
           {(pnl?.exceptions?.length ?? 0) > 0 && (
             <Alert className="border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
               <AlertTitle>Finance classification exceptions</AlertTitle>
               <AlertDescription>
-  These postings still need manual review because no canonical Finance rule matched their source or department metadata. Recognized F0-, VIP authorization, and event-payment postings are mapped automatically and do not appear here. {pnl?.exceptions.length} unresolved exception(s) are available.
+                These postings still need manual review because no canonical
+                Finance rule matched their source or department metadata.
+                Recognized F0-, VIP authorization, and event-payment postings
+                are mapped automatically and do not appear here.{" "}
+                {pnl?.exceptions.length} unresolved exception(s) are available.
               </AlertDescription>
               <div className="mt-3 grid gap-3">
                 {pnl?.exceptions.map((exception) => (
@@ -980,17 +789,39 @@ export default function FinancePage() {
                       <span className="font-medium">
                         {exception.transactionId}
                       </span>
-  <span>
-  GHS {exception.amount.toFixed(2)} · {exception.status}
-  </span>
-  </div>
-  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-  <span>Source: {exception.source ?? "Unknown"}</span>
-  {exception.paymentMethod === "complimentary-waived" && <span>Complimentary waived</span>}
-  {exception.initiatedBy && <span>Initiated by: {typeof exception.initiatedBy === "string" ? exception.initiatedBy : exception.initiatedBy.accountName ?? exception.initiatedBy.name ?? exception.initiatedBy.email ?? "Unknown account"}</span>}
-  {exception.approvedBy && <span>Approved by: {typeof exception.approvedBy === "string" ? exception.approvedBy : exception.approvedBy.accountName ?? exception.approvedBy.name ?? exception.approvedBy.email ?? "Unknown account"}</span>}
-  </div>
-  {resolvingException === exception.transactionId ? (
+                      <span>
+                        GHS {exception.amount.toFixed(2)} · {exception.status}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span>Source: {exception.source ?? "Unknown"}</span>
+                      {exception.paymentMethod === "complimentary-waived" && (
+                        <span>Complimentary waived</span>
+                      )}
+                      {exception.initiatedBy && (
+                        <span>
+                          Initiated by:{" "}
+                          {typeof exception.initiatedBy === "string"
+                            ? exception.initiatedBy
+                            : (exception.initiatedBy.accountName ??
+                              exception.initiatedBy.name ??
+                              exception.initiatedBy.email ??
+                              "Unknown account")}
+                        </span>
+                      )}
+                      {exception.approvedBy && (
+                        <span>
+                          Approved by:{" "}
+                          {typeof exception.approvedBy === "string"
+                            ? exception.approvedBy
+                            : (exception.approvedBy.accountName ??
+                              exception.approvedBy.name ??
+                              exception.approvedBy.email ??
+                              "Unknown account")}
+                        </span>
+                      )}
+                    </div>
+                    {resolvingException === exception.transactionId ? (
                       <div className="mt-3 grid gap-2 sm:grid-cols-[180px_1fr_auto]">
                         <Select
                           value={resolutionSource}
@@ -1009,9 +840,7 @@ export default function FinancePage() {
                             <SelectItem value="event">
                               Event Organization
                             </SelectItem>
-                            <SelectItem value="gym">
-                              Gym &amp; Fitness
-                            </SelectItem>
+                            <SelectItem value="gym">Gym &amp; Fitness</SelectItem>
                             <SelectItem value="shared">
                               Shared / Corporate
                             </SelectItem>
@@ -1031,12 +860,18 @@ export default function FinancePage() {
                           onClick={() =>
                             void resolveException(exception.transactionId ?? "")
                           }
-                          disabled={resolutionReason.trim().length < 10 || resolutionSaving}
+                          disabled={
+                            resolutionReason.trim().length < 10 ||
+                            resolutionSaving
+                          }
                         >
                           {resolutionSaving ? "Saving..." : "Save"}
                         </Button>
                         {resolutionError && (
-                          <p className="text-sm text-destructive sm:col-span-3" role="alert">
+                          <p
+                            className="text-sm text-destructive sm:col-span-3"
+                            role="alert"
+                          >
                             {resolutionError}
                           </p>
                         )}
@@ -1058,7 +893,12 @@ export default function FinancePage() {
               </div>
             </Alert>
           )}
-          <GymFinanceQueuePanel onUpdated={() => void loadTransactions()} />
+
+          <GymFinanceQueuePanel
+            onUpdated={handleGymUpdated}
+            refreshKey={refreshKey}
+          />
+
           <Card aria-labelledby="exception-history-heading">
             <CardHeader>
               <CardTitle id="exception-history-heading">
@@ -1110,9 +950,9 @@ export default function FinancePage() {
                   No resolved classifications match these filters.
                 </p>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="max-h-72 overflow-auto rounded-md border">
                   <table className="w-full min-w-[720px] text-sm">
-                    <thead>
+                    <thead className="sticky top-0 bg-background/95 backdrop-blur">
                       <tr className="border-b text-left">
                         <th className="p-2">Transaction</th>
                         <th className="p-2">Original</th>
@@ -1155,6 +995,7 @@ export default function FinancePage() {
               )}
             </CardContent>
           </Card>
+
           <section aria-labelledby="people-costs-heading" className="space-y-4">
             <div>
               <p className="text-sm font-medium text-primary">
@@ -1171,86 +1012,11 @@ export default function FinancePage() {
                 rewards.
               </p>
             </div>
-            <StaffRewardsPanel />
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
-                    </p>
-                  </div>
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/refunds">Open Refund Management</Link>
-                  </Button>
-                </div>
-                <div className="flex flex-wrap gap-2 pt-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={refundDeptFilter === "all" ? "default" : "outline"}
-                    onClick={() => setRefundDeptFilter("all")}
-                  >
-                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
-                  </Button>
-                  {(pnl?.departments ?? []).map((dept) => (
-                    <Button
-                      key={dept.department}
-                      type="button"
-                      size="sm"
-                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
-                      onClick={() => setRefundDeptFilter(dept.department)}
-                    >
-                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
-                    </Button>
-                  ))}
-                </div>
-              </CardHeader>
-              <CardContent>
-                {refundLogs.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
-                  </p>
-                ) : (
-                  <div className="max-h-64 overflow-auto">
-                    <table className="w-full min-w-[780px] text-sm">
-                      <thead>
-                        <tr className="border-b text-left">
-                          <th className="p-2.5">Reference</th>
-                          <th className="p-2.5">Business Area</th>
-                          <th className="p-2.5">Item / Order &amp; Reason</th>
-                          <th className="p-2.5">Method</th>
-                          <th className="p-2.5">Deducted</th>
-                          <th className="p-2.5">Confirmed by</th>
-                          <th className="p-2.5">Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {refundLogs.slice(0, 100).map((item, idx) => (
-                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
-                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
-                            <td className="p-2.5">{transactionDestination(item)}</td>
-                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
-                              {formatTransactionItems(item)}
-                            </td>
-                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
-                            <td className="p-2.5 font-semibold text-destructive">
-                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
-                            </td>
-                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
-                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <StaffRewardsPanel key={refreshKey} />
           </section>
+
           <section
-            className="grid gap-4 sm:grid-cols-3"
+            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
             aria-label="Finance summary"
           >
             <Card>
@@ -1308,292 +1074,273 @@ export default function FinancePage() {
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
-                    <p className="text-sm text-muted-foreground">
-                      Every refund across Hotel, Restaurant, Event Organization, Gym &amp; Fitness, Shared Event, and Shared / Corporate is deducted from its originating business area and logged below.
-                    </p>
-                  </div>
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/refunds">Open Refund Management</Link>
-                  </Button>
+          </section>
+
+          <Card id="transactions">
+            <CardHeader className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-2">
+                    <CreditCard
+                      className="h-5 w-5 text-primary"
+                      aria-hidden="true"
+                    />
+                    Recent transactions
+                    <span className="text-xs font-normal text-muted-foreground">
+                      ({filteredTransactions.length} matching)
+                    </span>
+                  </CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    Immutable transaction and discount audit log.
+                  </p>
                 </div>
-                <div className="flex flex-wrap gap-2 pt-2">
+                <div className="flex items-center gap-2">
                   <Button
                     type="button"
                     size="sm"
-                    variant={refundDeptFilter === "all" ? "default" : "outline"}
-                    onClick={() => setRefundDeptFilter("all")}
+                    variant="outline"
+                    onClick={() => exportTransactionsToCsv(filteredTransactions)}
+                    disabled={filteredTransactions.length === 0}
                   >
-                    All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
+                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                    Export CSV
                   </Button>
-                  {(pnl?.departments ?? []).map((dept) => (
-                    <Button
-                      key={dept.department}
-                      type="button"
-                      size="sm"
-                      variant={refundDeptFilter === dept.department ? "default" : "outline"}
-                      onClick={() => setRefundDeptFilter(dept.department)}
-                    >
-                      {departmentLabels[dept.department]} (-GHS {dept.refundAmount.toFixed(2)})
-                    </Button>
-                  ))}
                 </div>
-              </CardHeader>
-              <CardContent>
-                {refundLogs.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No refunds have been deducted in {refundDeptFilter === "all" ? "any business area" : departmentLabels[refundDeptFilter]} yet.
-                  </p>
-                ) : (
-                  <div className="max-h-64 overflow-auto">
-                    <table className="w-full min-w-[780px] text-sm">
-                      <thead>
-                        <tr className="border-b text-left">
-                          <th className="p-2.5">Reference</th>
-                          <th className="p-2.5">Business Area</th>
-                          <th className="p-2.5">Item / Order &amp; Reason</th>
-                          <th className="p-2.5">Method</th>
-                          <th className="p-2.5">Deducted</th>
-                          <th className="p-2.5">Confirmed by</th>
-                          <th className="p-2.5">Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {refundLogs.slice(0, 100).map((item, idx) => (
-                          <tr key={`${item.transaction_id ?? item.created_at}-${idx}`} className="border-b last:border-0">
-                            <td className="p-2.5 font-medium">{item.transaction_id ?? "—"}</td>
-                            <td className="p-2.5">{transactionDestination(item)}</td>
-                            <td className="max-w-[280px] p-2.5 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
-                              {formatTransactionItems(item)}
-                            </td>
-                            <td className="p-2.5 capitalize">{item.payment_method ?? "—"}</td>
-                            <td className="p-2.5 font-semibold text-destructive">
-                              - GHS {Math.abs(Number(item.amount || 0)).toFixed(2)}
-                            </td>
-                            <td className="p-2.5">{actorName(item, "approved") !== "—" ? actorName(item, "approved") : actorName(item, "performed")}</td>
-                            <td className="p-2.5">{new Date(item.created_at).toLocaleString()}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </section>
-          <Card id="transactions">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <CreditCard
-                  className="h-5 w-5 text-primary"
-                  aria-hidden="true"
-                />{" "}
-                Recent transactions
-  </CardTitle>
-  <p className="text-sm text-muted-foreground">Immutable transaction and discount audit log.</p>
-  <div className="grid gap-2 pt-3 sm:grid-cols-2 lg:grid-cols-4">
-    <Input aria-label="Filter by menu item" placeholder="Menu item" value={discountMenuItem} onChange={(event) => setDiscountMenuItem(event.target.value)} />
-    <Input aria-label="Filter by staff member" placeholder="Staff member or email" value={discountStaff} onChange={(event) => setDiscountStaff(event.target.value)} />
-    <Input aria-label="Minimum discount" type="number" min="0" step="0.01" placeholder="Min discount (GHS)" value={minDiscount} onChange={(event) => setMinDiscount(event.target.value)} />
-    <Input aria-label="Maximum discount" type="number" min="0" step="0.01" placeholder="Max discount (GHS)" value={maxDiscount} onChange={(event) => setMaxDiscount(event.target.value)} />
-  </div>
-  </CardHeader>
-  <CardContent>
-  {loading ? (
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    aria-label="Quick search ledger"
+                    placeholder="Quick search ref, guest, room..."
+                    value={txSearch}
+                    onChange={(event) => setTxSearch(event.target.value)}
+                    className="pl-8"
+                  />
+                </div>
+                <Input
+                  aria-label="Filter by menu item"
+                  placeholder="Menu item"
+                  value={discountMenuItem}
+                  onChange={(event) => setDiscountMenuItem(event.target.value)}
+                />
+                <Input
+                  aria-label="Filter by staff member"
+                  placeholder="Staff member or email"
+                  value={discountStaff}
+                  onChange={(event) => setDiscountStaff(event.target.value)}
+                />
+                <Input
+                  aria-label="Minimum discount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Min discount (GHS)"
+                  value={minDiscount}
+                  onChange={(event) => setMinDiscount(event.target.value)}
+                />
+                <Input
+                  aria-label="Maximum discount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Max discount (GHS)"
+                  value={maxDiscount}
+                  onChange={(event) => setMaxDiscount(event.target.value)}
+                />
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {loading && transactions.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Loading transactions...
                 </p>
-              ) : transactions.length === 0 ? (
+              ) : filteredTransactions.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No transactions found.
                 </p>
               ) : (
-              <div className="max-h-[18rem] overflow-auto scrollbar-hide">
-                <table className="w-full min-w-[760px] text-sm">
-                    <thead>
-                      <tr className="border-b text-left">
-                        <th className="p-3">Transaction</th>
-                        <th className="p-3">Source</th>
-                        <th className="p-3">Items / Details</th>
-                        <th className="p-3">Amount</th>
-                        <th className="p-3">Discount</th>
-                        <th className="p-3">Status</th>
-                        <th className="p-3">Method</th>
-                        <th className="p-3">Initiated by</th>
-                        <th className="p-3">Approved by</th>
-                        <th className="p-3">Created</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {transactions.slice(0, 100).map((item, index) => {
-                        const metadata = item.metadata ?? {};
-                        const itemSource =
-                          typeof metadata.source === "string"
-                            ? metadata.source
-                            : "unclassified";
-                        const isRefund = isRefundEntry(item);
-                        return (
-                          <tr
-                            className="border-b last:border-0"
-                            key={
-                              item.transaction_id ??
-                              `${item.created_at}-${index}`
-                            }
-                          >
-                            <td className="p-3 font-medium">
-                              {item.transaction_id ?? "—"}
-                            </td>
-                            <td className="p-3 capitalize">
-                              {isRefund
-                                ? `Refund (${transactionDestination(item)})`
-                                : itemSource.replaceAll("_", " ")}
-                            </td>
-                            <td className="max-w-[240px] truncate p-3 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
-                              {formatTransactionItems(item)}
-                            </td>
-                            <td
-                              className={`p-3 ${isRefund ? "text-destructive" : ""}`}
+                <>
+                  <div className="max-h-[24rem] overflow-auto rounded-md border">
+                    <table className="w-full min-w-[760px] text-sm">
+                      <thead className="sticky top-0 bg-background/95 backdrop-blur">
+                        <tr className="border-b text-left">
+                          <th className="p-3">Transaction</th>
+                          <th className="p-3">Source</th>
+                          <th className="p-3">Items / Details</th>
+                          <th className="p-3">Amount</th>
+                          <th className="p-3">Discount</th>
+                          <th className="p-3">Status</th>
+                          <th className="p-3">Method</th>
+                          <th className="p-3">Initiated by</th>
+                          <th className="p-3">Approved by</th>
+                          <th className="p-3">Created</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleTransactionRows.map(
+                          (
+                            {
+                              item,
+                              isRefund,
+                              sourceLabel,
+                              details,
+                              performedBy,
+                              approvedBy,
+                            },
+                            index,
+                          ) => (
+                            <tr
+                              className="border-b last:border-0"
+                              key={
+                                item.transaction_id ??
+                                `${item.created_at}-${index}`
+                              }
                             >
-                              {isRefund ? "- " : ""}GHS {Number(item.amount || 0).toFixed(2)}
-                            </td>
-                            <td className="p-3">
-                              {Number(item.discount_count || 0) > 0 ? (
-                                <span className="font-medium text-orange-700 dark:text-orange-300">
-                                  GHS {Number(item.discount_amount || 0).toFixed(2)} ({item.discount_count} item{item.discount_count === 1 ? "" : "s"})
-                                </span>
-                              ) : (
-                                <span className="text-muted-foreground">—</span>
-                              )}
-                            </td>
-                            <td className="p-3 capitalize">{item.status}</td>
-                            <td className="p-3 capitalize">
-                              {item.payment_method === "complimentary-waived" ? "Complimentary waived" : item.payment_method ?? "—"}
-                            </td>
-                            <td className="p-3">
-                              {actorName(item, "performed")}
-                              {item.performed_by_role ? (
-                                <span className="ml-1 text-xs text-muted-foreground">
-                                  ({item.performed_by_role})
-                                </span>
-                              ) : null}
-                            </td>
-                            <td className="p-3">
-                              {actorName(item, "approved")}
-                              {item.approved_by_role ? (
-                                <span className="ml-1 text-xs text-muted-foreground">
-                                  ({item.approved_by_role})
-                                </span>
-                              ) : null}
-                            </td>
-                            <td className="p-3">
-                              {new Date(item.created_at).toLocaleString()}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              <td className="p-3 font-medium">
+                                {item.transaction_id ?? "—"}
+                              </td>
+                              <td className="p-3 capitalize">{sourceLabel}</td>
+                              <td
+                                className="max-w-[240px] truncate p-3 text-xs text-muted-foreground"
+                                title={details}
+                              >
+                                {details}
+                              </td>
+                              <td
+                                className={`p-3 whitespace-nowrap ${isRefund ? "font-semibold text-destructive" : ""}`}
+                              >
+                                {isRefund ? "- " : ""}GHS{" "}
+                                {Number(item.amount || 0).toFixed(2)}
+                              </td>
+                              <td className="p-3">
+                                {Number(item.discount_count || 0) > 0 ? (
+                                  <span className="font-medium text-orange-700 dark:text-orange-300">
+                                    GHS{" "}
+                                    {Number(item.discount_amount || 0).toFixed(
+                                      2,
+                                    )}{" "}
+                                    ({item.discount_count} item
+                                    {item.discount_count === 1 ? "" : "s"})
+                                  </span>
+                                ) : (
+                                  <span className="text-muted-foreground">
+                                    —
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-3 capitalize">{item.status}</td>
+                              <td className="p-3 capitalize">
+                                {item.payment_method === "complimentary-waived"
+                                  ? "Complimentary waived"
+                                  : (item.payment_method ?? "—")}
+                              </td>
+                              <td className="p-3">
+                                {performedBy}
+                                {item.performed_by_role ? (
+                                  <span className="ml-1 text-xs text-muted-foreground">
+                                    ({item.performed_by_role})
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td className="p-3">
+                                {approvedBy}
+                                {item.approved_by_role ? (
+                                  <span className="ml-1 text-xs text-muted-foreground">
+                                    ({item.approved_by_role})
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td className="p-3 whitespace-nowrap">
+                                {new Date(item.created_at).toLocaleString()}
+                              </td>
+                            </tr>
+                          ),
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span>
+                      Showing {(safeTxPage - 1) * txPageSize + 1}–
+                      {Math.min(
+                        safeTxPage * txPageSize,
+                        filteredTransactions.length,
+                      )}{" "}
+                      of {filteredTransactions.length} transactions
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select
+                        value={String(txPageSize)}
+                        onValueChange={(value) => setTxPageSize(Number(value))}
+                      >
+                        <SelectTrigger
+                          className="h-8 w-[105px] text-xs"
+                          aria-label="Rows per page"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="25">25 / page</SelectItem>
+                          <SelectItem value="50">50 / page</SelectItem>
+                          <SelectItem value="100">100 / page</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={safeTxPage <= 1}
+                        onClick={() => setTxPage((p) => Math.max(1, p - 1))}
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        Prev
+                      </Button>
+                      <span>
+                        Page {safeTxPage} / {txTotalPages}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={safeTxPage >= txTotalPages}
+                        onClick={() =>
+                          setTxPage((p) => Math.min(txTotalPages, p + 1))
+                        }
+                      >
+                        Next
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                </>
               )}
             </CardContent>
           </Card>
-          <Dialog
-            open={Boolean(selectedDepartment)}
-            onOpenChange={(open) => !open && setSelectedDepartment(null)}
-          >
-            <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl">
-              <DialogHeader>
-                <DialogTitle>
-                  {selectedDepartment
-                    ? departmentLabels[selectedDepartment]
-                    : "Department"}{" "}
-                  transactions
-                </DialogTitle>
-                <DialogDescription>
-                  Recent postings mapped to this department from the canonical
-                  financial ledger.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="flex justify-end">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    selectedDepartment && exportExcel(selectedDepartment)
-                  }
-                  disabled={!selectedDepartment || !transactions.length}
-                >
-                  <Download className="mr-2 h-4 w-4" /> Download Excel
-                </Button>
-              </div>
-  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
-  <span>Canonical ledger postings: {departmentTransactions.length}</span>
-  <span className="font-semibold">Net revenue GHS {departmentRevenue.toFixed(2)}</span>
-  </div>
-  <div className="max-h-[50vh] overflow-auto rounded-md border">
-  <table className="w-full min-w-[760px] text-sm">
-                  <thead>
-                    <tr className="border-b text-left">
-                      <th className="p-3">Transaction</th>
-                      <th className="p-3">Source</th>
-                      <th className="p-3">Items / Ordered</th>
-                      <th className="p-3">Amount</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3">Performed by</th>
-                      <th className="p-3">Approved by</th>
-                      <th className="p-3">Created</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {departmentTransactionsLoading || departmentTransactions.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="p-6 text-center text-sm text-muted-foreground">
-                          {departmentTransactionsLoading ? "Loading canonical ledger entries…" : "No canonical ledger postings match this department."}
-                        </td>
-                      </tr>
-                    ) : departmentTransactions
-                      .slice(0, 100)
-                      .map((item, index) => (
-                        <tr
-                          className="border-b last:border-0"
-                          key={
-                            item.transaction_id ?? `${item.created_at}-${index}`
-                          }
-                        >
-                          <td className="p-3 font-medium">
-                            {item.transaction_id ?? "—"}
-                          </td>
-                          <td className="p-3">
-                            <div>{String(item.metadata?.source ?? item.source ?? "unclassified").replaceAll("_", " ")}</div>
-                            <div className="text-xs text-muted-foreground">{transactionDestination(item)}</div>
-                          </td>
-                          <td className="max-w-[260px] p-3 text-xs text-muted-foreground" title={formatTransactionItems(item)}>
-                            {formatTransactionItems(item)}
-                          </td>
-                          <td className={`p-3 ${isRefundEntry(item) ? "font-semibold text-destructive" : ""}`}>
-                            {isRefundEntry(item) ? "- " : ""}GHS {Number(item.amount || 0).toFixed(2)}
-                          </td>
-                          <td className="p-3 capitalize">{item.status}</td>
-                          <td className="p-3">
-                            {item.performed_by_account_name ?? item.performed_by_name ?? item.performed_by_email ?? "—"}
-                          </td>
-                          <td className="p-3">
-                            {item.approved_by_account_name ?? item.approved_by_name ?? item.approved_by_email ?? "—"}
-                          </td>
-                          <td className="p-3">
-                            {new Date(item.created_at).toLocaleString()}
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </DialogContent>
-          </Dialog>
+
+          {selectedDepartment && (
+            <DepartmentTransactionsDialog
+              selectedDepartment={selectedDepartment}
+              onClose={() => setSelectedDepartment(null)}
+              allTransactions={transactions}
+              activeSource={source}
+              hasSubFilters={Boolean(
+                debouncedMenuItem.trim() ||
+                  debouncedStaff.trim() ||
+                  debouncedMinDiscount ||
+                  debouncedMaxDiscount,
+              )}
+              startDate={activeDateRange.startDate}
+              endDate={activeDateRange.endDate}
+              onExportExcel={(dept, rows) =>
+                exportTransactionsToExcel(rows, dept)
+              }
+            />
+          )}
+
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <TrendingUp className="h-4 w-4" aria-hidden="true" /> Finance access
             is limited to authorized roles.

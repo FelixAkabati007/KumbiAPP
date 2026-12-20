@@ -33,19 +33,28 @@ interface PendingGymRefund {
   last_name: string;
 }
 
-export function GymFinanceQueuePanel({ onUpdated }: { onUpdated?: () => void }) {
+export function GymFinanceQueuePanel({
+  onUpdated,
+  refreshKey = 0,
+}: {
+  onUpdated?: () => void;
+  refreshKey?: number;
+}) {
   const { toast } = useToast();
   const [payments, setPayments] = useState<PendingGymPayment[]>([]);
   const [refunds, setRefunds] = useState<PendingGymRefund[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadQueue = useCallback(async (silent = false) => {
+  const loadQueue = useCallback(async (silent = false, signal?: AbortSignal) => {
     if (!silent) setLoading(true);
     try {
       const [payRes, refRes] = await Promise.all([
-        fetch("/api/gym/payments", { cache: "no-store" }),
-        fetch("/api/gym/refunds?status=pending_finance_approval", { cache: "no-store" }),
+        fetch("/api/gym/payments", { cache: "no-store", signal }),
+        fetch("/api/gym/refunds?status=pending_finance_approval", {
+          cache: "no-store",
+          signal,
+        }),
       ]);
       if (payRes.ok) {
         const d = await payRes.json();
@@ -63,19 +72,25 @@ export function GymFinanceQueuePanel({ onUpdated }: { onUpdated?: () => void }) 
         setRefunds(d.refunds ?? []);
       }
     } catch {
-      // Non-fatal in background poll
+      // Non-fatal in background poll or abort
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && !signal?.aborted) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadQueue(false);
+    const controller = new AbortController();
+    void loadQueue(refreshKey > 0, controller.signal);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadQueue(true);
-    }, 20000);
-    return () => window.clearInterval(timer);
-  }, [loadQueue]);
+      if (document.visibilityState === "visible") {
+        void loadQueue(true);
+      }
+    }, 30000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [loadQueue, refreshKey]);
 
   async function handlePaymentAction(
     id: string,
@@ -145,18 +160,27 @@ export function GymFinanceQueuePanel({ onUpdated }: { onUpdated?: () => void }) 
 
   return (
     <Card>
-      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-base">
+      <CardHeader
+        className={`flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between ${pendingTotal === 0 && !loading ? "py-3" : ""}`}
+      >
+        <div className="space-y-0.5">
+          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
             <Dumbbell className="h-4 w-4 text-primary" />
             Gym &amp; Fitness Settlements &amp; Refund Approvals
-            {pendingTotal > 0 && (
+            {pendingTotal > 0 ? (
               <Badge className="bg-orange-600 text-white">{pendingTotal} pending</Badge>
-            )}
+            ) : !loading ? (
+              <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                All reconciled
+              </span>
+            ) : null}
           </CardTitle>
-          <CardDescription>
-            Verify bank transfers, reconcile desk Gym collections, and approve Gym refund reversals.
-          </CardDescription>
+          {(pendingTotal > 0 || loading) && (
+            <CardDescription>
+              Verify bank transfers, reconcile desk Gym collections, and approve Gym refund reversals.
+            </CardDescription>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -176,14 +200,10 @@ export function GymFinanceQueuePanel({ onUpdated }: { onUpdated?: () => void }) 
           </Button>
         </div>
       </CardHeader>
+      {(loading || pendingTotal > 0) && (
       <CardContent className="space-y-4">
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading Gym Finance queue...</p>
-        ) : pendingTotal === 0 ? (
-          <div className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-            All Gym &amp; Fitness payments and refund requests are reconciled.
-          </div>
         ) : (
           <div className="space-y-3">
             {payments.map((p) => (
@@ -281,6 +301,7 @@ export function GymFinanceQueuePanel({ onUpdated }: { onUpdated?: () => void }) 
           </div>
         )}
       </CardContent>
+      )}
     </Card>
   );
 }
