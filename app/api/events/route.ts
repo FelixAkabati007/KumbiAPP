@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api-auth";
-import { query } from "@/lib/db";
+import { query, transaction } from "@/lib/db";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { publishRealtime } from "@/lib/realtime";
+import {
+  createEventRefundRequest,
+  voidEventBookingIfSecured,
+} from "@/lib/event-refunds";
+import { getEventNetPaidFromLedger } from "@/lib/financial-ledger";
 
 export async function GET() {
   const { error } = await requirePermission("events");
@@ -11,10 +16,13 @@ export async function GET() {
   const result = await query(`
     SELECT e.id, e.name, e.client_name, e.venue, e.starts_at, e.ends_at, e.guest_count, e.status, e.notes,
       e.receipt_id,
+      e.finance_status,
       COALESCE(e.total_invoiced, 0) AS total_invoiced,
       COALESCE(e.total_paid, 0) AS total_paid,
       COALESCE(e.balance_due, 0) AS balance_due,
       e.secured_at,
+      COALESCE((SELECT SUM(r.amount) FROM event_refund_requests r WHERE r.event_id = e.id AND r.status IN ('pending_finance_approval', 'approved')), 0) AS pending_refund_total,
+      COALESCE((SELECT SUM(l.amount) FROM canonical_financial_ledger l WHERE l.entity_type = 'event' AND l.entity_id = e.id::text AND l.direction = 'debit' AND l.status = 'posted' AND l.source = 'event_refund'), 0) AS refunded_total,
       EXISTS (SELECT 1 FROM event_quotes q WHERE q.event_id = e.id AND q.status IN ('approved', 'accepted')) AS quote_approved,
       EXISTS (SELECT 1 FROM canonical_financial_ledger l WHERE l.entity_type = 'event' AND l.entity_id = e.id::text AND l.status = 'posted') AS finance_posted,
       COALESCE((SELECT SUM(CASE WHEN l.direction = 'credit' THEN l.amount ELSE -l.amount END) FROM canonical_financial_ledger l WHERE l.entity_type = 'event' AND l.entity_id = e.id::text AND l.status = 'posted' AND l.source IN ('event_payment', 'event_refund', 'event_payment_reversal')), 0) AS posted_balance,
@@ -114,6 +122,14 @@ export async function PATCH(request: Request) {
   const body = await request.json();
   const eventId = String(body.eventId ?? "").trim();
   const nextStatus = String(body.status ?? "").trim();
+  const cancellationReason = String(body.cancellationReason ?? body.reason ?? "").trim();
+  const requestRefund = body.requestRefund === true;
+  const requestedRefundAmount =
+    body.refundAmount !== undefined && body.refundAmount !== null
+      ? Number(body.refundAmount)
+      : undefined;
+  const refundMethod = String(body.refundMethod ?? "cash").trim() || "cash";
+
   if (
     !eventId ||
     !Object.prototype.hasOwnProperty.call(allowedTransitions, nextStatus)
@@ -125,50 +141,131 @@ export async function PATCH(request: Request) {
   }
 
   const canonicalNow = await getCanonicalTransactionTimestamp();
-  const current = await query(
-    "SELECT id, status, starts_at, ends_at FROM events WHERE id = $1",
-    [eventId],
-  );
-  const event = current.rows[0];
-  if (!event)
-    return NextResponse.json({ error: "Event not found" }, { status: 404 });
-  if (!allowedTransitions[event.status]?.includes(nextStatus)) {
-    return NextResponse.json(
-      { error: `Cannot move an event from ${event.status} to ${nextStatus}` },
-      { status: 409 },
-    );
-  }
-  if (nextStatus === "completed" && event.ends_at && new Date(event.ends_at) > new Date(canonicalNow)) {
-    return NextResponse.json(
-      { error: "An event can only be completed after its scheduled end" },
-      { status: 400 },
-    );
-  }
-  if (nextStatus === "in_progress" && new Date(event.starts_at) > new Date(canonicalNow)) {
-    return NextResponse.json(
-      { error: "An event cannot be in progress before its scheduled start" },
-      { status: 400 },
-    );
-  }
 
-  const updated = await query(
-    "UPDATE events SET status = $1, updated_at = $3::timestamptz WHERE id = $2 RETURNING id, name, client_name, venue, starts_at, ends_at, guest_count, status, notes, receipt_id",
-    [nextStatus, eventId, canonicalNow],
-  );
-  await query(
-    `INSERT INTO hotel_activity_ledger (event_type, entity_type, entity_id, amount, currency, description, metadata, occurred_at, created_by)
-     VALUES ('status_updated', 'event', $1, 0, 'GHS', $2, $3::jsonb, $5::timestamptz, $4)`,
-    [
-      eventId,
-      `Event status changed to ${nextStatus}`,
-      JSON.stringify({
-        from: event.status,
-        to: nextStatus,
-        source: "event_workspace",
-      }),
-      session.id,
-      canonicalNow,
-    ],
-  );
-  return NextResponse.json({ event: updated.rows[0], changedBy: session.id });
+  try {
+    const txResult = await transaction(async (client) => {
+      const current = await client.query<{
+        id: string;
+        status: string;
+        starts_at: string;
+        ends_at: string | null;
+        total_invoiced: string | number | null;
+        total_paid: string | number | null;
+      }>(
+        "SELECT id, status, starts_at, ends_at, total_invoiced, total_paid FROM events WHERE id = $1 FOR UPDATE",
+        [eventId],
+      );
+      const event = current.rows[0];
+      if (!event) return { notFound: true as const };
+
+      if (!allowedTransitions[event.status]?.includes(nextStatus)) {
+        return {
+          error: `Cannot move an event from ${event.status} to ${nextStatus}`,
+          statusCode: 409 as const,
+        };
+      }
+      if (nextStatus === "completed" && event.ends_at && new Date(event.ends_at) > new Date(canonicalNow)) {
+        return {
+          error: "An event can only be completed after its scheduled end",
+          statusCode: 400 as const,
+        };
+      }
+      if (nextStatus === "in_progress" && new Date(event.starts_at) > new Date(canonicalNow)) {
+        return {
+          error: "An event cannot be in progress before its scheduled start",
+          statusCode: 400 as const,
+        };
+      }
+
+      const updated = await client.query(
+        nextStatus === "cancelled"
+          ? `UPDATE events
+             SET status = $1,
+                 balance_due = 0,
+                 finance_status = CASE WHEN finance_status = 'posted' THEN 'cancelled' ELSE finance_status END,
+                 updated_at = $3::timestamptz
+             WHERE id = $2
+             RETURNING id, name, client_name, venue, starts_at, ends_at, guest_count, status, notes, receipt_id, finance_status, total_invoiced, total_paid, balance_due`
+          : "UPDATE events SET status = $1, updated_at = $3::timestamptz WHERE id = $2 RETURNING id, name, client_name, venue, starts_at, ends_at, guest_count, status, notes, receipt_id, finance_status, total_invoiced, total_paid, balance_due",
+        [nextStatus, eventId, canonicalNow],
+      );
+
+      let createdRefund: Awaited<ReturnType<typeof createEventRefundRequest>> | null = null;
+      if (nextStatus === "cancelled") {
+        await voidEventBookingIfSecured(client, {
+          eventId,
+          totalInvoiced: Number(event.total_invoiced ?? 0),
+          reason: cancellationReason || "Event cancelled",
+          actorId: session.id,
+        });
+
+        const netPaid = await getEventNetPaidFromLedger(client, eventId);
+        if (requestRefund && netPaid > 0.005) {
+          const amountToRefund =
+            requestedRefundAmount !== undefined && Number.isFinite(requestedRefundAmount)
+              ? requestedRefundAmount
+              : netPaid;
+          createdRefund = await createEventRefundRequest(client, {
+            eventId,
+            amount: amountToRefund,
+            reason: cancellationReason || "Event cancelled by client",
+            method: refundMethod,
+            actor: session,
+            notes: `Cancelled via Event Workspace (paid GHS ${netPaid.toFixed(2)})`,
+          });
+        }
+      }
+
+      await client.query(
+        `INSERT INTO hotel_activity_ledger (event_type, entity_type, entity_id, amount, currency, description, metadata, occurred_at, created_by)
+         VALUES ('status_updated', 'event', $1, 0, 'GHS', $2, $3::jsonb, $5::timestamptz, $4)`,
+        [
+          eventId,
+          nextStatus === "cancelled" && cancellationReason
+            ? `Event cancelled (${cancellationReason})`
+            : `Event status changed to ${nextStatus}`,
+          JSON.stringify({
+            from: event.status,
+            to: nextStatus,
+            cancellationReason: cancellationReason || null,
+            refundRequested: Boolean(createdRefund),
+            refundAmount: createdRefund ? Number(createdRefund.eventRefund.amount) : 0,
+            source: "event_workspace",
+          }),
+          session.id,
+          canonicalNow,
+        ],
+      );
+
+      return {
+        event: updated.rows[0],
+        refund: createdRefund?.eventRefund ?? null,
+        refundRequest: createdRefund?.refundRequest ?? null,
+      };
+    });
+
+    if ("notFound" in txResult) {
+      return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    }
+    if ("error" in txResult) {
+      return NextResponse.json({ error: txResult.error }, { status: txResult.statusCode });
+    }
+
+    return NextResponse.json({
+      event: txResult.event,
+      refund: txResult.refund,
+      refundRequest: txResult.refundRequest,
+      changedBy: session.id,
+    });
+  } catch (cause) {
+    const msg = cause instanceof Error ? cause.message : "Unable to update event status";
+    const status = msg === "REFUND_EXCEEDS_AVAILABLE_PAID" || msg === "INVALID_REFUND_AMOUNT" ? 409 : 500;
+    const friendly =
+      msg === "REFUND_EXCEEDS_AVAILABLE_PAID"
+        ? "Requested refund exceeds the remaining net paid amount"
+        : msg === "INVALID_REFUND_AMOUNT"
+          ? "Enter a valid positive refund amount"
+          : msg;
+    return NextResponse.json({ error: friendly }, { status });
+  }
 }

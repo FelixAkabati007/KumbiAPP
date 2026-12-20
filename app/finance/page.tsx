@@ -172,6 +172,7 @@ export default function FinancePage() {
 
   const departmentRevenue = useMemo(
     () => departmentTransactions.reduce((sum, item) => {
+      if (item.source === "event_booking" || item.source === "event_booking_void") return sum;
       const amount = Number(item.amount || 0);
       if (item.direction === "credit" && !["refund", "reversal", "adjustment"].includes(item.journal_type ?? "")) return sum + amount;
       if (item.direction === "debit" && ["refund", "reversal", "adjustment"].includes(item.journal_type ?? "")) return sum - amount;

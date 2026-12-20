@@ -40,6 +40,7 @@ import {
 } from "@/components/events/event-workspace-panels";
 import { EventBookingPanel } from "@/components/events/event-booking-panel";
 import { EventPricingDesk } from "@/components/events/event-pricing-desk";
+import { CancelEventDialog, type CancelEventTarget } from "@/components/events/cancel-event-dialog";
 
 type EventRecord = {
   id: string;
@@ -85,7 +86,12 @@ export function EventDetailWorkspace({
 }) {
   const { user } = useAuth();
   const canPrice = Boolean(user?.role && hasPermission(user.role, "eventPricing"));
+  const canApproveRefund = Boolean(
+    user?.role && (hasPermission(user.role, "refunds") || hasPermission(user.role, "finance")),
+  );
   const [event, setEvent] = useState<EventRecord | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<CancelEventTarget | null>(null);
+  const [cancelNotice, setCancelNotice] = useState("");
   const [tab, setTab] = useState<Tab>("quote");
   const [selectedQuoteId, setSelectedQuoteId] = useState<string | null>(null);
   const [quoteRefreshKey, setQuoteRefreshKey] = useState(0);
@@ -393,7 +399,27 @@ export function EventDetailWorkspace({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="secondary">{labels[event.status] ?? event.status}</Badge>
+          <Badge variant={event.status === "cancelled" ? "destructive" : "secondary"}>
+            {labels[event.status] ?? event.status}
+          </Badge>
+          {event.status !== "cancelled" && event.status !== "completed" && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-destructive/40 text-destructive hover:bg-destructive/10"
+              onClick={() =>
+                setCancelTarget({
+                  id: event.id,
+                  name: event.name,
+                  client_name: event.client_name,
+                  total_invoiced: workspaceData.paymentsSummary.invoiceTotal,
+                  total_paid: workspaceData.paymentsSummary.paidTotal,
+                })
+              }
+            >
+              Cancel Event
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -465,6 +491,44 @@ export function EventDetailWorkspace({
             </CardContent>
           </Card>
         </section>
+
+        {cancelNotice && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100"
+          >
+            <span>{cancelNotice}</span>
+            <Button asChild size="sm" variant="outline">
+              <Link href="/refunds">Open Refund Management</Link>
+            </Button>
+          </div>
+        )}
+
+        {event.status === "cancelled" && workspaceData.paymentsSummary.paidTotal > 0 && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+          >
+            <div>
+              <p className="font-semibold">
+                Event Cancelled with GHS {workspaceData.paymentsSummary.paidTotal.toFixed(2)} Net Paid Still Held
+              </p>
+              <p className="text-xs opacity-90">
+                {(workspaceData.paymentsSummary.pendingRefundTotal ?? 0) > 0
+                  ? `GHS ${(workspaceData.paymentsSummary.pendingRefundTotal ?? 0).toFixed(2)} refund request is pending Finance/Refund approval.`
+                  : "Go to Step 2 · Payments & Receipt to request or process the client's refund."}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => openTab("payments")}>
+                Manage Event Refund
+              </Button>
+              <Button asChild size="sm">
+                <Link href="/refunds">Open /refunds</Link>
+              </Button>
+            </div>
+          </div>
+        )}
 
         {workspaceError && (
           <div
@@ -634,6 +698,8 @@ export function EventDetailWorkspace({
               <EventPayments
                 data={workspaceData}
                 eventId={event.id}
+                eventStatus={event.status}
+                canApproveRefund={canApproveRefund}
                 onRecorded={() => void refreshWorkspace()}
               />
             )}
@@ -650,6 +716,7 @@ export function EventDetailWorkspace({
                 eventId={event.id}
                 receiptId={event.receipt_id}
                 paidTotal={workspaceData.paymentsSummary.paidTotal}
+                refundedTotal={workspaceData.paymentsSummary.refundedTotal ?? 0}
                 invoiceEnabled={Boolean(
                   event.quote_approved || event.receipt_id || selectedQuoteId,
                 )}
@@ -658,6 +725,18 @@ export function EventDetailWorkspace({
           </CardContent>
         </Card>
       </div>
+      <CancelEventDialog
+        target={cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onCancelled={async (result) => {
+          await refreshWorkspace();
+          setCancelNotice(
+            result.refundRequested
+              ? `Event cancelled and refund request for GHS ${result.refundAmount.toFixed(2)} created in Refund Management (/refunds).`
+              : "Event cancelled and invoice balance voided.",
+          );
+        }}
+      />
     </main>
   );
 }

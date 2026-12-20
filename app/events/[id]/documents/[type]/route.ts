@@ -143,8 +143,47 @@ export async function GET(
   const paidPayments = (paymentsRes.rows as EventPaymentRow[]).filter((p) =>
     PAID_STATUSES.has(String(p.status ?? "").toLowerCase()),
   );
+  const isCancelled = String(event.status ?? "").toLowerCase() === "cancelled";
+
+  let refundedTotal = 0;
+  let pendingRefundTotal = 0;
+  if (isCancelled) {
+    try {
+      const [refundLedRes, pendingRefundRes] = await Promise.all([
+        query<{ refunded: string }>(
+          `SELECT COALESCE(SUM(amount), 0)::numeric AS refunded
+           FROM canonical_financial_ledger
+           WHERE entity_type = 'event'
+             AND entity_id = $1
+             AND direction = 'debit'
+             AND status = 'posted'
+             AND source = 'event_refund'`,
+          [id],
+        ),
+        query<{ pending: string }>(
+          `SELECT COALESCE(SUM(amount), 0)::numeric AS pending
+           FROM event_refund_requests
+           WHERE event_id = $1
+             AND status IN ('pending_finance_approval', 'approved')`,
+          [id],
+        ),
+      ]);
+      refundedTotal = Number(refundLedRes?.rows?.[0]?.refunded ?? 0);
+      pendingRefundTotal = Number(pendingRefundRes?.rows?.[0]?.pending ?? 0);
+    } catch {
+      refundedTotal = 0;
+      pendingRefundTotal = 0;
+    }
+  }
+
   const paidFromRows = paidPayments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
-  const paidTotal = Math.max(Number(event.total_paid ?? 0), paidFromRows);
+  const grossPaid = Math.max(Number(event.total_paid ?? 0), paidFromRows);
+  const paidTotal =
+    refundedTotal > 0
+      ? Math.max(0, paidFromRows - refundedTotal)
+      : event.total_paid != null && Number(event.total_paid) < paidFromRows - 0.01
+        ? Number(event.total_paid)
+        : grossPaid;
 
   const isSecured = Boolean(event.secured_at || event.receipt_id);
   const hasApprovedQuote = ["approved", "accepted"].includes(String(event.quote_status ?? ""));
@@ -156,7 +195,7 @@ export async function GET(
     );
   }
 
-  if (type === "receipt" && paidTotal <= 0) {
+  if (type === "receipt" && paidTotal <= 0 && refundedTotal <= 0) {
     return new NextResponse(
       `<!doctype html><html><body style="font-family:Arial,sans-serif;max-width:640px;margin:48px auto;padding:16px"><h2>Payment Required Before Issuing Receipt</h2><p>Record at least a deposit or full payment in <strong>Step 3 · Payments</strong> before generating an Official Payment Receipt.</p></body></html>`,
       { status: 409, headers: { "content-type": "text/html; charset=utf-8" } },
@@ -168,6 +207,7 @@ export async function GET(
   const discount = Number(event.quote_discount ?? 0);
   const netSubtotal = Math.max(0, subtotal - discount);
   const quoteTax = Number(event.quote_tax ?? snapshot.tax ?? 0);
+  const quoteExplicitlyZeroTax = event.quote_tax != null && Number(event.quote_tax) <= 0;
   const storedInvoiceTotal = Number(event.total_invoiced ?? 0);
   const rawTotal =
     isSecured && storedInvoiceTotal > 0
@@ -175,7 +215,7 @@ export async function GET(
       : Number(event.quote_total ?? snapshot.total ?? 0);
 
   const taxConfig = await getTaxConfiguration();
-  const isTaxEnabled = Boolean(taxConfig.enabled) && taxConfig.appliesToEvents !== false;
+  const isTaxEnabled = Boolean(taxConfig.enabled) && taxConfig.appliesToEvents !== false && !quoteExplicitlyZeroTax;
   const taxResult =
     isTaxEnabled && netSubtotal > 0
       ? calculateTaxes(netSubtotal, taxConfig, "events")
@@ -196,7 +236,7 @@ export async function GET(
         : rawTotal > netSubtotal
           ? rawTotal
           : netSubtotal + effectiveTax;
-  const balanceDue = Math.max(0, grandTotal - paidTotal);
+  const balanceDue = isCancelled ? 0 : Math.max(0, grandTotal - paidTotal);
   const depositPercent = Number(event.quote_deposit_percent ?? 50);
   const depositRequired = Math.round(((grandTotal * depositPercent) / 100) * 100) / 100;
   const currency = String(event.quote_currency || "GHS");
@@ -229,10 +269,20 @@ export async function GET(
       badgeColor: "#1d4ed8",
     },
     receipt: {
-      stepBadge: "DOCUMENT 3 OF 3 · OFFICIAL PAYMENT RECEIPT",
-      title: balanceDue <= 0.01 ? "Official Payment Receipt (Paid in Full)" : "Official Deposit Receipt",
-      subtitle: "Verified payment acknowledgement recorded in hotel & event finance ledger.",
-      badgeColor: "#047857",
+      stepBadge: isCancelled
+        ? refundedTotal > 0 && paidTotal <= 0.01
+          ? "DOCUMENT 3 OF 3 · CANCELLED & REFUNDED RECEIPT"
+          : "DOCUMENT 3 OF 3 · CANCELLED EVENT RECEIPT"
+        : "DOCUMENT 3 OF 3 · OFFICIAL PAYMENT RECEIPT",
+      title: isCancelled
+        ? "Event Payment & Refund Statement"
+        : balanceDue <= 0.01
+          ? "Official Payment Receipt (Paid in Full)"
+          : "Official Deposit Receipt",
+      subtitle: isCancelled
+        ? `This booking has been cancelled.${refundedTotal > 0 ? ` Refunds issued: ${currency} ${refundedTotal.toFixed(2)}.` : pendingRefundTotal > 0 ? ` Refund pending Finance approval: ${currency} ${pendingRefundTotal.toFixed(2)}.` : ""}`
+        : "Verified payment acknowledgement recorded in hotel & event finance ledger.",
+      badgeColor: isCancelled ? "#b91c1c" : "#047857",
     },
   };
 
@@ -317,9 +367,23 @@ export async function GET(
   <div class="no-print">
     <a class="btn" href="/events/${escapeHtml(event.id)}/documents/confirmation">1. Confirmation</a>
     ${hasApprovedQuote || isSecured ? `<a class="btn" href="/events/${escapeHtml(event.id)}/documents/invoice">2. Invoice</a>` : ""}
-    ${paidTotal > 0 ? `<a class="btn" href="/events/${escapeHtml(event.id)}/documents/receipt">3. Receipt</a>` : ""}
+    ${(paidTotal > 0 || refundedTotal > 0) ? `<a class="btn" href="/events/${escapeHtml(event.id)}/documents/receipt">3. Receipt</a>` : ""}
     <button class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
   </div>
+
+  ${
+    isCancelled
+      ? `<div style="border:2px solid #dc2626;background:#fef2f2;color:#991b1b;padding:12px 16px;border-radius:10px;margin-bottom:16px;font-weight:600">BOOKING CANCELLED · Unpaid invoice balances are voided.${
+          refundedTotal > 0
+            ? ` Refund Issued: ${currency} ${refundedTotal.toFixed(2)} (Net Retained: ${currency} ${paidTotal.toFixed(2)}).`
+            : pendingRefundTotal > 0
+              ? ` Refund Pending Approval: ${currency} ${pendingRefundTotal.toFixed(2)}.`
+              : paidTotal > 0
+                ? ` Paid amount of ${currency} ${paidTotal.toFixed(2)} requires Refund Request via Event Payments / Refund Management.`
+                : ""
+        }</div>`
+      : ""
+  }
 
   <div class="header">
     <div>
@@ -371,8 +435,11 @@ export async function GET(
     ${discount > 0 ? `<div class="totals-row"><span>Discount</span><span>- ${currency} ${discount.toFixed(2)}</span></div>` : ""}
     ${levyRows ? `<div style="margin:6px 0;font-size:11px;color:#4b5563"><strong>${STATUTORY_LEVIES_HEADER}</strong>${levyRows}</div>` : `<div class="totals-row"><span>VAT / Levies</span><span>${currency} ${effectiveTax.toFixed(2)}</span></div>`}
     <div class="totals-row totals-grand"><span>${type === "confirmation" ? "Estimated Total" : "Invoice Total"}</span><span>${currency} ${grandTotal.toFixed(2)}</span></div>
-    ${type !== "confirmation" ? `<div class="totals-row" style="color:#047857;font-weight:600"><span>Total Paid</span><span>${currency} ${paidTotal.toFixed(2)}</span></div>` : ""}
-    ${type !== "confirmation" ? `<div class="totals-row" style="font-weight:700;color:${balanceDue <= 0.01 ? "#047857" : "#b45309"}"><span>Balance Due</span><span>${balanceDue <= 0.01 ? "PAID IN FULL (GHS 0.00)" : `${currency} ${balanceDue.toFixed(2)}`}</span></div>` : ""}
+    ${type !== "confirmation" ? `<div class="totals-row" style="color:#047857;font-weight:600"><span>Gross Paid Collected</span><span>${currency} ${(refundedTotal > 0 ? paidFromRows : paidTotal).toFixed(2)}</span></div>` : ""}
+    ${type !== "confirmation" && refundedTotal > 0 ? `<div class="totals-row" style="color:#dc2626;font-weight:600"><span>Refunds Issued</span><span>- ${currency} ${refundedTotal.toFixed(2)}</span></div>` : ""}
+    ${type !== "confirmation" && refundedTotal > 0 ? `<div class="totals-row" style="font-weight:700"><span>Net Paid Held</span><span>${currency} ${paidTotal.toFixed(2)}</span></div>` : ""}
+    ${type !== "confirmation" && pendingRefundTotal > 0 ? `<div class="totals-row" style="color:#b45309;font-weight:600"><span>Refund Pending Approval</span><span>${currency} ${pendingRefundTotal.toFixed(2)}</span></div>` : ""}
+    ${type !== "confirmation" ? `<div class="totals-row" style="font-weight:700;color:${balanceDue <= 0.01 ? "#047857" : "#b45309"}"><span>Balance Due</span><span>${isCancelled ? "VOID / CANCELLED (GHS 0.00)" : balanceDue <= 0.01 ? "PAID IN FULL (GHS 0.00)" : `${currency} ${balanceDue.toFixed(2)}`}</span></div>` : ""}
   </div>
 
   ${fiscalFooter}

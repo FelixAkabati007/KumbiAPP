@@ -213,9 +213,7 @@ export class RefundService {
     const targetTransactionId = transactionId || current.transactionId;
 
     try {
-      if (refundMethod === "mobile") {
-        throw new Error("Non-cash refunds are unsupported");
-      } else if (refundMethod === "cash") {
+      if (refundMethod === "cash") {
         const cashDrawer = getCashDrawerService();
         await cashDrawer.open();
       }

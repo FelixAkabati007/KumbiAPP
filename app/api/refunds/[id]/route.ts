@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { transaction } from "@/lib/db";
-import { getSettings } from "@/lib/settings";
+import { getServerSettings } from "@/lib/server-settings";
 import { requirePermission } from "@/lib/api-auth";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
+import {
+  completeEventRefundLedgerAndSync,
+  extractLinkedEventRefundId,
+} from "@/lib/event-refunds";
 
 const VALID_STATUSES = ["pending", "approved", "rejected", "completed"] as const;
 
@@ -34,7 +38,7 @@ export async function PUT(
     }
 
     const nowIso = new Date().toISOString();
-    const settings = getSettings().system.refunds;
+    const settings = (await getServerSettings()).system.refunds;
 
     const updated = await transaction(async (client) => {
       const currentRes = await client.query(
@@ -74,6 +78,18 @@ export async function PUT(
         );
 
         const row = res.rows[0];
+        const linkedEventRefundId = extractLinkedEventRefundId(row.transactionid);
+        if (linkedEventRefundId) {
+          await client.query(
+            `UPDATE event_refund_requests
+             SET status = 'approved',
+                 approved_by = COALESCE(approved_by, (SELECT id FROM users WHERE name = $2 OR email = $2 OR id::text = $2 LIMIT 1)),
+                 approved_at = COALESCE(approved_at, NOW()),
+                 updated_at = NOW()
+             WHERE id = $1 AND status = 'pending_finance_approval'`,
+            [linkedEventRefundId, approvedBy],
+          );
+        }
         await client.query(
           `
             INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
@@ -120,6 +136,28 @@ export async function PUT(
         );
 
         const row = res.rows[0];
+        const linkedEventRefundId = extractLinkedEventRefundId(row.transactionid);
+        if (linkedEventRefundId) {
+          await client.query(
+            `UPDATE event_refund_requests
+             SET status = 'rejected',
+                 rejection_reason = COALESCE(NULLIF($2, ''), rejection_reason, 'Rejected'),
+                 approved_at = NOW(),
+                 updated_at = NOW()
+             WHERE id = $1`,
+            [linkedEventRefundId, typeof notes === "string" ? notes : ""],
+          );
+          const pendingAfter = await client.query<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM event_refund_requests WHERE event_id = $1 AND status IN ('pending_finance_approval', 'approved')`,
+            [row.orderid],
+          );
+          if (Number(pendingAfter.rows[0]?.count ?? 0) === 0) {
+            await client.query(
+              `UPDATE events SET finance_status = CASE WHEN status = 'cancelled' THEN 'cancelled' ELSE 'posted' END, updated_at = NOW() WHERE id::text = $1 AND finance_status = 'refund_pending'`,
+              [row.orderid],
+            );
+          }
+        }
         await client.query(
           `
             INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
@@ -176,12 +214,50 @@ export async function PUT(
         );
 
         const row = res.rows[0];
+        const linkedEventRefundId = extractLinkedEventRefundId(row.transactionid);
+        const isEventOrder =
+          Boolean(linkedEventRefundId) ||
+          String(row.ordernumber ?? "").toUpperCase().startsWith("EVENT-");
+
+        if (isEventOrder) {
+          if (linkedEventRefundId) {
+            await client.query(
+              `UPDATE event_refund_requests
+               SET status = 'completed',
+                   approved_at = COALESCE(approved_at, NOW()),
+                   updated_at = NOW()
+               WHERE id = $1`,
+              [linkedEventRefundId],
+            );
+          }
+          await completeEventRefundLedgerAndSync(client, {
+            eventId: String(row.orderid),
+            refundKey: linkedEventRefundId
+              ? `event-refund:${linkedEventRefundId}`
+              : `refund:${row.id}`,
+            amount: Number(row.refundamount),
+            method: refundMethod,
+            approvedBy: String(row.approvedby || approvedBy || "Finance"),
+            reason: row.reason,
+            eventRefundId: linkedEventRefundId,
+            centralRefundId: String(row.id),
+          });
+        }
+
         const originalTransaction = targetTransactionId
           ? await client.query(`SELECT metadata FROM transaction_logs WHERE transaction_id = $1 LIMIT 1`, [targetTransactionId])
           : { rows: [] as Array<{ metadata?: Record<string, unknown> }> };
         const originalMetadata = originalTransaction.rows[0]?.metadata ?? {};
-        const originalSource = typeof originalMetadata.source === "string" ? originalMetadata.source : null;
-        const originalDepartment = typeof originalMetadata.businessUnit === "string" ? originalMetadata.businessUnit : null;
+        const originalSource = isEventOrder
+          ? "event_payment"
+          : typeof originalMetadata.source === "string"
+            ? originalMetadata.source
+            : null;
+        const originalDepartment = isEventOrder
+          ? "event"
+          : typeof originalMetadata.businessUnit === "string"
+            ? originalMetadata.businessUnit
+            : null;
         await client.query(
           `
             INSERT INTO transaction_logs (transaction_id, amount, currency, status, payment_method, customer_id, items, metadata, created_at)
@@ -192,35 +268,37 @@ export async function PUT(
             `REFUND-${row.id}`,
             Number(row.refundamount),
             refundMethod,
-            JSON.stringify({ source: 'refund', refundId: row.id, orderId: row.orderid, originalTransactionId: targetTransactionId, originalSource, originalDepartment, reason: row.reason }),
+            JSON.stringify({ source: 'refund', refundId: row.id, orderId: row.orderid, orderNumber: row.ordernumber, originalTransactionId: targetTransactionId, originalSource, originalDepartment, reason: row.reason }),
           ],
         );
-        await recordFinancialLedgerEntry(client, {
-          eventKey: `refund:${row.id}`,
-          amount: Number(row.refundamount),
-          currency: "GHS",
-          direction: "debit",
-          status: "posted",
-          source: originalSource || "pos-refund",
-          paymentMethod: refundMethod,
-          entityType: "order_refund",
-          entityId: row.orderid || row.id,
-          originalEntryId: targetTransactionId,
-          journalType: "refund",
-          metadata: {
-            department: originalDepartment || "restaurant",
-            departmentLabel: originalDepartment === "hotel" ? "Hotel" : originalDepartment === "event" ? "Events" : "Restaurant",
-            refundId: row.id,
-            orderId: row.orderid,
-            orderNumber: row.ordernumber,
-            originalTransactionId: targetTransactionId,
-            originalSource,
-            reason: row.reason,
-            approvedBy,
-            performedBy: approvedBy ? { id: approvedBy, accountName: approvedBy } : undefined,
-          },
-          occurredAt: nowIso,
-        });
+        if (!isEventOrder) {
+          await recordFinancialLedgerEntry(client, {
+            eventKey: `refund:${row.id}`,
+            amount: Number(row.refundamount),
+            currency: "GHS",
+            direction: "debit",
+            status: "posted",
+            source: originalSource || "pos-refund",
+            paymentMethod: refundMethod,
+            entityType: "order_refund",
+            entityId: row.orderid || row.id,
+            originalEntryId: targetTransactionId,
+            journalType: "refund",
+            metadata: {
+              department: originalDepartment || "restaurant",
+              departmentLabel: originalDepartment === "hotel" ? "Hotel" : "Restaurant",
+              refundId: row.id,
+              orderId: row.orderid,
+              orderNumber: row.ordernumber,
+              originalTransactionId: targetTransactionId,
+              originalSource,
+              reason: row.reason,
+              approvedBy,
+              performedBy: approvedBy ? { id: approvedBy, accountName: approvedBy } : undefined,
+            },
+            occurredAt: nowIso,
+          });
+        }
         await client.query(
           `
             INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
@@ -255,6 +333,12 @@ export async function PUT(
 
     return NextResponse.json(updated.row);
   } catch (error) {
+    if (error instanceof Error && error.message === "REFUND_EXCEEDS_POSTED_BALANCE") {
+      return NextResponse.json(
+        { error: "Refund amount exceeds remaining net paid cash for this event" },
+        { status: 409 },
+      );
+    }
     console.error("Failed to update refund request:", error);
     return NextResponse.json(
       { error: "Failed to update refund request" },

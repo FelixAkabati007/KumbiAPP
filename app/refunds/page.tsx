@@ -322,7 +322,26 @@ function RefundsPageContent() {
         </div>
         <RefundStats stats={stats} />
         <RefundList
-          refunds={refunds}
+          refunds={
+            sourceFilter === "all"
+              ? refunds
+              : refunds.filter((r) => {
+                  const orderNum = String(r.orderNumber ?? "").toUpperCase();
+                  const txn = String(r.transactionId ?? "").toUpperCase();
+                  if (sourceFilter === "event") {
+                    return orderNum.startsWith("EVENT-") || txn.startsWith("EVT-REF:");
+                  }
+                  if (sourceFilter === "hotel") {
+                    return orderNum.startsWith("RES-") || orderNum.startsWith("HOTEL-");
+                  }
+                  return (
+                    !orderNum.startsWith("EVENT-") &&
+                    !txn.startsWith("EVT-REF:") &&
+                    !orderNum.startsWith("RES-") &&
+                    !orderNum.startsWith("HOTEL-")
+                  );
+                })
+          }
           onView={(refund) => setSelectedRefund(refund)}
           onApprove={(refund) => {
             setSelectedRefund(refund);

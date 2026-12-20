@@ -120,8 +120,28 @@ export async function getPostedEntityCredits(
     `SELECT COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE -amount END), 0)::numeric AS credits
      FROM canonical_financial_ledger
      WHERE entity_type = $1 AND entity_id = $2 AND status = 'posted'
-       AND source IN ('event_payment', 'event_payment_reversal', 'gym_payment', 'gym_payment_reversal', 'gym_refund')`,
+       AND source IN ('event_payment', 'event_refund', 'event_payment_reversal', 'gym_payment', 'gym_payment_reversal', 'gym_refund')`,
     [entityType, entityId],
   );
   return Number(result.rows[0]?.credits ?? 0);
+}
+
+/**
+ * Computes net settled cash paid for an event (payments minus refunds and reversals),
+ * explicitly excluding invoice accrual entries (`event_booking`, `event_booking_void`).
+ */
+export async function getEventNetPaidFromLedger(
+  client: DatabaseClient,
+  eventId: string,
+): Promise<number> {
+  const result = await client.query<{ net_paid: string }>(
+    `SELECT COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE -amount END), 0)::numeric AS net_paid
+     FROM canonical_financial_ledger
+     WHERE entity_type = 'event'
+       AND entity_id = $1
+       AND status = 'posted'
+       AND source IN ('event_payment', 'event_refund', 'event_payment_reversal')`,
+    [eventId],
+  );
+  return Math.max(0, Number(result.rows[0]?.net_paid ?? 0));
 }

@@ -51,14 +51,24 @@ export async function POST(
         metadata: { paymentId, reason, reversedBy: session.id, idempotencyKey },
       });
       const balance = await client.query(
-        `SELECT COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE -amount END), 0)::numeric AS balance FROM canonical_financial_ledger WHERE entity_type = 'event' AND entity_id = $1 AND status = 'posted'`,
+        `SELECT COALESCE(SUM(CASE WHEN direction = 'credit' THEN amount ELSE -amount END), 0)::numeric AS balance
+         FROM canonical_financial_ledger
+         WHERE entity_type = 'event'
+           AND entity_id = $1
+           AND status = 'posted'
+           AND source IN ('event_payment', 'event_refund', 'event_payment_reversal')`,
         [eventId],
       );
+      const netPaid = Math.max(Number(balance.rows[0]?.balance ?? 0), 0);
       await client.query(
-        `UPDATE events SET total_paid = GREATEST($1, 0), balance_due = GREATEST(total_invoiced - $1, 0), updated_at = now() WHERE id = $2`,
-        [Number(balance.rows[0]?.balance ?? 0), eventId],
+        `UPDATE events
+         SET total_paid = $1,
+             balance_due = CASE WHEN status = 'cancelled' THEN 0 ELSE GREATEST(total_invoiced - $1, 0) END,
+             updated_at = now()
+         WHERE id = $2`,
+        [netPaid, eventId],
       );
-      return { paymentId, balance: Number(balance.rows[0]?.balance ?? 0) };
+      return { paymentId, balance: netPaid };
     });
     return NextResponse.json({ success: true, ...result });
   } catch (cause) {

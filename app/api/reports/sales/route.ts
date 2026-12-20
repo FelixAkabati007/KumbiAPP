@@ -57,24 +57,31 @@ export async function GET(request: Request) {
           CASE WHEN amount = 0 THEN 'activity' ELSE 'completed' END, 'hotel', 'hotel', NULL, NULL, occurred_at, 1
         FROM hotel_activity_ledger WHERE COALESCE(amount, 0) <> 0
         UNION ALL
-        SELECT id::text,
+        SELECT l.id::text,
           CASE
-            WHEN entity_type = 'event' THEN 'EVENT-' || UPPER(LEFT(entity_id::text, 8))
-            WHEN entity_type IN ('gym_booking', 'gym_membership', 'gym_payment') THEN COALESCE(metadata->>'orderNumber', event_key)
-            ELSE event_key
+            WHEN l.entity_type = 'event' THEN COALESCE(l.metadata->>'transactionReference', 'EVENT-' || UPPER(LEFT(l.entity_id::text, 8)) || '-' || UPPER(LEFT(l.id::text, 4)))
+            WHEN l.entity_type IN ('gym_booking', 'gym_membership', 'gym_payment') THEN COALESCE(l.metadata->>'orderNumber', l.event_key)
+            ELSE l.event_key
           END,
-          amount, status,
+          l.amount, l.status,
           CASE
-            WHEN entity_type = 'event' THEN 'event'
-            WHEN entity_type IN ('gym_booking', 'gym_membership', 'gym_payment') OR LOWER(COALESCE(source, '')) LIKE 'gym%' THEN 'gym'
-            ELSE LOWER(COALESCE(source, 'restaurant'))
+            WHEN l.entity_type = 'event' THEN 'event'
+            WHEN l.entity_type IN ('gym_booking', 'gym_membership', 'gym_payment') OR LOWER(COALESCE(l.source, '')) LIKE 'gym%' THEN 'gym'
+            ELSE LOWER(COALESCE(l.source, 'restaurant'))
           END,
-          LOWER(COALESCE(payment_method, 'unknown')), metadata->>'customerName', NULL, occurred_at, 4
-        FROM canonical_financial_ledger WHERE COALESCE(amount, 0) <> 0
-        UNION ALL
-        SELECT id::text, order_number, COALESCE((snapshot->>'total')::numeric, 0), 'completed', 'event', 'event booking',
-          snapshot->'event'->>'client_name', COALESCE(snapshot->'quote'->'items', '[]'::jsonb), created_at, 5
-        FROM hotel_receipts WHERE receipt_type = 'event_booking'
+          LOWER(COALESCE(l.payment_method, 'unknown')),
+          COALESCE(l.metadata->>'customerName', ev.client_name),
+          NULL, l.occurred_at, 4
+        FROM canonical_financial_ledger l
+        LEFT JOIN events ev ON l.entity_type = 'event' AND ev.id::text = l.entity_id
+        WHERE COALESCE(l.amount, 0) <> 0
+          AND l.direction = 'credit'
+          AND COALESCE(l.source, '') NOT IN ('event_booking', 'event_booking_void')
+          AND NOT (
+            l.entity_type = 'event'
+            AND ev.status = 'cancelled'
+            AND COALESCE(ev.total_paid, 0) <= 0.005
+          )
       ), ranked AS (
         SELECT *, ROW_NUMBER() OVER (
           PARTITION BY LOWER(order_number)

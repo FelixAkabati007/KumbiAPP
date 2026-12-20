@@ -14,16 +14,18 @@ export async function POST(request: Request) {
   try {
     const result = await transaction(async (client) => {
       const eventResult = await client.query(`SELECT id, name, client_name, venue, starts_at, ends_at, guest_count, status, secured_at FROM events WHERE id = $1 FOR UPDATE`, [eventId]);
-      const quoteResult = await client.query(`SELECT q.id, q.status, q.subtotal, q.tax_amount, q.total, q.currency, COALESCE(json_agg(json_build_object('description', i.label, 'quantity', i.quantity, 'total_amount', i.amount) ORDER BY i.created_at) FILTER (WHERE i.id IS NOT NULL), '[]') AS items FROM event_quotes q LEFT JOIN event_quote_items i ON i.quote_id = q.id WHERE q.id = $1 AND q.event_id = $2 GROUP BY q.id`, [quoteId, eventId]);
+      const quoteResult = await client.query(`SELECT q.id, q.status, q.subtotal, q.discount_amount, q.tax_amount, q.total, q.currency, COALESCE(json_agg(json_build_object('description', i.label, 'quantity', i.quantity, 'total_amount', i.amount) ORDER BY i.created_at) FILTER (WHERE i.id IS NOT NULL), '[]') AS items FROM event_quotes q LEFT JOIN event_quote_items i ON i.quote_id = q.id WHERE q.id = $1 AND q.event_id = $2 GROUP BY q.id`, [quoteId, eventId]);
       const event = eventResult.rows[0];
       const quote = quoteResult.rows[0];
       if (!event || !quote) throw new Error("EVENT_OR_QUOTE_NOT_FOUND");
       if (quote.status !== "approved") throw new Error("QUOTE_NOT_ACCEPTED");
       if (event.secured_at) throw new Error("EVENT_ALREADY_SECURED");
-      const configuredLevies = calculateTaxes(Number(quote.subtotal) || 0, await getTaxConfiguration(), "events");
+      const netSubtotal = Math.max(0, (Number(quote.subtotal) || 0) - (Number(quote.discount_amount) || 0));
+      const quoteTax = Number(quote.tax_amount) || 0;
+      const configuredLevies = quoteTax > 0 ? calculateTaxes(netSubtotal, await getTaxConfiguration(), "events") : { breakdown: {}, tax: 0, total: Number(quote.total) || 0 };
   const orderNumber = `EVENT-${event.id.slice(0, 8).toUpperCase()}`;
       const bookingAccount = { id: session.id, name: session.name, email: session.email, role: session.role };
-      const snapshot = { event, quote, department: 'event', departmentLabel: 'Event Organization', businessUnit: 'event', bookedBy: bookingAccount, bookingAccount, subtotal: Number(quote.subtotal) || 0, tax: Number(quote.tax_amount) || 0, total: Number(quote.total) || 0, levyLabel: 'GRA E-VAT / statutory levies', levyBreakdown: configuredLevies.breakdown, securedBy: bookingAccount, securedAt: new Date().toISOString() };
+      const snapshot = { event, quote, department: 'event', departmentLabel: 'Event Organization', businessUnit: 'event', bookedBy: bookingAccount, bookingAccount, subtotal: Number(quote.subtotal) || 0, discount: Number(quote.discount_amount) || 0, tax: quoteTax, total: Number(quote.total) || 0, levyLabel: 'GRA E-VAT / statutory levies', levyBreakdown: configuredLevies.breakdown, securedBy: bookingAccount, securedAt: new Date().toISOString() };
       // Event bookings do not have a hotel reservation, so the event UUID is the stable reservation reference for the receipt record.
       const receipt = await client.query(`INSERT INTO hotel_receipts (reservation_id, order_id, order_number, receipt_type, snapshot, created_by) VALUES ($1, $2, $3, 'event_booking', $4::jsonb, $5) RETURNING id`, [event.id, event.id, orderNumber, JSON.stringify(snapshot), session.id]);
       await client.query(`UPDATE events SET status = 'confirmed', secured_at = now(), secured_by = $1, receipt_id = $2, finance_status = 'posted', total_invoiced = $3, balance_due = $3, updated_at = now() WHERE id = $4`, [session.id, receipt.rows[0].id, Number(quote.total) || 0, eventId]);

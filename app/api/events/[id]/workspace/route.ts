@@ -9,10 +9,10 @@ export async function GET(
   const { error } = await requirePermission("events");
   if (error) return error;
   const { id } = await params;
-  const [eventResult, receipts, payments, ledger, activity, tasks] =
+  const [eventResult, receipts, payments, ledger, activity, tasks, refundRequestsRes] =
     await Promise.all([
       query(
-        `SELECT e.receipt_id, e.total_invoiced, e.total_paid, e.balance_due, EXISTS (SELECT 1 FROM event_quotes q WHERE q.event_id = e.id AND q.status IN ('approved', 'accepted')) AS quote_approved FROM events e WHERE e.id = $1`,
+        `SELECT e.status, e.finance_status, e.receipt_id, e.total_invoiced, e.total_paid, e.balance_due, EXISTS (SELECT 1 FROM event_quotes q WHERE q.event_id = e.id AND q.status IN ('approved', 'accepted')) AS quote_approved FROM events e WHERE e.id = $1`,
         [id],
       ),
       query(
@@ -35,6 +35,15 @@ export async function GET(
         `SELECT id, event_type, description, metadata, occurred_at, created_by FROM hotel_activity_ledger WHERE entity_type = 'event_task' AND entity_id::text = $1 ORDER BY occurred_at ASC LIMIT 100`,
         [id],
       ),
+      query(
+        `SELECT er.id, er.event_id, er.amount, er.reason, er.status, er.rejection_reason, er.created_at, er.approved_at,
+                rr.id AS central_refund_id, rr.status AS central_status, rr.paymentmethod AS payment_method, rr.refundmethod AS refund_method
+         FROM event_refund_requests er
+         LEFT JOIN refundrequests rr ON rr.transactionid = 'EVT-REF:' || er.id::text
+         WHERE er.event_id = $1
+         ORDER BY er.created_at DESC`,
+        [id],
+      ).catch(() => ({ rows: [] })),
     ]);
   const eventPayments: Array<{
     id: string;
@@ -110,6 +119,14 @@ export async function GET(
     receipt?.snapshot && typeof receipt.snapshot === "object"
       ? (receipt.snapshot as Record<string, unknown>)
       : {};
+  const refundedTotal = ledger.rows
+    .filter(
+      (entry) =>
+        entry.status === "posted" &&
+        entry.direction === "debit" &&
+        String(entry.source) === "event_refund",
+    )
+    .reduce((sum: number, entry) => sum + Number(entry.amount ?? 0), 0);
   const transactionPaid = eventPayments
     .filter((payment) =>
       ["completed", "succeeded", "paid", "posted", "success"].includes(
@@ -117,12 +134,16 @@ export async function GET(
       ),
     )
     .reduce((sum, payment) => sum + payment.amount, 0);
+  const netCashFromTransactions = Math.max(0, transactionPaid - refundedTotal);
   const paidTotal =
-    transactionPaid > 0 ? transactionPaid : Number(event.total_paid ?? 0);
-  const balanceDue = Math.max(
-    0,
-    Number(event.balance_due ?? invoiced - paidTotal),
-  );
+    eventPayments.length > 0 ? netCashFromTransactions : Number(event.total_paid ?? 0);
+  const isCancelled = String(event.status ?? "") === "cancelled";
+  const balanceDue = isCancelled
+    ? 0
+    : Math.max(
+        0,
+        Number(event.balance_due ?? invoiced - paidTotal),
+      );
   const receiptTotal = Number(receiptSnapshot.total ?? 0);
   const hasInvoice = invoiced > 0 || receiptTotal > 0;
   const financeException =
@@ -164,31 +185,45 @@ export async function GET(
     (sum, payment) => sum + payment.amount,
     0,
   );
-  const paymentPaidTotal = paidFromPayments || Number(event.total_paid ?? 0);
+  const paymentPaidTotal =
+    eventPayments.length > 0
+      ? Math.max(0, paidFromPayments - refundedTotal)
+      : Number(event.total_paid ?? 0);
   const paymentException =
     paymentPaidTotal > invoiced + 0.01
       ? "Paid payments exceed the invoice total"
       : event.total_paid != null &&
-          Math.abs(Number(event.total_paid) - paidFromPayments) > 0.01 &&
-          successfulPayments.length > 0
+          Math.abs(Number(event.total_paid) - paymentPaidTotal) > 0.01 &&
+          eventPayments.length > 0
         ? "Event paid total differs from matched payments"
         : null;
   const paymentsSummary = {
     invoiceTotal: invoiced || receiptTotal,
     paidTotal: paymentPaidTotal,
-    balanceDue: Math.max(
-      0,
-      Number(event.balance_due ?? invoiced - paymentPaidTotal),
-    ),
+    grossPaidTotal: paidFromPayments,
+    refundedTotal,
+    pendingRefundTotal: refundRequestsRes.rows
+      .filter((r) => ["pending_finance_approval", "approved"].includes(String(r.status)))
+      .reduce((sum: number, r) => sum + Number(r.amount ?? 0), 0),
+    balanceDue: isCancelled
+      ? 0
+      : Math.max(
+          0,
+          Number(event.balance_due ?? invoiced - paymentPaidTotal),
+        ),
     status: paymentException
       ? "exception"
-      : !hasInvoice
-        ? "not_invoiced"
-        : paymentPaidTotal >= invoiced - 0.01
-          ? "paid"
-          : paymentPaidTotal > 0
-            ? "partially_paid"
-            : "awaiting_payment",
+      : isCancelled && refundedTotal > 0 && paymentPaidTotal <= 0.01
+        ? "refunded"
+        : isCancelled
+          ? "cancelled"
+          : !hasInvoice
+            ? "not_invoiced"
+            : paymentPaidTotal >= invoiced - 0.01
+              ? "paid"
+              : paymentPaidTotal > 0
+                ? "partially_paid"
+                : "awaiting_payment",
     transactionCount: eventPayments.length,
     successfulTransactionCount: successfulPayments.length,
     pendingTransactionCount: eventPayments.filter((payment) =>
@@ -286,6 +321,7 @@ export async function GET(
     ledger: ledger.rows,
     activity: activity.rows,
     tasks: tasks.rows,
+    refunds: refundRequestsRes.rows,
   });
 }
 

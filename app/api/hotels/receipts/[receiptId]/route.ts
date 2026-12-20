@@ -89,8 +89,10 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
     const snapshot = receipt.snapshot || {};
     const isEventBooking = receipt.receipt_type === "event_booking";
     const taxConfiguration = await getTaxConfiguration();
+    const hasExplicitZeroTaxOnEvent = isEventBooking && snapshot.tax != null && Number(snapshot.tax) <= 0;
     const isTaxEnabled =
       Boolean(taxConfiguration.enabled) &&
+      !hasExplicitZeroTaxOnEvent &&
       (isEventBooking
         ? taxConfiguration.appliesToEvents !== false
         : taxConfiguration.appliesToRooms !== false);
@@ -99,7 +101,7 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
     const levyResult = isTaxEnabled
       ? calculateTaxes(subtotal, taxConfiguration, isEventBooking ? "events" : "rooms")
       : { breakdown: {}, tax: 0, total: Number(snapshot.total || 0) };
-    const grandTotal = isTaxEnabled ? levyResult.total : Number(snapshot.total || 0);
+    const grandTotal = isEventBooking && snapshot.total != null ? Number(snapshot.total) : isTaxEnabled ? levyResult.total : Number(snapshot.total || 0);
     const levyRows =
       isTaxEnabled && levyResult.tax > 0
         ? levyRowsHtml(levyResult.breakdown, taxConfiguration, subtotal, "GHS ")
@@ -127,6 +129,7 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
       : [];
     let eventPaidTotal = 0;
     let eventBalanceDue = 0;
+    let eventCancelled = false;
 
     if (isEventBooking) {
       if (items.length === 0 && Array.isArray(snapshot.quote?.items)) {
@@ -139,19 +142,21 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
           venue: string;
           starts_at: string;
           guest_count: number;
+          status?: string;
           total_invoiced: string | number | null;
           total_paid: string | number | null;
           balance_due: string | number | null;
         }>(
-          `SELECT name, client_name, venue, starts_at, guest_count, total_invoiced, total_paid, balance_due
+          `SELECT name, client_name, venue, starts_at, guest_count, status, total_invoiced, total_paid, balance_due
            FROM events WHERE id::text = $1 OR receipt_id = $2 LIMIT 1`,
           [receipt.order_id, receipt.id],
         )
       ).rows[0];
       if (eventRow) {
+        eventCancelled = eventRow.status === "cancelled";
         eventPaidTotal = Number(eventRow.total_paid ?? 0);
         const effInv = Number(eventRow.total_invoiced ?? grandTotal);
-        eventBalanceDue = Math.max(0, effInv - eventPaidTotal);
+        eventBalanceDue = eventCancelled ? 0 : Math.max(0, effInv - eventPaidTotal);
       }
     }
 
@@ -163,7 +168,7 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
       .join("");
 
     const metaHtml = isEventBooking
-      ? `${escapeHtml(hotel.address)}<br>${escapeHtml(hotel.phone)}<br>${escapeHtml(hotel.email)}<br><strong>${eventPaidTotal > 0 ? "Event Payment Receipt" : "Event Booking Invoice Summary"}</strong><br>Organization: ${escapeHtml(snapshot.departmentLabel || "Event Organization")}<br>Reference: ${escapeHtml(receipt.order_number)}<br>Event: ${escapeHtml(snapshot.event?.name || "—")}<br>Client: ${escapeHtml(snapshot.event?.client_name || "—")}<br>Venue: ${escapeHtml(snapshot.event?.venue || "—")} (${escapeHtml(snapshot.event?.guest_count ?? 0)} guests)<br>Event Date: ${snapshot.event?.starts_at ? escapeHtml(new Date(snapshot.event.starts_at).toLocaleString()) : "—"}<br>Secured by: ${escapeHtml(snapshot.bookingAccount?.name || snapshot.bookedBy?.name || snapshot.bookingAccount?.email || "—")}<br>Date: ${escapeHtml(new Date(receipt.created_at).toLocaleString())}`
+      ? `${escapeHtml(hotel.address)}<br>${escapeHtml(hotel.phone)}<br>${escapeHtml(hotel.email)}<br><strong>${eventCancelled ? "CANCELLED EVENT BOOKING SUMMARY" : eventPaidTotal > 0 ? "Event Payment Receipt" : "Event Booking Invoice Summary"}</strong><br>Organization: ${escapeHtml(snapshot.departmentLabel || "Event Organization")}<br>Reference: ${escapeHtml(receipt.order_number)}<br>Event: ${escapeHtml(snapshot.event?.name || "—")}<br>Client: ${escapeHtml(snapshot.event?.client_name || "—")}<br>Venue: ${escapeHtml(snapshot.event?.venue || "—")} (${escapeHtml(snapshot.event?.guest_count ?? 0)} guests)<br>Event Date: ${snapshot.event?.starts_at ? escapeHtml(new Date(snapshot.event.starts_at).toLocaleString()) : "—"}<br>Secured by: ${escapeHtml(snapshot.bookingAccount?.name || snapshot.bookedBy?.name || snapshot.bookingAccount?.email || "—")}<br>Date: ${escapeHtml(new Date(receipt.created_at).toLocaleString())}`
       : `${escapeHtml(hotel.address)}<br>${escapeHtml(hotel.phone)}<br>${escapeHtml(hotel.email)}<br><strong>Hotel Receipt</strong><br>Organization: ${escapeHtml(snapshot.departmentLabel || hotel.name)}<br>Order number: ${escapeHtml(receipt.order_number)}<br>Order ID: ${escapeHtml(receipt.order_id)}<br>Guest: ${escapeHtml(snapshot.guestName)}<br>Room: ${escapeHtml(snapshot.roomNumber)}<br>Booking account: ${escapeHtml(snapshot.bookingAccount?.name || snapshot.bookingAccount?.email || snapshot.bookedBy?.name || snapshot.bookedBy?.email || "—")}${(snapshot.bookingAccount?.role || snapshot.bookedBy?.role) ? ` (${escapeHtml(snapshot.bookingAccount?.role || snapshot.bookedBy?.role)})` : ""}<br>Booked by: ${escapeHtml(snapshot.bookedBy?.name || snapshot.bookedBy?.email || "—")}${snapshot.bookedBy?.role ? ` (${escapeHtml(snapshot.bookedBy.role)})` : ""}<br>Checked in by: ${escapeHtml(snapshot.checkedInBy?.name || snapshot.checkedInBy?.email || "—")}<br>Checked out by: ${escapeHtml(snapshot.checkedOutBy?.name || snapshot.checkedOutBy?.email || "—")}<br>Receipt version: ${escapeHtml(receipt.version)}<br>Date: ${escapeHtml(new Date(receipt.created_at).toLocaleString())}`;
 
     const paymentLines =

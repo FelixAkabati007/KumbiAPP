@@ -48,11 +48,12 @@ export async function POST(
   try {
     const result = await transaction(async (client) => {
       const eventResult = await client.query(
-        `SELECT id, name, receipt_id, total_invoiced FROM events WHERE id = $1 FOR UPDATE`,
+        `SELECT id, name, receipt_id, total_invoiced, status FROM events WHERE id = $1 FOR UPDATE`,
         [eventId],
       );
       if (eventResult.rowCount === 0) throw new Error("EVENT_NOT_FOUND");
       const event = eventResult.rows[0];
+      if (event.status === "cancelled") throw new Error("EVENT_CANCELLED");
       if (!event.receipt_id) throw new Error("EVENT_NOT_INVOICED");
 
       const existingPayment = await client.query(
@@ -108,7 +109,7 @@ export async function POST(
       });
 
       const postedTotal = await getPostedEntityCredits(client, "event", eventId);
-      const newBalanceDue = invoiceTotal - postedTotal;
+      const newBalanceDue = Math.max(0, invoiceTotal - postedTotal);
       await client.query(
         `UPDATE events SET total_paid = $1, balance_due = $2, updated_at = now() WHERE id = $3`,
         [postedTotal, newBalanceDue, eventId],
@@ -143,19 +144,22 @@ export async function POST(
       cause instanceof Error ? cause.message : "Unable to record payment";
     const status = [
       "EVENT_NOT_FOUND",
+      "EVENT_CANCELLED",
       "EVENT_NOT_INVOICED",
       "OVERPAYMENT",
     ].includes(message)
       ? 409
       : 500;
     const friendly =
-      message === "EVENT_NOT_INVOICED"
-        ? "Secure the booking and post an invoice before recording a payment"
-        : message === "EVENT_NOT_FOUND"
-          ? "Event not found"
-          : message === "OVERPAYMENT"
-            ? "Payment exceeds the outstanding event balance"
-            : message;
+      message === "EVENT_CANCELLED"
+        ? "Cannot record payments for a cancelled event"
+        : message === "EVENT_NOT_INVOICED"
+          ? "Secure the booking and post an invoice before recording a payment"
+          : message === "EVENT_NOT_FOUND"
+            ? "Event not found"
+            : message === "OVERPAYMENT"
+              ? "Payment exceeds the outstanding event balance"
+              : message;
     return NextResponse.json({ error: friendly }, { status });
   }
 }

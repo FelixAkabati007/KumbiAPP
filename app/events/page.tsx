@@ -30,6 +30,8 @@ import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
 
+import { CancelEventDialog, type CancelEventTarget } from "@/components/events/cancel-event-dialog";
+
 type EventRecord = {
   id: string;
   name: string;
@@ -39,6 +41,9 @@ type EventRecord = {
   ends_at?: string | null;
   guest_count: number;
   status: string;
+  finance_status?: string;
+  pending_refund_total?: number;
+  refunded_total?: number;
   notes?: string | null;
   receipt_id?: string | null;
   quote_approved?: boolean;
@@ -98,6 +103,7 @@ function EventsWorkspace() {
   const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [cancelTarget, setCancelTarget] = useState<CancelEventTarget | null>(null);
   const [messageType, setMessageType] = useState<"error" | "success">("error");
   const [selectedEventId, setSelectedEventId] = useState("");
   const [venueInput, setVenueInput] = useState("Kumresh Conference Hall");
@@ -249,6 +255,19 @@ function EventsWorkspace() {
   }
 
   async function updateStatus(eventId: string, status: string) {
+    if (status === "cancelled") {
+      const target = events.find((e) => e.id === eventId);
+      if (target) {
+        setCancelTarget({
+          id: target.id,
+          name: target.name,
+          client_name: target.client_name,
+          total_invoiced: Number(target.total_invoiced ?? 0),
+          total_paid: Number(target.total_paid ?? 0),
+        });
+        return;
+      }
+    }
     setMessage("");
     const response = await fetch("/api/events", {
       method: "PATCH",
@@ -365,6 +384,12 @@ function EventsWorkspace() {
   ];
 
   function nextAction(item: EventRecord) {
+    if (item.status === "cancelled") {
+      if (Number(item.total_paid ?? 0) > 0.01) {
+        return { label: "Manage Refund", tab: "payments" };
+      }
+      return { label: "View Summary", tab: "overview" };
+    }
     if (!item.quote_approved) return { label: "Build & Approve Quote", tab: "quote" };
     if (!item.receipt_id) return { label: "Secure Booking", tab: "quote" };
     if (item.payment_status !== "paid") return { label: "Collect Payment", tab: "payments" };
@@ -1053,11 +1078,21 @@ function EventsWorkspace() {
                           <h2 className="truncate font-semibold text-foreground">
                             {item.name}
                           </h2>
-                          <Badge variant="secondary" className="text-[11px]">
+                          <Badge variant={item.status === "cancelled" ? "destructive" : "secondary"} className="text-[11px]">
                             {statusLabels[displayStatus(item)] ??
                               displayStatus(item)}
                           </Badge>
-                          {item.receipt_id && (
+                          {Number(item.pending_refund_total ?? 0) > 0 && (
+                            <Badge className="bg-amber-600 text-[11px] text-white">
+                              Refund Pending
+                            </Badge>
+                          )}
+                          {Number(item.refunded_total ?? 0) > 0 && Number(item.pending_refund_total ?? 0) <= 0 && (
+                            <Badge className="bg-blue-600 text-[11px] text-white">
+                              Refunded
+                            </Badge>
+                          )}
+                          {item.receipt_id && item.status !== "cancelled" && (
                             <Badge className="bg-emerald-600 text-[11px] text-white">
                               Secured
                             </Badge>
@@ -1209,6 +1244,19 @@ function EventsWorkspace() {
           </Card>
         </section>
       </div>
+      <CancelEventDialog
+        target={cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onCancelled={async (result) => {
+          await loadEvents(true);
+          setMessageType("success");
+          setMessage(
+            result.refundRequested
+              ? `Event cancelled and refund request for GHS ${result.refundAmount.toFixed(2)} sent to Refund Management (/refunds).`
+              : "Event cancelled and unpaid balance voided.",
+          );
+        }}
+      />
     </main>
   );
 }

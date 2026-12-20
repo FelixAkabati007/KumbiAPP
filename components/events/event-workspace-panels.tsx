@@ -30,12 +30,17 @@ export type FinanceSummary = {
 export type PaymentSummary = {
   invoiceTotal: number;
   paidTotal: number;
+  grossPaidTotal?: number;
+  refundedTotal?: number;
+  pendingRefundTotal?: number;
   balanceDue: number;
   status:
     | "not_invoiced"
     | "awaiting_payment"
     | "partially_paid"
     | "paid"
+    | "cancelled"
+    | "refunded"
     | "exception";
   transactionCount: number;
   successfulTransactionCount: number;
@@ -128,15 +133,33 @@ export type WorkspaceData = WorkspaceSummary & {
     metadata: { status?: string };
     occurred_at: string;
   }>;
+  refunds?: Array<{
+    id: string;
+    event_id: string;
+    amount: string | number;
+    reason: string;
+    status: string;
+    rejection_reason?: string | null;
+    created_at: string;
+    approved_at?: string | null;
+    central_refund_id?: string | null;
+    central_status?: string | null;
+    payment_method?: string | null;
+    refund_method?: string | null;
+  }>;
 };
 
 export function EventPayments({
   data,
   eventId,
+  eventStatus,
+  canApproveRefund = false,
   onRecorded,
 }: {
   data: WorkspaceData;
   eventId: string;
+  eventStatus?: string;
+  canApproveRefund?: boolean;
   onRecorded?: () => void;
 }) {
   const summary = data.paymentsSummary;
@@ -145,32 +168,36 @@ export function EventPayments({
     awaiting_payment: "Invoice posted · Awaiting payment",
     partially_paid: "Partially paid",
     paid: "Paid in full",
+    cancelled: "Cancelled",
+    refunded: "Cancelled & Refunded",
     exception: "Payment reconciliation exception",
-  }[summary.status];
+  }[summary.status] ?? "Status updated";
   const statusTone =
-    summary.status === "exception"
+    summary.status === "exception" || summary.status === "cancelled"
       ? "border-destructive bg-destructive/5"
-      : summary.status === "paid"
+      : summary.status === "paid" || summary.status === "refunded"
         ? "border-emerald-300 bg-emerald-50/50"
         : "border-primary/30 bg-primary/5";
   const cashPayments = data.payments;
+  const isCancelled = eventStatus === "cancelled" || summary.status === "cancelled" || summary.status === "refunded";
   return (
     <div className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Invoice total" value={summary.invoiceTotal} />
-        <Metric label="Paid" value={summary.paidTotal} />
+        <Metric label="Net paid" value={summary.paidTotal} />
+        <Metric label="Refunded" value={summary.refundedTotal ?? 0} />
         <Metric label="Balance due" value={summary.balanceDue} />
-        <Metric
-          label="Successful payments"
-          value={summary.successfulTransactionCount}
-        />
       </div>
       <div className={`rounded-2xl border p-4 ${statusTone}`}>
         <p className="font-semibold">{statusLabel}</p>
         <p className="mt-1 text-sm text-muted-foreground">
           {summary.successfulTransactionCount} successful ·{" "}
           {summary.pendingTransactionCount} pending ·{" "}
-          {summary.failedTransactionCount} failed.
+          {summary.failedTransactionCount} failed
+          {(summary.pendingRefundTotal ?? 0) > 0
+            ? ` · GHS ${(summary.pendingRefundTotal ?? 0).toFixed(2)} refund pending`
+            : ""}
+          .
         </p>
         {summary.exception && (
           <p className="mt-2 text-sm font-medium text-destructive">
@@ -178,14 +205,15 @@ export function EventPayments({
           </p>
         )}
       </div>
-      {summary.paidTotal > 0 && (
+      {(summary.paidTotal > 0 || (summary.refundedTotal ?? 0) > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50/70 p-4 dark:border-emerald-800 dark:bg-emerald-950/30">
           <div>
             <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">
               Official Payment Receipt Ready
             </p>
             <p className="text-xs text-emerald-800/80 dark:text-emerald-200/80">
-              GHS {summary.paidTotal.toFixed(2)} received · Balance due GHS {summary.balanceDue.toFixed(2)}
+              Net paid GHS {summary.paidTotal.toFixed(2)}
+              {(summary.refundedTotal ?? 0) > 0 ? ` · Refunded GHS ${(summary.refundedTotal ?? 0).toFixed(2)}` : ""} · Balance due GHS {summary.balanceDue.toFixed(2)}
             </p>
           </div>
           <Button asChild size="sm" className="bg-emerald-600 text-white hover:bg-emerald-700">
@@ -195,12 +223,31 @@ export function EventPayments({
           </Button>
         </div>
       )}
-      <RecordPaymentForm
+      {isCancelled ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4 text-sm dark:border-amber-800 dark:bg-amber-950/30">
+          <p className="font-semibold text-amber-950 dark:text-amber-100">
+            Event Cancelled — New Collections Locked
+          </p>
+          <p className="mt-1 text-xs text-amber-900/80 dark:text-amber-200/80">
+            New payments cannot be collected for a cancelled booking. Use the Event Refunds section below to return customer funds via Refund Management (/refunds).
+          </p>
+        </div>
+      ) : (
+        <RecordPaymentForm
+          eventId={eventId}
+          receiptId={summary.receiptId}
+          invoiceTotal={summary.invoiceTotal}
+          balanceDue={summary.balanceDue}
+          onRecorded={onRecorded}
+        />
+      )}
+      <EventRefundsSection
         eventId={eventId}
-        receiptId={summary.receiptId}
-        invoiceTotal={summary.invoiceTotal}
-        balanceDue={summary.balanceDue}
-        onRecorded={onRecorded}
+        netPaid={summary.paidTotal}
+        pendingRefundTotal={summary.pendingRefundTotal ?? 0}
+        refunds={data.refunds ?? []}
+        canApproveRefund={canApproveRefund}
+        onChanged={onRecorded}
       />
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold">Cash payment transactions</h3>
@@ -249,15 +296,19 @@ export function EventFinance({
   onGenerated?: () => void;
 }) {
   const finance = data.finance;
-  const credits = data.ledger.filter((entry) => entry.direction === "credit");
+  const ledgerEntries = data.ledger;
   const entryLabel = (source?: string) =>
     source === "event_booking"
-      ? "Invoice posted"
-      : source === "event_payment"
-        ? "Payment received"
-        : source === "event_refund" || source === "event_payment_reversal"
-          ? "Payment reversal"
-          : "Ledger credit";
+      ? "Invoice memo posted"
+      : source === "event_booking_void"
+        ? "Invoice memo voided (cancelled)"
+        : source === "event_payment"
+          ? "Payment received"
+          : source === "event_refund"
+            ? "Event refund issued"
+            : source === "event_payment_reversal"
+              ? "Payment reversed"
+              : "Ledger entry";
   const statusLabel = {
     not_invoiced: "Not invoiced",
     invoice_posted: "Invoice posted · Awaiting payment",
@@ -304,8 +355,8 @@ export function EventFinance({
         />
         <Metric label="Receipt VAT / tax" value={finance.tax ?? undefined} />
       </div>
-      {credits.length ? (
-        credits.map((entry) => (
+      {ledgerEntries.length ? (
+        ledgerEntries.map((entry) => (
           <div
             key={entry.id}
             className="flex items-center justify-between rounded-2xl border p-4"
@@ -313,10 +364,11 @@ export function EventFinance({
             <div>
               <p className="font-medium">{entryLabel(entry.source)}</p>
               <p className="text-sm text-muted-foreground">
-                {new Date(entry.occurred_at).toLocaleString()} · {entry.status}
+                {new Date(entry.occurred_at).toLocaleString()} · {entry.status} · {entry.direction}
               </p>
             </div>
-            <p className="font-semibold">
+            <p className={`font-semibold ${entry.direction === "debit" ? "text-destructive" : ""}`}>
+              {entry.direction === "debit" ? "- " : "+ "}
               {entry.currency} {Number(entry.amount).toFixed(2)}
             </p>
           </div>
@@ -522,14 +574,16 @@ export function EventDocuments({
   receiptId,
   invoiceEnabled,
   paidTotal = 0,
+  refundedTotal = 0,
 }: {
   eventId: string;
   receiptId?: string | null;
   invoiceEnabled: boolean;
   paidTotal?: number;
+  refundedTotal?: number;
   activeDocument?: "confirmation" | "invoice" | "receipt";
 }) {
-  const receiptUnlocked = Boolean(receiptId && paidTotal > 0);
+  const receiptUnlocked = Boolean(receiptId && (paidTotal > 0 || refundedTotal > 0));
   const docs = [
     {
       step: "1",
@@ -899,6 +953,215 @@ function GenerateInvoiceAction({
         >
           {message.text}
         </p>
+      )}
+    </div>
+  );
+}
+
+function EventRefundsSection({
+  eventId,
+  netPaid,
+  pendingRefundTotal,
+  refunds,
+  canApproveRefund,
+  onChanged,
+}: {
+  eventId: string;
+  netPaid: number;
+  pendingRefundTotal: number;
+  refunds: NonNullable<WorkspaceData["refunds"]>;
+  canApproveRefund: boolean;
+  onChanged?: () => void;
+}) {
+  const maxRefundable = Math.max(0, Math.round((netPaid - pendingRefundTotal) * 100) / 100);
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(maxRefundable > 0 ? maxRefundable.toFixed(2) : "");
+  const [method, setMethod] = useState("cash");
+  const [reason, setReason] = useState("Customer cancelled event");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "error" | "success"; text: string } | null>(null);
+
+  const submitRequest = async () => {
+    const val = Number(amount);
+    if (!Number.isFinite(val) || val <= 0 || val > maxRefundable + 0.005) {
+      setFeedback({ type: "error", text: `Refund amount must be between GHS 0.01 and GHS ${maxRefundable.toFixed(2)}.` });
+      return;
+    }
+    if (!reason.trim()) {
+      setFeedback({ type: "error", text: "Refund reason is required." });
+      return;
+    }
+    setBusy("create");
+    setFeedback(null);
+    const res = await fetch("/api/events/refunds", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ eventId, amount: val, reason: reason.trim(), method }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setFeedback({ type: "error", text: payload.error ?? "Unable to create refund request." });
+      setBusy(null);
+      return;
+    }
+    setFeedback({ type: "success", text: "Refund request submitted and linked to Refund Management (/refunds)." });
+    setOpen(false);
+    setBusy(null);
+    onChanged?.();
+  };
+
+  const decide = async (refundId: string, decision: "approve" | "reject", paymentMethod?: string | null) => {
+    const rejectionReason = decision === "reject" ? "Rejected by Finance/Management" : undefined;
+    setBusy(refundId);
+    setFeedback(null);
+    const res = await fetch("/api/events/refunds/approve", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: refundId,
+        decision,
+        method: paymentMethod || "cash",
+        rejectionReason,
+      }),
+    });
+    const payload = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      setFeedback({ type: "error", text: payload.error ?? "Unable to process refund decision." });
+      setBusy(null);
+      return;
+    }
+    setFeedback({
+      type: "success",
+      text: decision === "approve" ? "Refund completed and posted to Finance ledger." : "Refund request rejected.",
+    });
+    setBusy(null);
+    onChanged?.();
+  };
+
+  if (maxRefundable <= 0 && refunds.length === 0) return null;
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-orange-200 bg-orange-50/40 p-4 dark:border-orange-900 dark:bg-orange-950/20">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="font-semibold">Event Refunds &amp; Finance Queue</p>
+          <p className="text-xs text-muted-foreground">
+            Available to refund: GHS {maxRefundable.toFixed(2)} (linked directly with{" "}
+            <a href="/refunds" className="underline font-medium text-primary">
+              Refund Management
+            </a>
+            ).
+          </p>
+        </div>
+        {maxRefundable > 0 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setAmount(maxRefundable.toFixed(2));
+              setOpen((v) => !v);
+            }}
+          >
+            {open ? "Close" : "Request Refund"}
+          </Button>
+        )}
+      </div>
+
+      {open && maxRefundable > 0 && (
+        <div className="grid gap-3 rounded-xl border bg-background p-3 sm:grid-cols-[0.8fr_0.8fr_1.4fr_auto] sm:items-end">
+          <label className="grid gap-1 text-xs font-medium">
+            Refund Amount (GHS)
+            <Input
+              type="number"
+              min="0.01"
+              max={maxRefundable.toFixed(2)}
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </label>
+          <label className="grid gap-1 text-xs font-medium">
+            Method
+            <select
+              value={method}
+              onChange={(e) => setMethod(e.target.value)}
+              className="h-10 rounded-xl border border-input bg-background px-3 text-sm"
+            >
+              <option value="cash">Cash</option>
+              <option value="card">Card</option>
+              <option value="mobile">Mobile money</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-xs font-medium">
+            Reason
+            <Input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Cancellation / adjustment reason"
+            />
+          </label>
+          <Button type="button" disabled={busy === "create"} onClick={() => void submitRequest()}>
+            {busy === "create" ? "Submitting…" : "Submit Refund"}
+          </Button>
+        </div>
+      )}
+
+      {feedback && (
+        <p className={`text-sm font-medium ${feedback.type === "error" ? "text-destructive" : "text-emerald-600"}`} role="status">
+          {feedback.text}
+        </p>
+      )}
+
+      {refunds.length > 0 && (
+        <div className="space-y-2">
+          {refunds.map((item) => {
+            const isPending = ["pending_finance_approval", "approved"].includes(item.status);
+            return (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background p-3 text-sm"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">GHS {Number(item.amount).toFixed(2)}</span>
+                    <Badge variant={item.status === "completed" ? "default" : "secondary"}>
+                      {item.status.replace(/_/g, " ")}
+                    </Badge>
+                    {item.payment_method && (
+                      <Badge variant="outline" className="capitalize">
+                        {item.refund_method || item.payment_method}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {item.reason} · {new Date(item.created_at).toLocaleString()}
+                  </p>
+                </div>
+                {canApproveRefund && isPending && (
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy === item.id}
+                      onClick={() => void decide(item.id, "reject", item.payment_method)}
+                    >
+                      Reject
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="bg-emerald-600 text-white hover:bg-emerald-700"
+                      disabled={busy === item.id}
+                      onClick={() => void decide(item.id, "approve", item.payment_method)}
+                    >
+                      {busy === item.id ? "Processing…" : "Approve & Disburse"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );
