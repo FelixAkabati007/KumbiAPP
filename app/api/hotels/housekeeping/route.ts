@@ -15,10 +15,17 @@ export async function GET(request: NextRequest) {
     const includeCompleted = searchParams.get("includeCompleted") === "true";
 
     let sql = `
-      SELECT ht.*, r.room_number, u.name as assigned_to_name
+      SELECT ht.*, r.room_number, u.name as assigned_to_name,
+             COALESCE(sup.supplies_logged_count, 0)::int AS supplies_logged_count
       FROM housekeeping_tasks ht
       LEFT JOIN rooms r ON ht.room_id = r.id
       LEFT JOIN users u ON ht.assigned_to = u.id
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS supplies_logged_count
+        FROM public.inventory_movements im
+        WHERE im.source_type = 'housekeeping_usage'
+          AND (im.source_id = ('hk-task:' || ht.id::text) OR im.metadata->>'taskId' = ht.id::text)
+      ) sup ON true
     `;
     const params: (string | undefined)[] = [];
     const conditions: string[] = [];

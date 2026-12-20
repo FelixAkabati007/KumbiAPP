@@ -37,6 +37,7 @@ interface HousekeepingTask {
   status: string;
   priority: string;
   assigned_to_name?: string;
+  supplies_logged_count?: number;
   notes?: string;
   created_at: string;
 }
@@ -86,6 +87,7 @@ function HousekeepingPage() {
   const [staff, setStaff] = useState<HousekeepingStaff[]>([]);
   const [advancedMode, setAdvancedMode] = useState(false);
   const [selectedTaskForSupplies, setSelectedTaskForSupplies] = useState<HousekeepingTask | null>(null);
+  const [completeTaskAfterDeduct, setCompleteTaskAfterDeduct] = useState(false);
   const [activeHkTab, setActiveHkTab] = useState("cleaning");
   const [showNewTaskDialog, setShowNewTaskDialog] = useState(false);
   const [savingTask, setSavingTask] = useState(false);
@@ -187,8 +189,12 @@ function HousekeepingPage() {
     };
 
     void loadHousekeepingMode();
-    window.addEventListener("featureTogglesUpdated", loadHousekeepingMode);
-    return () => window.removeEventListener("featureTogglesUpdated", loadHousekeepingMode);
+    const handleToggleSync = () => {
+      void loadHousekeepingMode();
+      void fetchTasks();
+    };
+    window.addEventListener("featureTogglesUpdated", handleToggleSync);
+    return () => window.removeEventListener("featureTogglesUpdated", handleToggleSync);
   }, []);
 
   useEffect(() => {
@@ -326,14 +332,32 @@ function HousekeepingPage() {
     }
   };
 
-  const handleMarkTaskDone = async (taskId: string) => {
+  const handleMarkTaskDone = async (task: HousekeepingTask) => {
+    if (advancedMode && Number(task.supplies_logged_count ?? 0) === 0) {
+      toast({
+        title: "Use supplies before marking done",
+        description: `Advanced Housekeeping requires deducting room supplies for Room ${task.room_number} before completing this task.`,
+      });
+      setSelectedTaskForSupplies(task);
+      setCompleteTaskAfterDeduct(true);
+      setActiveHkTab("supplies");
+      return;
+    }
     try {
-      const response = await fetch(`/api/hotels/housekeeping/${taskId}`, {
+      const response = await fetch(`/api/hotels/housekeeping/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "completed" }),
       });
-      if (!response.ok) throw new Error("Failed to update task");
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (payload?.code === "SUPPLIES_REQUIRED") {
+          setSelectedTaskForSupplies(task);
+          setCompleteTaskAfterDeduct(true);
+          setActiveHkTab("supplies");
+        }
+        throw new Error(payload?.error || "Failed to update task");
+      }
       toast({ title: "Task marked as completed" });
       window.dispatchEvent(new Event("housekeepingUpdated"));
       window.dispatchEvent(new Event("roomStatusUpdated"));
@@ -341,8 +365,8 @@ function HousekeepingPage() {
     } catch (error) {
       console.error("Error updating task:", error);
       toast({
-        title: "Error",
-        description: "Failed to update task",
+        title: "Action required",
+        description: error instanceof Error ? error.message : "Failed to update task",
         variant: "destructive",
       });
     }
@@ -455,7 +479,8 @@ function HousekeepingPage() {
 
       <div className="min-w-0 flex-1 space-y-4 overflow-x-hidden p-3 pt-4 sm:p-4 md:p-8 md:pt-6">
 
-      {!advancedMode && <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">Simple housekeeping mode is active. Staff only need to open the room task and mark it complete. Advanced priorities, assignments, supply deductions, and status controls are hidden.</div>}
+      {!advancedMode && <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">Simplified housekeeping operations active. Staff can mark room tasks done directly without logging supplies. Switch to Advanced Housekeeping in Settings → Operations when supply deduction is required.</div>}
+      {advancedMode && <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">Advanced housekeeping operations active: staff must deduct room supplies used before marking a task done.</div>}
   <Tabs value={activeHkTab} onValueChange={setActiveHkTab} className="space-y-4">
         <TabsList className="flex w-full gap-1 overflow-x-auto sm:grid sm:grid-cols-2">
           <TabsTrigger value="cleaning">
@@ -538,6 +563,11 @@ function HousekeepingPage() {
                       <div className="mt-3 flex flex-wrap gap-2 text-xs">
                         <span className={`rounded-full px-3 py-1 font-medium ${getStatusColor(task.status)}`}>{task.status.replace("_", " ")}</span>
                         {advancedMode && <span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">{task.assigned_to_name || "Unassigned"}</span>}
+                        {advancedMode && (
+                          <span className={`rounded-full px-3 py-1 font-medium ${Number(task.supplies_logged_count ?? 0) > 0 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
+                            {Number(task.supplies_logged_count ?? 0) > 0 ? `Supplies Logged (${task.supplies_logged_count})` : "Supplies Required"}
+                          </span>
+                        )}
                       </div>
                       <div className="mt-4 flex gap-2">
                         {advancedMode && (
@@ -546,6 +576,7 @@ function HousekeepingPage() {
                             className="min-h-11 flex-1 rounded-xl"
                             onClick={() => {
                               setSelectedTaskForSupplies(task);
+                              setCompleteTaskAfterDeduct(false);
                               setActiveHkTab("supplies");
                             }}
                           >
@@ -553,7 +584,15 @@ function HousekeepingPage() {
                             Use Supplies
                           </Button>
                         )}
-                        <Button variant="outline" className="min-h-11 flex-1 rounded-xl" disabled={task.status === "completed"} onClick={() => handleMarkTaskDone(task.id)}><CheckCircle2 className="mr-2 h-4 w-4" />Mark Done</Button>
+                        <Button
+                          variant="outline"
+                          className="min-h-11 flex-1 rounded-xl"
+                          disabled={task.status === "completed"}
+                          onClick={() => handleMarkTaskDone(task)}
+                        >
+                          <CheckCircle2 className="mr-2 h-4 w-4" />
+                          {advancedMode && Number(task.supplies_logged_count ?? 0) === 0 ? "Log Supplies & Done" : "Mark Done"}
+                        </Button>
                       </div>
                     </article>
                   ))}
@@ -588,6 +627,11 @@ function HousekeepingPage() {
                             >
                               {task.status.replace("_", " ")}
                             </span>
+                            {advancedMode && (
+                              <span className={`ml-1.5 inline-block px-2.5 py-0.5 rounded-full text-[11px] font-medium ${Number(task.supplies_logged_count ?? 0) > 0 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
+                                {Number(task.supplies_logged_count ?? 0) > 0 ? `Supplies (${task.supplies_logged_count})` : "Supplies Required"}
+                              </span>
+                            )}
                           </td>
                           <td className="py-2 px-4">
                             <div>{task.assigned_to_name || "Unassigned"}</div>
@@ -602,6 +646,7 @@ function HousekeepingPage() {
                                   className="rounded-lg"
                                   onClick={() => {
                                     setSelectedTaskForSupplies(task);
+                                    setCompleteTaskAfterDeduct(false);
                                     setActiveHkTab("supplies");
                                   }}
                                 >
@@ -614,10 +659,10 @@ function HousekeepingPage() {
                                 size="sm"
                                 className="rounded-lg"
                                 disabled={task.status === "completed"}
-                                onClick={() => handleMarkTaskDone(task.id)}
+                                onClick={() => handleMarkTaskDone(task)}
                               >
                                 <CheckCircle2 className="h-4 w-4 mr-1" />
-                                Mark Done
+                                {advancedMode && Number(task.supplies_logged_count ?? 0) === 0 ? "Log Supplies & Done" : "Mark Done"}
                               </Button>
                             </div>
                           </td>
@@ -639,8 +684,15 @@ function HousekeepingPage() {
               userRole={user?.role}
               tasks={tasks}
               selectedTaskForSupplies={selectedTaskForSupplies}
-              onClearSelectedTask={() => setSelectedTaskForSupplies(null)}
-              onSuppliesDeducted={fetchTasks}
+              completeTaskAfterDeduct={completeTaskAfterDeduct}
+              onClearSelectedTask={() => {
+                setSelectedTaskForSupplies(null);
+                setCompleteTaskAfterDeduct(false);
+              }}
+              onSuppliesDeducted={async () => {
+                await fetchTasks();
+                setActiveHkTab("cleaning");
+              }}
             />
           </TabsContent>
         )}

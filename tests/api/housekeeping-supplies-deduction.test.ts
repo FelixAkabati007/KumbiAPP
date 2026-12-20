@@ -35,6 +35,10 @@ vi.mock("@/lib/audit", () => ({
   logAudit: (...args: unknown[]) => mockLogAudit(...args),
 }));
 
+vi.mock("@/lib/performance-service", () => ({
+  recordWorkforcePerformanceEvent: vi.fn().mockResolvedValue(undefined),
+}));
+
 describe("Housekeeping Advanced Supply Deduction & Inventory Issue", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -188,5 +192,64 @@ describe("Housekeeping Advanced Supply Deduction & Inventory Issue", () => {
     expect(summary[0].quantityAfter).toBe(4.75);
     expect(summary[0].stockUnit).toBe("l");
     expect(summary[0].duplicateSkipped).toBe(false);
+  });
+
+  it("blocks marking a housekeeping task done in Advanced Operations when no supplies were deducted", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ enabled: true }] }) // feature_toggles: housekeeping_advanced = true
+      .mockResolvedValueOnce({ rows: [{ cnt: 0 }] }); // no supplies logged yet
+
+    const { PATCH } = await import("@/app/api/hotels/housekeeping/[id]/route");
+    const req = new NextRequest("http://localhost/api/hotels/housekeeping/00000000-0000-4000-8000-000000000201", {
+      method: "PATCH",
+      body: JSON.stringify({ status: "completed" }),
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000201" }) });
+    expect(res.status).toBe(409);
+    const data = await res.json();
+    expect(data.code).toBe("SUPPLIES_REQUIRED");
+  });
+
+  it("allows marking a housekeeping task done in Advanced Operations once supplies are logged", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ enabled: true }] }) // housekeeping_advanced = true
+      .mockResolvedValueOnce({ rows: [{ cnt: 2 }] }) // 2 supplies logged for this task
+      .mockResolvedValueOnce({
+        rows: [{ id: "00000000-0000-4000-8000-000000000201", room_id: "r-1", task_type: "cleaning", status: "completed" }],
+      }) // update housekeeping_tasks
+      .mockResolvedValueOnce({ rows: [] }) // update rooms available
+      .mockResolvedValueOnce({ rows: [] }) // hotel_activity_ledger room
+      .mockResolvedValueOnce({ rows: [] }); // hotel_activity_ledger task
+
+    const { PATCH } = await import("@/app/api/hotels/housekeeping/[id]/route");
+    const req = new NextRequest("http://localhost/api/hotels/housekeeping/00000000-0000-4000-8000-000000000201", {
+      method: "PATCH",
+      body: JSON.stringify({ status: "completed" }),
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000201" }) });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.status).toBe("completed");
+  });
+
+  it("allows marking a housekeeping task done without supplies when switched to Simplified Operations", async () => {
+    mockQuery
+      .mockResolvedValueOnce({ rows: [{ enabled: false }] }) // housekeeping_advanced = false (Simplified)
+      .mockResolvedValueOnce({
+        rows: [{ id: "00000000-0000-4000-8000-000000000202", room_id: "r-2", task_type: "cleaning", status: "completed" }],
+      }) // update housekeeping_tasks
+      .mockResolvedValueOnce({ rows: [] }) // update rooms available
+      .mockResolvedValueOnce({ rows: [] }) // hotel_activity_ledger room
+      .mockResolvedValueOnce({ rows: [] }); // hotel_activity_ledger task
+
+    const { PATCH } = await import("@/app/api/hotels/housekeeping/[id]/route");
+    const req = new NextRequest("http://localhost/api/hotels/housekeeping/00000000-0000-4000-8000-000000000202", {
+      method: "PATCH",
+      body: JSON.stringify({ status: "completed" }),
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000202" }) });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.status).toBe("completed");
   });
 });

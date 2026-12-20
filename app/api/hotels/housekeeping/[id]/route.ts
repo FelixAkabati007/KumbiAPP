@@ -1,18 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
-import { query } from "@/lib/db";
+import { query, transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
+import { deductInventorySupplyLines, SupplyDeductionError, type SupplyDeductionLineInput } from "@/lib/supply-deduction";
+import { updateSystemState } from "@/lib/system-sync";
+import { publishRealtime } from "@/lib/realtime";
+
+async function isHousekeepingAdvancedEnabled(): Promise<boolean> {
+  const res = await query<{ enabled: boolean }>(
+    `SELECT enabled FROM public.feature_toggles WHERE key = 'housekeeping_advanced' LIMIT 1`,
+  ).catch(() => ({ rows: [] as Array<{ enabled: boolean }> }));
+  return res.rows[0]?.enabled === true;
+}
 
 // Update housekeeping task status
 export async function PATCH(
   request: NextRequest,
-  context: { params: Promise<{ id: string }> }
+  context: { params: Promise<{ id: string }> },
 ) {
   try {
     const auth = await requirePermission("housekeeping");
     if (auth.error) return auth.error;
 
     const { id } = await context.params;
-    const { status, assignedTo, notes, priority } = await request.json();
+    const body = (await request.json().catch(() => null)) as {
+      status?: string;
+      assignedTo?: string | null;
+      notes?: string | null;
+      priority?: string;
+      supplies?: Array<{ inventoryId?: string; quantity?: number | string; unit?: string | null; notes?: string | null }>;
+      noSuppliesReason?: string;
+    } | null;
+
+    if (!body) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+
+    const { status, assignedTo, notes, priority, supplies, noSuppliesReason } = body;
     const isHousekeepingOnly = auth.session.role === "housekeeping";
     const allowedStatuses = new Set(["pending", "in_progress", "completed", "on_hold"]);
 
@@ -22,58 +45,158 @@ export async function PATCH(
     if (isHousekeepingOnly && (assignedTo !== undefined || priority !== undefined)) {
       return NextResponse.json(
         { error: "Housekeeping staff may update status and notes only" },
-        { status: 403 }
+        { status: 403 },
       );
     }
 
-    let sql = `UPDATE housekeeping_tasks SET updated_at = NOW()`;
-    const values: (string | null)[] = [];
+    const advancedMode = status === "completed" ? await isHousekeepingAdvancedEnabled() : false;
+    const inlineSupplies: SupplyDeductionLineInput[] = Array.isArray(supplies)
+      ? supplies
+          .filter((s) => s?.inventoryId && Number(s?.quantity) > 0)
+          .map((s) => ({
+            inventoryId: String(s.inventoryId),
+            quantity: Number(s.quantity),
+            unit: s.unit ?? null,
+            notes: s.notes ?? null,
+          }))
+      : [];
 
-    if (status) {
-      values.push(status);
-      sql += `, status = $${values.length}`;
+    const task = await transaction(async (client) => {
+      if (status === "completed" && advancedMode) {
+        const existingSupplyRes = await client.query<{ cnt: string | number }>(
+          `SELECT COUNT(*)::int AS cnt
+           FROM public.inventory_movements
+           WHERE source_type = 'housekeeping_usage'
+             AND (source_id = $1 OR metadata->>'taskId' = $2)`,
+          [`hk-task:${id}`, id],
+        );
+        const alreadyLogged = Number(existingSupplyRes.rows[0]?.cnt ?? 0) > 0;
 
-      // If task is completed, set completed_at
-      if (status === "completed") {
-        sql += `, completed_at = NOW()`;
-      } else {
-        sql += `, completed_at = NULL`;
+        if (!alreadyLogged) {
+          if (inlineSupplies.length > 0) {
+            const taskMetaRes = await client.query<{ room_id: string | null; room_number: string | null }>(
+              `SELECT ht.room_id, r.room_number
+               FROM public.housekeeping_tasks ht
+               LEFT JOIN public.rooms r ON r.id = ht.room_id
+               WHERE ht.id = $1::uuid
+               LIMIT 1`,
+              [id],
+            );
+            const metaRow = taskMetaRes.rows[0];
+            await deductInventorySupplyLines(client, {
+              session: auth.session,
+              sourceType: "housekeeping_usage",
+              sourceId: `hk-task:${id}`,
+              department: "Housekeeping",
+              reason: metaRow?.room_number
+                ? `Housekeeping supplies used for Room ${metaRow.room_number}`
+                : "Housekeeping task completion supplies",
+              lines: inlineSupplies,
+              allowedScopes: ["housekeeping", "hotel", "shared"],
+              roomId: metaRow?.room_id ?? null,
+              roomNumber: metaRow?.room_number ?? null,
+              taskId: id,
+            });
+          } else if (
+            !isHousekeepingOnly &&
+            typeof noSuppliesReason === "string" &&
+            noSuppliesReason.trim().length >= 3
+          ) {
+            // Audited manager exception (e.g., inspection-only or guest declined amenity replenishment)
+          } else {
+            throw new SupplyDeductionError(
+              409,
+              "SUPPLIES_REQUIRED",
+              "Advanced Housekeeping requires logging the supplies used for this room before marking the task done. Switch to Simplified Operations in Settings if supply tracking is not needed.",
+            );
+          }
+        }
       }
-    }
 
-    if (assignedTo !== undefined) {
-      values.push(assignedTo);
-      sql += `, assigned_to = $${values.length}`;
-    }
+      let sql = `UPDATE housekeeping_tasks SET updated_at = NOW()`;
+      const values: (string | null)[] = [];
 
-    if (notes !== undefined) {
-      values.push(notes);
-      sql += `, notes = $${values.length}`;
-    }
+      if (status) {
+        values.push(status);
+        sql += `, status = $${values.length}`;
 
-    if (priority) {
-      values.push(priority);
-      sql += `, priority = $${values.length}`;
-    }
+        if (status === "completed") {
+          sql += `, completed_at = NOW()`;
+        } else {
+          sql += `, completed_at = NULL`;
+        }
+      }
 
-    if (status === "completed" && assignedTo === undefined && /^[0-9a-f-]{36}$/i.test(auth.session.id)) {
-      values.push(auth.session.id);
-      sql += `, assigned_to = COALESCE(assigned_to, $${values.length}::uuid)`;
-    }
+      if (assignedTo !== undefined) {
+        values.push(assignedTo);
+        sql += `, assigned_to = $${values.length}`;
+      }
 
-    values.push(id);
-    sql += ` WHERE id = $${values.length} RETURNING *`;
+      if (notes !== undefined) {
+        values.push(notes);
+        sql += `, notes = $${values.length}`;
+      }
 
-    const result = await query(sql, values);
+      if (priority) {
+        values.push(priority);
+        sql += `, priority = $${values.length}`;
+      }
 
-    if (result.rows.length === 0) {
-      return NextResponse.json(
-        { error: "Housekeeping task not found" },
-        { status: 404 }
+      if (status === "completed" && assignedTo === undefined && /^[0-9a-f-]{36}$/i.test(auth.session.id)) {
+        values.push(auth.session.id);
+        sql += `, assigned_to = COALESCE(assigned_to, $${values.length}::uuid)`;
+      }
+
+      values.push(id);
+      sql += ` WHERE id = $${values.length} RETURNING *`;
+
+      const result = await client.query(sql, values);
+      if (result.rows.length === 0) {
+        throw new SupplyDeductionError(404, "TASK_NOT_FOUND", "Housekeeping task not found");
+      }
+
+      const updated = result.rows[0];
+
+      if (status === "completed" && updated.task_type === "cleaning" && updated.room_id) {
+        await client.query(
+          `UPDATE rooms
+           SET status = 'available', current_guest_id = NULL, updated_at = NOW()
+           WHERE id = $1 AND is_active = true AND status IN ('dirty', 'cleaning')`,
+          [updated.room_id],
+        );
+        await client.query(
+          `INSERT INTO hotel_activity_ledger (event_type, entity_type, entity_id, room_id, amount, description, metadata)
+           VALUES ('room_status_available', 'room', $1, $1, 0, $2, $3)`,
+          [
+            String(updated.room_id),
+            `Room released as available after cleaning task ${updated.id} was completed`,
+            JSON.stringify({ source: "housekeeping", taskId: updated.id }),
+          ],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO hotel_activity_ledger (event_type, entity_type, entity_id, room_id, amount, description, metadata)
+         VALUES ($1, 'housekeeping_task', $2, $3, 0, $4, $5)`,
+        [
+          status ? `housekeeping_${status}` : "housekeeping_updated",
+          String(updated.id),
+          updated.room_id ?? null,
+          `Housekeeping task ${updated.id} updated${status ? ` to ${status}` : ""}`,
+          JSON.stringify({
+            source: "hotel",
+            status,
+            assignedTo,
+            priority,
+            advancedMode,
+            noSuppliesReason: noSuppliesReason?.trim() || null,
+          }),
+        ],
       );
-    }
 
-    const task = result.rows[0];
+      return updated;
+    });
+
     if (status === "completed") {
       const creditActor = task.assigned_to || auth.session.id;
       if (creditActor) {
@@ -88,31 +211,21 @@ export async function PATCH(
           reason: `Completed room housekeeping task (${task.task_type || "cleaning"})`,
         }).catch(() => undefined);
       }
+      if (inlineSupplies.length > 0) {
+        await updateSystemState("inventory").catch(() => undefined);
+        await publishRealtime("inventory.updated", "housekeeping").catch(() => undefined);
+      }
     }
-    if (status === "completed" && task.task_type === "cleaning" && task.room_id) {
-      await query(
-        `UPDATE rooms
-         SET status = 'available', current_guest_id = NULL, updated_at = NOW()
-         WHERE id = $1 AND is_active = true AND status IN ('dirty', 'cleaning')`,
-        [task.room_id]
-      );
-      await query(
-        `INSERT INTO hotel_activity_ledger (event_type, entity_type, entity_id, room_id, amount, description, metadata)
-         VALUES ('room_status_available', 'room', $1, $1, 0, $2, $3)`,
-        [String(task.room_id), `Room released as available after cleaning task ${task.id} was completed`, JSON.stringify({ source: "housekeeping", taskId: task.id })]
-      );
-    }
-    await query(
-      `INSERT INTO hotel_activity_ledger (event_type, entity_type, entity_id, room_id, amount, description, metadata)
-       VALUES ($1, 'housekeeping_task', $2, $3, 0, $4, $5)`,
-      [status ? `housekeeping_${status}` : "housekeeping_updated", String(task.id), task.room_id ?? null, `Housekeeping task ${task.id} updated${status ? ` to ${status}` : ""}`, JSON.stringify({ source: "hotel", status, assignedTo, priority })]
-    );
+
     return NextResponse.json(task);
   } catch (error) {
+    if (error instanceof SupplyDeductionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     console.error("Error updating housekeeping task:", error);
     return NextResponse.json(
       { error: "Failed to update housekeeping task" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

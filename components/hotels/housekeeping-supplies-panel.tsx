@@ -79,6 +79,7 @@ interface HousekeepingSuppliesPanelProps {
   userRole?: string;
   tasks: HousekeepingTaskSummary[];
   selectedTaskForSupplies?: HousekeepingTaskSummary | null;
+  completeTaskAfterDeduct?: boolean;
   onClearSelectedTask?: () => void;
   onSuppliesDeducted?: () => Promise<void> | void;
 }
@@ -88,6 +89,7 @@ export function HousekeepingSuppliesPanel({
   userRole,
   tasks,
   selectedTaskForSupplies,
+  completeTaskAfterDeduct = false,
   onClearSelectedTask,
   onSuppliesDeducted,
 }: HousekeepingSuppliesPanelProps) {
@@ -101,6 +103,8 @@ export function HousekeepingSuppliesPanel({
   const [deductTaskId, setDeductTaskId] = useState("");
   const [deductNotes, setDeductNotes] = useState("");
   const [deductLines, setDeductLines] = useState<DeductDraftLine[]>([]);
+  const [managerSkipSupplies, setManagerSkipSupplies] = useState(false);
+  const [managerSkipReason, setManagerSkipReason] = useState("");
   const [submittingDeduct, setSubmittingDeduct] = useState(false);
 
   const [kitDialogOpen, setKitDialogOpen] = useState(false);
@@ -184,6 +188,45 @@ export function HousekeepingSuppliesPanel({
   };
 
   const submitDeduction = async () => {
+    const shouldCompleteAtomically = Boolean(completeTaskAfterDeduct && deductTaskId);
+    if (shouldCompleteAtomically && isManager && managerSkipSupplies) {
+      if (managerSkipReason.trim().length < 3) {
+        toast({
+          title: "Exception reason required",
+          description: "Explain why no supplies were needed (e.g. Guest declined amenities / Inspection only).",
+          variant: "destructive",
+        });
+        return;
+      }
+      setSubmittingDeduct(true);
+      try {
+        const res = await fetch(`/api/hotels/housekeeping/${deductTaskId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: "completed",
+            noSuppliesReason: managerSkipReason.trim(),
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          toast({ title: data?.error || "Could not complete task", variant: "destructive" });
+          return;
+        }
+        toast({ title: "Task marked done (audited manager exception)" });
+        window.dispatchEvent(new Event("housekeepingUpdated"));
+        window.dispatchEvent(new Event("roomStatusUpdated"));
+        setDeductOpen(false);
+        setManagerSkipSupplies(false);
+        setManagerSkipReason("");
+        onClearSelectedTask?.();
+        await Promise.all([loadSupplies(), onSuppliesDeducted?.()]);
+      } finally {
+        setSubmittingDeduct(false);
+      }
+      return;
+    }
+
     const validLines = deductLines
       .map((l) => ({
         inventoryId: l.inventoryId,
@@ -199,14 +242,24 @@ export function HousekeepingSuppliesPanel({
 
     setSubmittingDeduct(true);
     try {
-      const res = await fetch("/api/hotels/housekeeping/supplies", {
-        method: "POST",
+      const endpoint = shouldCompleteAtomically
+        ? `/api/hotels/housekeeping/${deductTaskId}`
+        : "/api/hotels/housekeeping/supplies";
+      const res = await fetch(endpoint, {
+        method: shouldCompleteAtomically ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          taskId: deductTaskId || null,
-          notes: deductNotes.trim() || undefined,
-          items: validLines,
-        }),
+        body: JSON.stringify(
+          shouldCompleteAtomically
+            ? {
+                status: "completed",
+                supplies: validLines,
+              }
+            : {
+                taskId: deductTaskId || null,
+                notes: deductNotes.trim() || undefined,
+                items: validLines,
+              },
+        ),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -214,12 +267,18 @@ export function HousekeepingSuppliesPanel({
         return;
       }
 
-      const appliedCount = Array.isArray(data?.deducted)
-        ? data.deducted.filter((d: { duplicateSkipped?: boolean }) => !d.duplicateSkipped).length
-        : validLines.length;
-      toast({
-        title: appliedCount > 0 ? "Housekeeping supplies deducted" : "Supplies already logged for this task",
-      });
+      if (shouldCompleteAtomically) {
+        toast({ title: "Supplies deducted & task marked completed" });
+        window.dispatchEvent(new Event("housekeepingUpdated"));
+        window.dispatchEvent(new Event("roomStatusUpdated"));
+      } else {
+        const appliedCount = Array.isArray(data?.deducted)
+          ? data.deducted.filter((d: { duplicateSkipped?: boolean }) => !d.duplicateSkipped).length
+          : validLines.length;
+        toast({
+          title: appliedCount > 0 ? "Housekeeping supplies deducted" : "Supplies already logged for this task",
+        });
+      }
       setDeductOpen(false);
       onClearSelectedTask?.();
       await Promise.all([loadSupplies(), onSuppliesDeducted?.()]);
@@ -398,9 +457,15 @@ export function HousekeepingSuppliesPanel({
       >
         <DialogContent className="w-[calc(100vw-1.25rem)] sm:max-w-xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Deduct Housekeeping Supplies</DialogTitle>
+            <DialogTitle>
+              {completeTaskAfterDeduct && deductTaskId
+                ? "Log Supplies Used & Mark Task Done"
+                : "Deduct Housekeeping Supplies"}
+            </DialogTitle>
             <DialogDescription>
-              Log soaps, tissue, detergent, or cleaning items consumed so Inventory updates atomically.
+              {completeTaskAfterDeduct && deductTaskId
+                ? "Advanced Housekeeping requires deducting room supplies before marking this task done."
+                : "Log soaps, tissue, detergent, or cleaning items consumed so Inventory updates atomically."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 py-2">
@@ -508,11 +573,43 @@ export function HousekeepingSuppliesPanel({
                 placeholder="e.g. Room turnover amenities + extra towels"
               />
             </div>
+
+            {deductLines.some((l) => Number(supplyMap.get(l.inventoryId)?.quantity ?? 0) <= 0) && (
+              <div className="rounded-xl border border-red-300 bg-red-50/90 p-2.5 text-xs text-red-900 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+                One or more selected supply items are at 0 stock in Inventory. Restock or update packaging counts in Inventory (or remove out-of-stock lines) before deducting.
+              </div>
+            )}
+
+            {completeTaskAfterDeduct && deductTaskId && isManager && (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs dark:border-amber-800 dark:bg-amber-950/30">
+                <label className="flex items-center gap-2 font-medium text-amber-950 dark:text-amber-100">
+                  <input
+                    type="checkbox"
+                    checked={managerSkipSupplies}
+                    onChange={(e) => setManagerSkipSupplies(e.target.checked)}
+                  />
+                  <span>Manager Override: Complete without deducting supplies (audited)</span>
+                </label>
+                {managerSkipSupplies && (
+                  <Input
+                    value={managerSkipReason}
+                    onChange={(e) => setManagerSkipReason(e.target.value)}
+                    placeholder="Reason (e.g. Inspection only, guest declined amenities)..."
+                  />
+                )}
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDeductOpen(false)}>Cancel</Button>
             <Button onClick={submitDeduction} disabled={submittingDeduct}>
-              {submittingDeduct ? "Deducting…" : "Confirm Deduction"}
+              {submittingDeduct
+                ? "Saving…"
+                : completeTaskAfterDeduct && deductTaskId
+                  ? managerSkipSupplies && isManager
+                    ? "Mark Done (Exception)"
+                    : "Deduct Supplies & Mark Done"
+                  : "Confirm Deduction"}
             </Button>
           </DialogFooter>
         </DialogContent>

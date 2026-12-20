@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -515,7 +516,33 @@ function SettingsPageContent() {
                 <DataResetPanel />
                 <div className="flex items-center justify-between gap-4 rounded-2xl border border-orange-200 p-4"><div><Label>Kitchen Display</Label><p className="text-sm text-muted-foreground">Show the live kitchen production screen.</p></div><Switch checked={featureToggles.kitchen_display} onCheckedChange={(enabled) => updateFeatureToggle("kitchen_display", enabled).catch(() => toast({ title: "Update failed", description: "The feature setting could not be changed.", variant: "destructive" }))} /></div>
                 <div className="flex items-center justify-between gap-4 rounded-2xl border border-orange-200 p-4"><div><Label>Order Board</Label><p className="text-sm text-muted-foreground">Show the active order board for operations.</p></div><Switch checked={featureToggles.order_board} onCheckedChange={(enabled) => updateFeatureToggle("order_board", enabled).catch(() => toast({ title: "Update failed", description: "The feature setting could not be changed.", variant: "destructive" }))} /></div>
-                <div className="flex items-center justify-between gap-4 rounded-2xl border border-orange-200 p-4"><div><Label>Advanced Housekeeping</Label><p className="text-sm text-muted-foreground">Turn on priorities, assignments, status workflow, and operational detail when your housekeeping team is ready.</p></div><Switch checked={featureToggles.housekeeping_advanced} onCheckedChange={(enabled) => updateFeatureToggle("housekeeping_advanced", enabled).catch(() => toast({ title: "Update failed", description: "The feature setting could not be changed.", variant: "destructive" }))} /></div>
+                <div className="flex items-center justify-between gap-4 rounded-2xl border border-orange-200 p-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Label>Housekeeping Operations Mode</Label>
+                      <Badge variant={featureToggles.housekeeping_advanced ? "default" : "secondary"}>
+                        {featureToggles.housekeeping_advanced ? "Advanced Operations" : "Simplified Operations"}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      {featureToggles.housekeeping_advanced
+                        ? "Advanced Operations: requires housekeeping staff to deduct room supplies (soaps, tissue, detergents) before marking any cleaning task done, alongside priorities and staff assignments."
+                        : "Simplified Operations: housekeeping staff can mark room tasks done directly without deducting inventory supplies."}
+                    </p>
+                  </div>
+                  <Switch
+                    checked={featureToggles.housekeeping_advanced}
+                    onCheckedChange={(enabled) =>
+                      updateFeatureToggle("housekeeping_advanced", enabled).catch(() =>
+                        toast({
+                          title: "Update failed",
+                          description: "The feature setting could not be changed.",
+                          variant: "destructive",
+                        }),
+                      )
+                    }
+                  />
+                </div>
               </CardContent>
             </Card>
           </TabsContent>
