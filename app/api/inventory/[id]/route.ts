@@ -50,6 +50,7 @@ export async function PUT(
       conversionRatio,
       conversionType,
       chefYieldPerStockUnit,
+      departmentScope,
     } = body;
     if (name !== undefined && !String(name).trim()) {
       return NextResponse.json({ error: "Item name cannot be empty" }, { status: 400 });
@@ -290,6 +291,13 @@ export async function PUT(
       ["conversion_ratio", resolvedConversionRatioForWrite],
       ["conversion_type", conversionType],
       ["chef_yield_per_stock_unit", normalizedChefYield],
+      [
+        "department_scope",
+        departmentScope !== undefined &&
+        ["housekeeping", "kitchen", "restaurant", "hotel", "operations", "shared"].includes(String(departmentScope))
+          ? String(departmentScope)
+          : undefined,
+      ],
     ] as const) {
       if (value !== undefined) {
         fields.push(`${column} = $${idx++}`);

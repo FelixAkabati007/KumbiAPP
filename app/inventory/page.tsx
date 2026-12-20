@@ -37,6 +37,7 @@ import {
   Eye,
   ImageIcon,
   PackagePlus,
+  PackageMinus,
   Check,
   X,
   Clock,
@@ -170,6 +171,14 @@ function InventoryContent() {
   const [varianceExplanation, setVarianceExplanation] = useState("");
   const [varianceEvidence, setVarianceEvidence] = useState<File | null>(null);
   const [isSubmittingVariance, setIsSubmittingVariance] = useState(false);
+  const [issueItem, setIssueItem] = useState<InventoryItem | null>(null);
+  const [issueQuantity, setIssueQuantity] = useState("1");
+  const [issueUnit, setIssueUnit] = useState("unit");
+  const [issueDepartment, setIssueDepartment] = useState("Housekeeping");
+  const [issueRecipientName, setIssueRecipientName] = useState("");
+  const [issueRoomNumber, setIssueRoomNumber] = useState("");
+  const [issueReason, setIssueReason] = useState("");
+  const [isSubmittingIssue, setIsSubmittingIssue] = useState(false);
   const canReviewVariance = canReviewInventoryVariance(user?.role);
   const [pendingVariances, setPendingVariances] = useState<VarianceReviewItem[]>([]);
   const [allVariances, setAllVariances] = useState<VarianceReviewItem[]>([]);
@@ -959,6 +968,56 @@ function InventoryContent() {
     }
   };
 
+  const handleIssueSupply = async () => {
+    if (!issueItem) return;
+    const qty = Number(issueQuantity);
+    if (!Number.isFinite(qty) || qty <= 0 || !issueRecipientName.trim()) {
+      toast({
+        title: "Details required",
+        description: "Enter a positive quantity and the staff recipient name.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setIsSubmittingIssue(true);
+    try {
+      const response = await fetch(`/api/inventory/${issueItem.id}/issue`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          quantity: qty,
+          unit: issueUnit || issueItem.unit || "unit",
+          department: issueDepartment,
+          recipientName: issueRecipientName.trim(),
+          roomNumber: issueRoomNumber.trim() || null,
+          reason: issueReason.trim() || null,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to issue stock");
+      }
+      toast({
+        title: "Stock issued & deducted",
+        description: `Deducted ${data.issued?.quantityDeducted ?? qty} ${data.issued?.stockUnit ?? issueItem.unit} of ${issueItem.name} to ${issueDepartment}.`,
+      });
+      setIssueItem(null);
+      setIssueQuantity("1");
+      setIssueRecipientName("");
+      setIssueRoomNumber("");
+      setIssueReason("");
+      await loadInventory();
+    } catch (error) {
+      toast({
+        title: "Issue failed",
+        description: error instanceof Error ? error.message : "Unable to issue stock",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSubmittingIssue(false);
+    }
+  };
+
   const handleExport = () => {
     try {
       if (exportInventoryData) {
@@ -1476,6 +1535,14 @@ function InventoryContent() {
                             <span className="font-mono">{item.sku}</span>
                             <span>•</span>
                             <span className="capitalize">{item.category}</span>
+                            {item.category === "supply" && item.departmentScope && (
+                              <>
+                                <span>•</span>
+                                <span className="capitalize font-medium text-orange-700 dark:text-orange-300">
+                                  {item.departmentScope}
+                                </span>
+                              </>
+                            )}
                             {item.supplier && (
                               <>
                                 <span>•</span>
@@ -1507,6 +1574,24 @@ function InventoryContent() {
                             ₵{Number.parseFloat(item.cost).toFixed(2)}
                           </div>
                         </div>
+                        <div className="relative inline-flex">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Issue stock to department (Housekeeping / Kitchen / Operations)"
+                            aria-label={`Issue stock for ${item.name}`}
+                            onClick={() => {
+                              setIssueItem(item);
+                              setIssueQuantity("1");
+                              setIssueUnit(item.unit || "unit");
+                              setIssueDepartment(item.departmentScope === "housekeeping" ? "Housekeeping" : item.departmentScope === "kitchen" || item.departmentScope === "restaurant" ? "Kitchen" : "Housekeeping");
+                            }}
+                            className="h-8 w-8 text-orange-600 hover:bg-orange-50 hover:text-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/20"
+                          >
+                            <PackageMinus className="h-4 w-4" />
+                          </Button>
+                        </div>
+
                         <div className="relative inline-flex">
                           <Button
                             variant="ghost"
@@ -1643,6 +1728,93 @@ function InventoryContent() {
             </CardContent>
           </Card>
         )}
+
+        <Dialog open={Boolean(issueItem)} onOpenChange={(open) => !open && setIssueItem(null)}>
+          <DialogContent className="max-w-lg rounded-3xl">
+            <DialogHeader>
+              <DialogTitle>Issue Stock to Department</DialogTitle>
+              <DialogDescription>
+                Deduct {issueItem?.name} for operational use (Housekeeping, Laundry, Kitchen, Rooms). Available:{" "}
+                <strong>{issueItem?.quantity} {issueItem?.unit}</strong>.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3 py-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label>Department</Label>
+                  <Select value={issueDepartment} onValueChange={setIssueDepartment}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Housekeeping">Housekeeping</SelectItem>
+                      <SelectItem value="Laundry">Laundry</SelectItem>
+                      <SelectItem value="Front Desk / Rooms">Front Desk / Rooms</SelectItem>
+                      <SelectItem value="Kitchen">Kitchen</SelectItem>
+                      <SelectItem value="Technical Operations">Technical Operations</SelectItem>
+                      <SelectItem value="General">General</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label htmlFor="issue-recipient">Issued To (Staff Name)</Label>
+                  <Input
+                    id="issue-recipient"
+                    value={issueRecipientName}
+                    onChange={(e) => setIssueRecipientName(e.target.value)}
+                    placeholder="e.g. Victoria Nyarko"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label htmlFor="issue-qty">Quantity</Label>
+                  <Input
+                    id="issue-qty"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={issueQuantity}
+                    onChange={(e) => setIssueQuantity(e.target.value)}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Unit</Label>
+                  <UnitSelect
+                    value={issueUnit}
+                    onChange={(val) => setIssueUnit((Array.isArray(val) ? val[0] : val) || "unit")}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="issue-room">Room # / Area (optional)</Label>
+                <Input
+                  id="issue-room"
+                  value={issueRoomNumber}
+                  onChange={(e) => setIssueRoomNumber(e.target.value)}
+                  placeholder="e.g. Room 5 or Morning Trolley"
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="issue-reason">Note (optional)</Label>
+                <Textarea
+                  id="issue-reason"
+                  value={issueReason}
+                  onChange={(e) => setIssueReason(e.target.value)}
+                  placeholder="Daily housekeeping trolley refill or room turnover..."
+                />
+              </div>
+            </div>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button variant="outline" className="rounded-2xl" onClick={() => setIssueItem(null)}>Cancel</Button>
+              <Button
+                onClick={handleIssueSupply}
+                disabled={isSubmittingIssue}
+                className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 font-semibold"
+              >
+                {isSubmittingIssue ? "Issuing..." : "Deduct & Issue Stock"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <Dialog open={Boolean(varianceItem)} onOpenChange={(open) => !open && setVarianceItem(null)}>
           <DialogContent className="max-w-lg rounded-3xl">
@@ -2597,6 +2769,32 @@ function InventoryContent() {
                         <SelectItem value="ingredient">Ingredient</SelectItem>
                         <SelectItem value="beverage">Beverage</SelectItem>
                         <SelectItem value="supply">Supply</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2 sm:col-span-2">
+                    <Label htmlFor="departmentScope" className="text-orange-700 dark:text-orange-300">
+                      Department Scope (controls Housekeeping &amp; Store visibility)
+                    </Label>
+                    <Select
+                      value={editingItem.departmentScope || "shared"}
+                      onValueChange={(value) =>
+                        setEditingItem({
+                          ...editingItem,
+                          departmentScope: value as NonNullable<InventoryItem["departmentScope"]>,
+                        })
+                      }
+                    >
+                      <SelectTrigger id="departmentScope" className="rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="housekeeping">Housekeeping Only (Soaps, Tissue, Detergents)</SelectItem>
+                        <SelectItem value="shared">Shared (Housekeeping + Kitchen / Store)</SelectItem>
+                        <SelectItem value="restaurant">Restaurant / Bar</SelectItem>
+                        <SelectItem value="kitchen">Kitchen Only</SelectItem>
+                        <SelectItem value="hotel">Hotel Operations</SelectItem>
+                        <SelectItem value="operations">Technical Operations</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

@@ -8,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 const MENU_BLOB_ROLES: UserRole[] = rolesWithAnySection("menu", "pos", "kitchen", "orderBoard");
 const INVENTORY_BLOB_ROLES: UserRole[] = rolesWithAnySection("inventory");
+const MAINTENANCE_EVIDENCE_BLOB_ROLES: UserRole[] = rolesWithAnySection("operations", "finance");
 const DEFAULT_BLOB_ROLES: UserRole[] = ["admin", "manager", "hotelManager", "restaurantManager"];
 
 function getAllowedRolesForBlobPathname(pathname: string): UserRole[] {
@@ -16,6 +17,9 @@ function getAllowedRolesForBlobPathname(pathname: string): UserRole[] {
   }
   if (pathname.startsWith("inventory-evidence/")) {
     return INVENTORY_BLOB_ROLES;
+  }
+  if (pathname.startsWith("maintenance-evidence/") || pathname.startsWith("expense-evidence/")) {
+    return MAINTENANCE_EVIDENCE_BLOB_ROLES;
   }
   return DEFAULT_BLOB_ROLES;
 }

@@ -88,6 +88,7 @@ export async function GET() {
           name: r.menu_item_name ?? r.name ?? "",
           sku: r.menu_item_barcode ?? r.sku ?? "",
           category: r.category ?? "ingredient",
+          departmentScope: r.department_scope ?? "shared",
           quantity: String(effectiveQuantity),
           unit: r.unit ?? "units",
           containerUnit: r.container_unit ?? "",
@@ -150,6 +151,7 @@ export async function POST(req: Request) {
       conversionRatio,
       conversionType,
       chefYieldPerStockUnit,
+      departmentScope,
     } = body;
     for (const [field, value] of Object.entries({
       quantity,
@@ -356,6 +358,13 @@ export async function POST(req: Request) {
              END
          WHERE id = $2`,
         [res.rows[0].id, menuItemId],
+      );
+    }
+
+    if (departmentScope && ["housekeeping", "kitchen", "restaurant", "hotel", "operations", "shared"].includes(String(departmentScope))) {
+      await client.query(
+        `UPDATE inventory SET department_scope = $2 WHERE id = $1`,
+        [res.rows[0].id, String(departmentScope)],
       );
     }
 

@@ -997,10 +997,11 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/units": rolesWithAnySection("inventory", "kitchen"),
   "/api/blob": Array.from(
     new Set<UserRole>([
-      ...rolesWithAnySection("menu", "pos", "kitchen", "orderBoard", "inventory"),
+      ...rolesWithAnySection("menu", "pos", "kitchen", "orderBoard", "inventory", "operations", "finance"),
       "hotelManager",
     ]),
   ),
+  "/api/maintenance/evidence": rolesWithAnySection("maintenance", "operations", "finance"),
   "/api/metrics": ["admin", "manager"],
   "/api/performance": [...ALL_USER_ROLES],
   "/api/notifications": [...ALL_USER_ROLES],

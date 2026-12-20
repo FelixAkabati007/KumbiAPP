@@ -37,6 +37,7 @@ export interface InventoryItem {
   name: string;
   sku: string;
   category: "ingredient" | "beverage" | "supply";
+  departmentScope?: "housekeeping" | "kitchen" | "restaurant" | "hotel" | "operations" | "shared";
   quantity: string;
   unit: string;
   containerUnit?: string;

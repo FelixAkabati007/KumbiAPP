@@ -198,6 +198,20 @@ export async function requireFinanceAccess(): Promise<AuthResult & { actingAutho
   return { session: result.access.session, error: null, actingAuthority: result.access.actingAuthority };
 }
 
+export async function requireOperationsAccess(): Promise<AuthResult & { actingAuthority?: boolean }> {
+  const result = await getManagerialAccess("operations");
+  if (result.error) return { session: null, error: result.error };
+  return { session: result.access.session, error: null, actingAuthority: result.access.actingAuthority };
+}
+
+export async function hasActiveRoleUser(role: UserRole): Promise<boolean> {
+  const result = await query<{ exists: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM users u WHERE u.role::text = $1::text AND ${activeFlagExpr("u")}) AS exists`,
+    [role],
+  );
+  return Boolean(result.rows[0]?.exists);
+}
+
 export async function requireRole(
   ...roles: UserRole[]
 ): Promise<AuthResult> {

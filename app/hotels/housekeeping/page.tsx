@@ -22,12 +22,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Plus, CheckCircle2, ArrowLeft, Wrench, SprayCan } from "lucide-react";
+import { Plus, CheckCircle2, ArrowLeft, SprayCan, PackageMinus } from "lucide-react";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
 import { useAuth } from "@/components/auth-provider";
 import { LiveSyncToolbar, useHotelLiveSync } from "@/components/hotels/live-sync";
+import { HousekeepingSuppliesPanel } from "@/components/hotels/housekeeping-supplies-panel";
 
 interface HousekeepingTask {
   id: string;
@@ -84,6 +85,8 @@ function HousekeepingPage() {
   const [rooms, setRooms] = useState<RoomOption[]>([]);
   const [staff, setStaff] = useState<HousekeepingStaff[]>([]);
   const [advancedMode, setAdvancedMode] = useState(false);
+  const [selectedTaskForSupplies, setSelectedTaskForSupplies] = useState<HousekeepingTask | null>(null);
+  const [activeHkTab, setActiveHkTab] = useState("cleaning");
   const [showNewTaskDialog, setShowNewTaskDialog] = useState(false);
   const [savingTask, setSavingTask] = useState(false);
   const [formData, setFormData] = useState({
@@ -452,17 +455,19 @@ function HousekeepingPage() {
 
       <div className="min-w-0 flex-1 space-y-4 overflow-x-hidden p-3 pt-4 sm:p-4 md:p-8 md:pt-6">
 
-      {!advancedMode && <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">Simple housekeeping mode is active. Staff only need to open the room task and mark it complete. Advanced priorities, assignments, and status controls are hidden.</div>}
-  <Tabs defaultValue="cleaning" className="space-y-4">
+      {!advancedMode && <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">Simple housekeeping mode is active. Staff only need to open the room task and mark it complete. Advanced priorities, assignments, supply deductions, and status controls are hidden.</div>}
+  <Tabs value={activeHkTab} onValueChange={setActiveHkTab} className="space-y-4">
         <TabsList className="flex w-full gap-1 overflow-x-auto sm:grid sm:grid-cols-2">
           <TabsTrigger value="cleaning">
             <SprayCan className="h-4 w-4 shrink-0 sm:mr-2" />
             <span className="sm:hidden">Cleaning</span><span className="hidden sm:inline">Cleaning Tasks</span>
           </TabsTrigger>
-          {false && <TabsTrigger value="maintenance">
-            <Wrench className="h-4 w-4 shrink-0 sm:mr-2" />
-            <span className="sm:hidden">Maintenance</span><span className="hidden sm:inline">Maintenance Tickets</span>
-          </TabsTrigger>}
+          {(advancedMode || !isHousekeeping) && (
+            <TabsTrigger value="supplies">
+              <PackageMinus className="h-4 w-4 shrink-0 sm:mr-2" />
+              <span className="sm:hidden">Supplies</span><span className="hidden sm:inline">Room Supplies &amp; Kits</span>
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="cleaning" className="space-y-4">
@@ -534,7 +539,22 @@ function HousekeepingPage() {
                         <span className={`rounded-full px-3 py-1 font-medium ${getStatusColor(task.status)}`}>{task.status.replace("_", " ")}</span>
                         {advancedMode && <span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">{task.assigned_to_name || "Unassigned"}</span>}
                       </div>
-                      <Button variant="outline" className="mt-4 min-h-11 w-full rounded-xl" disabled={task.status === "completed"} onClick={() => handleMarkTaskDone(task.id)}><CheckCircle2 className="mr-2 h-4 w-4" />Mark Done</Button>
+                      <div className="mt-4 flex gap-2">
+                        {advancedMode && (
+                          <Button
+                            variant="outline"
+                            className="min-h-11 flex-1 rounded-xl"
+                            onClick={() => {
+                              setSelectedTaskForSupplies(task);
+                              setActiveHkTab("supplies");
+                            }}
+                          >
+                            <PackageMinus className="mr-1.5 h-4 w-4 text-orange-600" />
+                            Use Supplies
+                          </Button>
+                        )}
+                        <Button variant="outline" className="min-h-11 flex-1 rounded-xl" disabled={task.status === "completed"} onClick={() => handleMarkTaskDone(task.id)}><CheckCircle2 className="mr-2 h-4 w-4" />Mark Done</Button>
+                      </div>
                     </article>
                   ))}
                 </div>
@@ -574,16 +594,32 @@ function HousekeepingPage() {
                             {(() => { const shift = readTaskNotes(task.notes); return shift.shiftLabel || shift.shiftStart ? <div className="text-xs text-muted-foreground">{shift.shiftLabel || "Shift"}{shift.shiftStart ? ` · ${shift.shiftStart}–${shift.shiftEnd || shift.shiftStart}` : ""}</div> : null; })()}
                           </td>
                           <td className="py-2 px-4">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="rounded-lg"
-                              disabled={task.status === "completed"}
-                              onClick={() => handleMarkTaskDone(task.id)}
-                            >
-                              <CheckCircle2 className="h-4 w-4 mr-1" />
-                              Mark Done
-                            </Button>
+                            <div className="flex flex-wrap gap-2">
+                              {advancedMode && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="rounded-lg"
+                                  onClick={() => {
+                                    setSelectedTaskForSupplies(task);
+                                    setActiveHkTab("supplies");
+                                  }}
+                                >
+                                  <PackageMinus className="h-4 w-4 mr-1 text-orange-600" />
+                                  Use Supplies
+                                </Button>
+                              )}
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="rounded-lg"
+                                disabled={task.status === "completed"}
+                                onClick={() => handleMarkTaskDone(task.id)}
+                              >
+                                <CheckCircle2 className="h-4 w-4 mr-1" />
+                                Mark Done
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -595,6 +631,19 @@ function HousekeepingPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        {(advancedMode || !isHousekeeping) && (
+          <TabsContent value="supplies" className="space-y-4">
+            <HousekeepingSuppliesPanel
+              advancedMode={advancedMode}
+              userRole={user?.role}
+              tasks={tasks}
+              selectedTaskForSupplies={selectedTaskForSupplies}
+              onClearSelectedTask={() => setSelectedTaskForSupplies(null)}
+              onSuppliesDeducted={fetchTasks}
+            />
+          </TabsContent>
+        )}
 
         {false && <TabsContent value="maintenance" className="space-y-4">
           <div className="flex justify-stretch sm:justify-end">
