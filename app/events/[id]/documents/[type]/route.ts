@@ -68,8 +68,51 @@ export async function GET(
     return NextResponse.json({ error: "Event not found" }, { status: 404 });
   }
 
-  const event = eventRes.rows[0] as Record<string, any>;
-  const profile = (profileRes.rows[0] || {}) as Record<string, any>;
+  interface EventDocRow {
+    id: string;
+    name: string;
+    client_name: string;
+    venue: string;
+    starts_at: string;
+    ends_at?: string | null;
+    guest_count: number;
+    status: string;
+    notes?: string | null;
+    receipt_id?: string | null;
+    total_invoiced?: string | number | null;
+    total_paid?: string | number | null;
+    balance_due?: string | number | null;
+    secured_at?: string | null;
+    order_number?: string | null;
+    snapshot?: { subtotal?: number; tax?: number; total?: number } | null;
+    quote_id?: string | null;
+    quote_status?: string | null;
+    quote_discount?: string | number | null;
+    quote_deposit_percent?: string | number | null;
+    quote_subtotal?: string | number | null;
+    quote_tax?: string | number | null;
+    quote_total?: string | number | null;
+    quote_currency?: string | null;
+  }
+  interface ProfileRow {
+    restaurant_name?: string;
+    email?: string;
+    phone?: string;
+    address?: string;
+    logo?: string;
+  }
+  interface EventPaymentRow {
+    id: string;
+    amount: string | number;
+    currency: string;
+    method?: string | null;
+    provider_reference?: string | null;
+    status?: string | null;
+    recorded_at: string;
+  }
+
+  const event = eventRes.rows[0] as EventDocRow;
+  const profile = (profileRes.rows[0] || {}) as ProfileRow;
   const org = {
     name: profile.restaurant_name || "Kumbisaly Heritage Hotel & Restaurant",
     email: profile.email || "",
@@ -97,7 +140,7 @@ export async function GET(
       ).rows
     : [];
 
-  const paidPayments = (paymentsRes.rows as Array<Record<string, any>>).filter((p) =>
+  const paidPayments = (paymentsRes.rows as EventPaymentRow[]).filter((p) =>
     PAID_STATUSES.has(String(p.status ?? "").toLowerCase()),
   );
   const paidFromRows = paidPayments.reduce((sum, p) => sum + Number(p.amount ?? 0), 0);
@@ -120,7 +163,7 @@ export async function GET(
     );
   }
 
-  const snapshot = (event.snapshot ?? {}) as Record<string, any>;
+  const snapshot = event.snapshot ?? {};
   const subtotal = Number(event.quote_subtotal ?? snapshot.subtotal ?? 0);
   const discount = Number(event.quote_discount ?? 0);
   const netSubtotal = Math.max(0, subtotal - discount);

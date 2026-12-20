@@ -36,13 +36,43 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
     );
     if (!result.rows[0]) return NextResponse.json({ error: "Receipt not found" }, { status: 404 });
 
+    interface ReceiptActor {
+      id?: string;
+      name?: string | null;
+      email?: string;
+      role?: string;
+    }
+    interface ReceiptSnapshot {
+      guestName?: string;
+      roomNumber?: string;
+      departmentLabel?: string;
+      bookingAccount?: ReceiptActor;
+      bookedBy?: ReceiptActor;
+      checkedInBy?: ReceiptActor;
+      checkedOutBy?: ReceiptActor;
+      items?: Array<{ description: string; quantity: number; total_amount: number }>;
+      subtotal?: number;
+      tax?: number;
+      total?: number;
+      event?: {
+        name?: string;
+        client_name?: string;
+        venue?: string;
+        guest_count?: number;
+        starts_at?: string;
+      };
+      quote?: {
+        items?: Array<{ description: string; quantity: number; total_amount: number }>;
+      };
+    }
+
     const receipt = result.rows[0] as {
       id: string;
       order_id: string;
       order_number: string;
       receipt_type: string;
       version: number;
-      snapshot: Record<string, any>;
+      snapshot: ReceiptSnapshot;
       created_at: string;
     };
 
