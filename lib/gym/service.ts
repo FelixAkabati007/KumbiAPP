@@ -1587,6 +1587,26 @@ export async function reviewGymPaymentByFinanceTx(
   return updated.rows[0];
 }
 
+export function extractLinkedGymRefundId(transactionId?: string | null): string | null {
+  if (typeof transactionId !== "string") return null;
+  const trimmed = transactionId.trim();
+  if (!trimmed.startsWith("GYM-REF:")) return null;
+  return trimmed.slice("GYM-REF:".length) || null;
+}
+
+async function hasCentralRefundTables(
+  client: Pick<DatabaseClient, "query">,
+): Promise<boolean> {
+  try {
+    const check = await client.query<{ tbl: string | null }>(
+      `SELECT to_regclass('public.refundrequests')::text AS tbl`,
+    );
+    return Boolean(check.rows[0]?.tbl);
+  } catch {
+    return false;
+  }
+}
+
 export async function createGymRefundRequestTx(
   client: Pick<DatabaseClient, "query">,
   input: {
@@ -1607,12 +1627,13 @@ export async function createGymRefundRequestTx(
     booking_id: string | null;
     membership_id: string | null;
     member_id: string;
+    method: string;
     amount: string;
     status: string;
   }>(
     `SELECT id::text AS id, payment_reference, booking_id::text AS booking_id,
             membership_id::text AS membership_id, member_id::text AS member_id,
-            amount::text AS amount, status
+            method, amount::text AS amount, status
      FROM gym_payments
      WHERE id = $1::uuid
      FOR UPDATE`,
@@ -1681,7 +1702,66 @@ export async function createGymRefundRequestTx(
     );
   }
 
-  return inserted.rows[0];
+  const insertedRefund = inserted.rows[0];
+  if (await hasCentralRefundTables(client)) {
+    const memberRes = await client
+      .query<{ first_name: string | null; last_name: string | null }>(
+        `SELECT first_name, last_name FROM gym_members WHERE id = $1::uuid LIMIT 1`,
+        [payment.member_id],
+      )
+      .catch(() => ({ rows: [] as Array<{ first_name: string | null; last_name: string | null }> }));
+    const memberName =
+      [memberRes.rows[0]?.first_name, memberRes.rows[0]?.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim() || "Gym Member";
+    const actorLabel = input.actor.name ?? input.actor.email ?? input.actor.id;
+    const linkKey = `GYM-REF:${String(insertedRefund.id)}`;
+    const normalizedMethod = ["cash", "card", "mobile"].includes(payment.method)
+      ? payment.method
+      : "cash";
+
+    const centralRes = await client.query<{ id: string }>(
+      `INSERT INTO refundrequests (
+         orderid, ordernumber, customername, originalamount, refundamount,
+         paymentmethod, reason, authorizedby, additionalnotes, status,
+         requestedby, requestedat, transactionid
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, NOW(), $11)
+       RETURNING id`,
+      [
+        payment.booking_id || payment.membership_id || payment.id,
+        refundNumber,
+        memberName,
+        maxRefundable.toFixed(2),
+        reqAmount.toFixed(2),
+        normalizedMethod,
+        reason,
+        actorLabel,
+        `[GymRefund:${String(insertedRefund.id)}] Payment ${payment.payment_reference}`,
+        actorLabel,
+        linkKey,
+      ],
+    );
+    if (centralRes.rows[0]?.id) {
+      await client.query(
+        `INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
+         VALUES ($1, 'requested', $2, $3, $4, NOW())`,
+        [
+          centralRes.rows[0].id,
+          actorLabel,
+          "Gym refund requested",
+          JSON.stringify({
+            source: "gym",
+            gymRefundId: insertedRefund.id,
+            refundNumber,
+            paymentReference: payment.payment_reference,
+          }),
+        ],
+      );
+    }
+  }
+
+  return insertedRefund;
 }
 
 export async function reviewGymRefundByFinanceTx(
@@ -1691,6 +1771,7 @@ export async function reviewGymRefundByFinanceTx(
     action: "approve" | "reject";
     rejectionReason?: string | null;
     actor: GymActor;
+    skipCentralMirror?: boolean;
   },
 ) {
   const refLock = await client.query<{
@@ -1743,6 +1824,32 @@ export async function reviewGymRefundByFinanceTx(
         `UPDATE gym_bookings SET finance_status = 'settled', updated_at = CURRENT_TIMESTAMP WHERE id = $1::uuid`,
         [refund.booking_id],
       );
+    }
+    if (!input.skipCentralMirror && (await hasCentralRefundTables(client))) {
+      const rejectReason =
+        input.rejectionReason?.trim() || "Rejected by Finance Department";
+      const centralUpdate = await client.query<{ id: string }>(
+        `UPDATE refundrequests
+         SET status = 'rejected',
+             approvedby = COALESCE(approvedby, $2::text),
+             approvedat = COALESCE(approvedat, NOW()),
+             additionalnotes = COALESCE(additionalnotes, '') || $3::text
+         WHERE transactionid = $1::text
+         RETURNING id`,
+        [`GYM-REF:${input.refundId}`, approverName, `\nRejected: ${rejectReason}`],
+      );
+      if (centralUpdate.rows[0]?.id) {
+        await client.query(
+          `INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
+           VALUES ($1, 'rejected', $2, $3, $4, NOW())`,
+          [
+            centralUpdate.rows[0].id,
+            approverName,
+            "Gym refund rejected",
+            JSON.stringify({ gymRefundId: input.refundId, reason: rejectReason }),
+          ],
+        );
+      }
     }
     return updated.rows[0];
   }
@@ -1853,6 +1960,35 @@ export async function reviewGymRefundByFinanceTx(
       ledgerInsert.rows[0]?.id ?? ledgerEventKey,
     ],
   );
+
+  if (!input.skipCentralMirror && (await hasCentralRefundTables(client))) {
+    const centralUpdate = await client.query<{ id: string }>(
+      `UPDATE refundrequests
+       SET status = 'completed',
+           approvedby = COALESCE(approvedby, $2::text),
+           approvedat = COALESCE(approvedat, NOW()),
+           completedat = COALESCE(completedat, NOW()),
+           refundmethod = COALESCE(refundmethod, $3::text)
+       WHERE transactionid = $1::text
+       RETURNING id`,
+      [`GYM-REF:${input.refundId}`, approverName, payment?.method ?? "cash"],
+    );
+    if (centralUpdate.rows[0]?.id) {
+      await client.query(
+        `INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
+         VALUES ($1, 'completed', $2, $3, $4, NOW())`,
+        [
+          centralUpdate.rows[0].id,
+          approverName,
+          "Gym refund approved and completed",
+          JSON.stringify({
+            gymRefundId: input.refundId,
+            refundMethod: payment?.method ?? "cash",
+          }),
+        ],
+      );
+    }
+  }
 
   return updated.rows[0];
 }

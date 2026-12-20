@@ -2,6 +2,7 @@ import type { RefundRequest, RefundSettings } from "./types";
 import { getSettings } from "./settings";
 import { transactionLogger } from "./services/transaction-logger";
 import { getCashDrawerService } from "./cash-drawer";
+import { canConfirmRefund } from "./roles";
 
 export type { RefundRequest };
 
@@ -236,7 +237,11 @@ export class RefundService {
         clearTimeout(timeoutId);
 
         if (!response.ok) {
-          throw new Error("Failed to update refund status");
+          const errPayload = await response.json().catch(() => null);
+          throw new Error(
+            (errPayload && typeof errPayload.error === "string" && errPayload.error) ||
+              "Failed to update refund status",
+          );
         }
 
         const updatedRefund = await response.json();
@@ -281,6 +286,7 @@ export class RefundService {
     id?: string;
     orderId?: string;
     status?: string;
+    source?: string;
     search?: string;
     startDate?: string;
     endDate?: string;
@@ -296,6 +302,9 @@ export class RefundService {
     if (filters?.id) queryParams.append("id", filters.id);
     if (filters?.orderId) queryParams.append("orderId", filters.orderId);
     if (filters?.status) queryParams.append("status", filters.status);
+    if (filters?.source && filters.source !== "all") {
+      queryParams.append("source", filters.source);
+    }
     if (filters?.search) queryParams.append("search", filters.search);
     if (filters?.startDate) queryParams.append("startDate", filters.startDate);
     if (filters?.endDate) queryParams.append("endDate", filters.endDate);
@@ -379,11 +388,52 @@ export class RefundService {
   }
 
   canApproveRefunds(userRole: string, refundAmount: number): boolean {
-    if (userRole === "admin") return true;
-    if (userRole === "Restaurant Manager") {
+    if (userRole === "admin" || userRole === "manager") return true;
+    if (canConfirmRefund(userRole)) {
       return refundAmount <= this.settings.maxManagerRefund;
     }
     return false;
+  }
+
+  async getRefundDetails(refundId: string): Promise<{
+    refund: RefundRequest | null;
+    auditLogs: Array<{
+      id: string;
+      action: string;
+      actor: string | null;
+      message: string | null;
+      created_at: string;
+    }>;
+  }> {
+    const response = await fetch(`/api/refunds/${refundId}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      return { refund: null, auditLogs: [] };
+    }
+    const data = await response.json();
+    const raw = data?.refund;
+    if (!raw) return { refund: null, auditLogs: [] };
+    return {
+      refund: {
+        ...raw,
+        requestedAt: new Date(raw.requestedat),
+        approvedAt: raw.approvedat ? new Date(raw.approvedat) : undefined,
+        completedAt: raw.completedat ? new Date(raw.completedat) : undefined,
+        orderId: raw.orderid,
+        orderNumber: raw.ordernumber,
+        customerName: raw.customername,
+        originalAmount: parseFloat(raw.originalamount),
+        refundAmount: parseFloat(raw.refundamount),
+        paymentMethod: raw.paymentmethod,
+        authorizedBy: raw.authorizedby,
+        additionalNotes: raw.additionalnotes,
+        requestedBy: raw.requestedby,
+        refundMethod: raw.refundmethod,
+        transactionId: raw.transactionid,
+      },
+      auditLogs: Array.isArray(data.auditLogs) ? data.auditLogs : [],
+    };
   }
 
   async getRefundStats(): Promise<{
@@ -394,6 +444,22 @@ export class RefundService {
     completed: number;
     totalAmount: number;
   }> {
+    if (typeof navigator === "undefined" || navigator.onLine) {
+      try {
+        const res = await fetch("/api/refunds?statsOnly=true", {
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const payload = await res.json();
+          if (payload && typeof payload.total === "number") {
+            return payload;
+          }
+        }
+      } catch {
+        // Fallback to list aggregation if stats endpoint is unavailable
+      }
+    }
+
     const refunds = await this.getRefunds();
     const stats = {
       total: refunds.length,

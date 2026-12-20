@@ -138,12 +138,14 @@ interface GuestFolio {
     total_amount: string;
     category?: string;
     source_type?: string;
+    source_id?: string | null;
     performed_by_name?: string | null;
     performed_by_email?: string | null;
   }>;
   restaurantOrders?: Array<{
     id?: string;
     ordernumber: string;
+    transaction_reference?: string | null;
     total: string | number;
     paymentmethod?: string;
     status?: string;
@@ -222,6 +224,8 @@ function CheckInPage() {
   const [instantPayMethod, setInstantPayMethod] = useState<"cash" | "card" | "mobile">("cash");
   const [addingCharge, setAddingCharge] = useState(false);
   const [folioRefundTarget, setFolioRefundTarget] = useState<{
+    orderId?: string;
+    transactionId?: string;
     label: string;
     reference: string;
     maxAmount: number;
@@ -1009,9 +1013,10 @@ function CheckInPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId: folioGuest.id,
+          orderId: folioRefundTarget.orderId || folioGuest.id,
           orderNumber: folioRefundTarget.reference,
           reservationId: folioGuest.id,
+          transactionId: folioRefundTarget.transactionId || undefined,
           source: folioRefundTarget.source,
           customerName: `${folioGuest.first_name} ${folioGuest.last_name}`,
           originalAmount: folioRefundTarget.maxAmount,
@@ -2263,6 +2268,10 @@ Select active menu items, take payment immediately, and send the
                                 onClick={() => {
                                   const maxAmt = Math.min(Number(item.total_amount), Number(folio.paid_amount || 0)) || Number(item.total_amount);
                                   setFolioRefundTarget({
+                                    orderId:
+                                      item.category === "food"
+                                        ? item.source_id || item.id
+                                        : folioGuest?.id || folio.reservation_id,
                                     label: item.description,
                                     reference: folio.reservation_number || folioGuest?.reservation_number || `FOLIO-${folio.reservation_id.slice(0, 8)}`,
                                     maxAmount: maxAmt,
@@ -2302,6 +2311,8 @@ Select active menu items, take payment immediately, and send the
                             onClick={() => {
                               const maxAmt = Number(ord.total || 0);
                               setFolioRefundTarget({
+                                orderId: ord.id || ord.ordernumber,
+                                transactionId: ord.transaction_reference || ord.ordernumber,
                                 label: itemNames,
                                 reference: ord.ordernumber,
                                 maxAmount: maxAmt,

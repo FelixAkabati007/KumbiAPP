@@ -28,10 +28,12 @@ import { CheckCircle, Clock, DollarSign, Loader2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Checkbox } from "@/components/ui/checkbox";
 import { formatHotelRefundRule } from "@/lib/hotel-refund-policy";
+import { canConfirmRefund, getRoleDisplayName } from "@/lib/roles";
 
 interface RefundRequestDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCreated?: () => void;
   initialOrderNumber?: string;
   orderData?: {
     orderId: string;
@@ -47,6 +49,7 @@ interface RefundRequestDialogProps {
 export function RefundRequestDialog({
   open,
   onOpenChange,
+  onCreated,
   orderData,
   initialOrderNumber,
 }: RefundRequestDialogProps) {
@@ -56,12 +59,13 @@ export function RefundRequestDialog({
   const [isVerifying, setIsVerifying] = useState(false);
   const [transactionMatches, setTransactionMatches] = useState<Array<{ transaction_id?: string; amount: number | string; payment_method?: string; metadata?: Record<string, string>; created_at?: string }>>([]);
   const [isVerified, setIsVerified] = useState(!!orderData);
-  const [settings] = useState(getSettings());
+  const settings = getSettings();
 
   // Form state
   const [formData, setFormData] = useState({
     orderId: "",
     orderNumber: initialOrderNumber ?? "",
+    transactionId: "",
     customerName: "",
     customerRefused: false,
     originalAmount: 0,
@@ -77,28 +81,40 @@ export function RefundRequestDialog({
 
   // Initialize form when order data is provided
   useEffect(() => {
+    const defaultAuthorizer =
+      user?.role === "admin"
+        ? "Admin"
+        : user?.role === "manager"
+          ? "General Manager"
+          : user?.role === "hotelManager"
+            ? "Hotel Manager"
+            : user?.role === "restaurantManager"
+              ? "Restaurant Manager"
+              : user?.role === "frontDesk"
+                ? "Front Desk"
+                : "Staff";
+
     if (orderData) {
       setFormData({
         orderId: orderData.orderId,
         orderNumber: orderData.orderNumber,
+        transactionId: "",
         customerName: orderData.customerName,
         customerRefused: orderData.customerRefused ?? false,
         originalAmount: orderData.total,
         refundAmount: orderData.total,
         paymentMethod: orderData.paymentMethod,
         reason: "",
-        authorizedBy:
-          user?.role === "admin"
-            ? "Admin"
-            : user?.role === "manager"
-              ? "Restaurant Manager"
-              : user?.role === "frontDesk"
-                ? "Front Desk"
-                : "Cashier",
+        authorizedBy: defaultAuthorizer,
         additionalNotes: "",
       });
       setIsVerified(true);
     } else {
+      setFormData((prev) => ({
+        ...prev,
+        orderNumber: initialOrderNumber ?? prev.orderNumber,
+        authorizedBy: prev.authorizedBy || defaultAuthorizer,
+      }));
       setIsVerified(false);
     }
   }, [orderData, initialOrderNumber, user?.role]);
@@ -110,6 +126,7 @@ export function RefundRequestDialog({
       ...prev,
       orderId: metadata.orderId || txn.transaction_id || prev.orderId,
       orderNumber: metadata.orderNumber || prev.orderNumber,
+      transactionId: txn.transaction_id || prev.transactionId,
       customerName: metadata.customerName || metadata.customer_name || "Guest",
       customerRefused: metadata.customerRefused === "true",
       originalAmount: amount,
@@ -125,9 +142,14 @@ export function RefundRequestDialog({
     setIsVerifying(true);
     setErrors({});
     try {
-      const params = new URLSearchParams({ orderNumber: formData.orderNumber.trim(), limit: "10" });
-      const res = await fetch(`/api/transactions?${params.toString()}`);
-      if (!res.ok) throw new Error("Could not search transactions");
+      const params = new URLSearchParams({ orderNumber: formData.orderNumber.trim() });
+      const res = await fetch(`/api/refunds/lookup?${params.toString()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const errPayload = await res.json().catch(() => null);
+        throw new Error(errPayload?.error || "Could not search order payments");
+      }
       const transactions = await res.json();
       if (!Array.isArray(transactions) || transactions.length === 0) throw new Error("No matching payments found");
       setTransactionMatches(transactions);
@@ -140,11 +162,15 @@ export function RefundRequestDialog({
     }
   };
 
-  // Validate form
-  const validateForm = (): boolean => {
+  // Validate form and return fresh error map immediately
+  const validateForm = (): Record<string, string> => {
     const newErrors: Record<string, string> = {};
 
-    if (!formData.customerRefused && !formData.customerName) {
+    if (!isVerified || !formData.orderId) {
+      newErrors.orderNumber = "Verify the order payment details first";
+    }
+
+    if (!formData.customerRefused && !formData.customerName.trim()) {
       newErrors.customerName = "Customer name is required unless refused";
     }
 
@@ -166,23 +192,22 @@ export function RefundRequestDialog({
       newErrors.authorizedBy = "Authorized by is required";
     }
 
-    // Check manager limits
     if (
-      user?.role === "manager" &&
+      (user?.role === "restaurantManager" || user?.role === "hotelManager") &&
       formData.refundAmount > settings.system.refunds.maxManagerRefund
     ) {
-      newErrors.refundAmount = `Manager can only approve refunds up to ₵${settings.system.refunds.maxManagerRefund}`;
+      newErrors.refundAmount = `Manager threshold is ₵${settings.system.refunds.maxManagerRefund}`;
     }
 
     setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+    return newErrors;
   };
 
   // Handle form submission
   const handleSubmit = async () => {
-    if (!validateForm()) {
-      // Show a toast summarizing validation errors
-      const errorList = Object.values(errors).filter(Boolean).join("; ");
+    const validationErrors = validateForm();
+    if (Object.keys(validationErrors).length > 0) {
+      const errorList = Object.values(validationErrors).filter(Boolean).join("; ");
       toast({
         title: "Form Incomplete",
         description: errorList || "Please fill all required fields correctly.",
@@ -197,6 +222,7 @@ export function RefundRequestDialog({
       try {
         refundRequest = await createRefundRequest({
           ...formData,
+          transactionId: formData.transactionId || undefined,
           requestedBy: user?.name || "Unknown User",
         });
       } catch (err) {
@@ -250,10 +276,12 @@ export function RefundRequestDialog({
       }
 
       // Close dialog and reset form
+      onCreated?.();
       onOpenChange(false);
       setFormData({
         orderId: "",
         orderNumber: initialOrderNumber ?? "",
+        transactionId: "",
         customerName: "",
         customerRefused: false,
         originalAmount: 0,
@@ -263,6 +291,7 @@ export function RefundRequestDialog({
         authorizedBy: "",
         additionalNotes: "",
       });
+      setIsVerified(false);
       setErrors({});
     } catch (error) {
       toast({
@@ -280,8 +309,8 @@ export function RefundRequestDialog({
 
   // Check if user can approve this refund
   const canApprove = () => {
-    if (user?.role === "admin") return true;
-    if (user?.role === "manager") {
+    if (user?.role === "admin" || user?.role === "manager") return true;
+    if (canConfirmRefund(user?.role)) {
       return formData.refundAmount <= settings.system.refunds.maxManagerRefund;
     }
     return false;
@@ -292,7 +321,7 @@ export function RefundRequestDialog({
     if (!canApprove()) {
       return {
         status: "requires-approval",
-        message: "This refund requires admin approval",
+        message: "Requires Admin, GM, Hotel Manager, or Restaurant Manager confirmation",
         icon: <Clock className="h-4 w-4" />,
       };
     }
@@ -320,8 +349,7 @@ export function RefundRequestDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-orange-800 dark:text-orange-200">
             <DollarSign className="h-5 w-5" />
-            Quick Refund —{" "}
-            {user?.role === "frontDesk" ? "Front Desk" : "Cashier"}
+            New Refund Request — {getRoleDisplayName(user?.role ?? "staff")}
           </DialogTitle>
           <DialogDescription className="text-orange-600 dark:text-orange-400">
             You&apos;re about to process a refund. Please confirm the following
@@ -608,11 +636,13 @@ export function RefundRequestDialog({
               </SelectTrigger>
               <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
                 <SelectItem value="Admin">Admin</SelectItem>
+                <SelectItem value="General Manager">General Manager</SelectItem>
+                <SelectItem value="Hotel Manager">Hotel Manager</SelectItem>
                 <SelectItem value="Restaurant Manager">
                   Restaurant Manager
                 </SelectItem>
                 <SelectItem value="Front Desk">Front Desk</SelectItem>
-                <SelectItem value="Cashier">Cashier</SelectItem>
+                <SelectItem value="Staff">Staff</SelectItem>
               </SelectContent>
             </Select>
             {errors.authorizedBy && (

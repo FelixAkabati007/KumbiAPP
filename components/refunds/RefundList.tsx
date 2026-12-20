@@ -264,6 +264,11 @@ export function RefundList({
                       </h3>
                       <p className="text-sm text-gray-600 dark:text-gray-400">
                         {refund.customerName}
+                        {refund.transactionId ? (
+                          <span className="ml-2 font-mono text-xs text-muted-foreground">
+                            · {refund.transactionId}
+                          </span>
+                        ) : null}
                       </p>
                     </div>
                   </div>

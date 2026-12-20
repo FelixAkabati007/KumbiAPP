@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { transaction } from "@/lib/db";
+import { query, transaction } from "@/lib/db";
 import { getServerSettings } from "@/lib/server-settings";
 import { requirePermission } from "@/lib/api-auth";
 import { canConfirmRefund } from "@/lib/roles";
@@ -8,11 +8,66 @@ import {
   completeEventRefundLedgerAndSync,
   extractLinkedEventRefundId,
 } from "@/lib/event-refunds";
+import {
+  extractLinkedGymRefundId,
+  reviewGymRefundByFinanceTx,
+} from "@/lib/gym/service";
 
 const VALID_STATUSES = ["pending", "approved", "rejected", "completed"] as const;
 
 function isValidStatus(value: unknown): value is (typeof VALID_STATUSES)[number] {
   return typeof value === "string" && (VALID_STATUSES as readonly string[]).includes(value);
+}
+
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const { error: authError } = await requirePermission("refunds");
+    if (authError) return authError;
+
+    const { id } = await params;
+    if (!id) {
+      return NextResponse.json({ error: "Refund ID is required" }, { status: 400 });
+    }
+
+    const [refundRes, logsRes] = await Promise.all([
+      query(
+        `SELECT
+           id, orderid, ordernumber, customername, originalamount, refundamount,
+           paymentmethod, reason, authorizedby, additionalnotes, status,
+           requestedby, requestedat, approvedby, approvedat, completedat,
+           refundmethod, transactionid
+         FROM refundrequests
+         WHERE id = $1
+         LIMIT 1`,
+        [id],
+      ),
+      query(
+        `SELECT id, action, actor, message, metadata, created_at
+         FROM refund_audit_logs
+         WHERE refund_id = $1
+         ORDER BY created_at DESC`,
+        [id],
+      ).catch(() => ({ rows: [] })),
+    ]);
+
+    if (!refundRes.rows[0]) {
+      return NextResponse.json({ error: "Refund request not found" }, { status: 404 });
+    }
+
+    return NextResponse.json({
+      refund: refundRes.rows[0],
+      auditLogs: logsRes.rows,
+    });
+  } catch (error) {
+    console.error("Failed to fetch refund details:", error);
+    return NextResponse.json(
+      { error: "Failed to fetch refund details" },
+      { status: 500 },
+    );
+  }
 }
 
 export async function PUT(
@@ -49,6 +104,14 @@ export async function PUT(
 
     const nowIso = new Date().toISOString();
     const settings = (await getServerSettings()).system.refunds;
+    // Always bind the persisted confirmation/rejection actor to the authenticated session.
+    const confirmingActorName =
+      session.name ||
+      session.email ||
+      (typeof approvedBy === "string" && approvedBy.trim()
+        ? approvedBy.trim()
+        : session.id) ||
+      "Manager";
 
     const updated = await transaction(async (client) => {
       const currentRes = await client.query(
@@ -64,9 +127,6 @@ export async function PUT(
       const currentStatus = String(current.status);
 
       if (status === "approved") {
-        if (typeof approvedBy !== "string" || approvedBy.trim().length === 0) {
-          return { error: "approvedBy is required" as const };
-        }
         if (currentStatus === "approved") {
           return { row: current };
         }
@@ -84,7 +144,11 @@ export async function PUT(
             WHERE id = $3
             RETURNING *
           `,
-          [approvedBy, typeof notes === "string" && notes ? `\nNote: ${notes}` : "", id],
+          [
+            confirmingActorName,
+            typeof notes === "string" && notes ? `\nNote: ${notes}` : "",
+            id,
+          ],
         );
 
         const row = res.rows[0];
@@ -97,7 +161,7 @@ export async function PUT(
                  approved_at = COALESCE(approved_at, NOW()),
                  updated_at = NOW()
              WHERE id = $1::uuid AND status = 'pending_finance_approval'`,
-            [linkedEventRefundId, approvedBy],
+            [linkedEventRefundId, confirmingActorName],
           );
         }
         await client.query(
@@ -108,7 +172,7 @@ export async function PUT(
           [
             row.id,
             "approved",
-            approvedBy,
+            confirmingActorName,
             "Refund approved",
             JSON.stringify({ from: currentStatus, to: "approved" }),
             nowIso,
@@ -118,9 +182,6 @@ export async function PUT(
       }
 
       if (status === "rejected") {
-        if (typeof approvedBy !== "string" || approvedBy.trim().length === 0) {
-          return { error: "approvedBy is required" as const };
-        }
         if (currentStatus === "rejected") {
           return { row: current };
         }
@@ -139,7 +200,7 @@ export async function PUT(
             RETURNING *
           `,
           [
-            approvedBy,
+            confirmingActorName,
             typeof notes === "string" && notes ? `\nRejected: ${notes}` : "",
             id,
           ],
@@ -154,7 +215,7 @@ export async function PUT(
                  rejection_reason = COALESCE(NULLIF($2, ''), rejection_reason, 'Rejected'),
                  approved_at = NOW(),
                  updated_at = NOW()
-             WHERE id = $1`,
+             WHERE id = $1::uuid`,
             [linkedEventRefundId, typeof notes === "string" ? notes : ""],
           );
           const pendingAfter = await client.query<{ count: string }>(
@@ -168,6 +229,18 @@ export async function PUT(
             );
           }
         }
+
+        const linkedGymRefundId = extractLinkedGymRefundId(row.transactionid);
+        if (linkedGymRefundId) {
+          await reviewGymRefundByFinanceTx(client, {
+            refundId: linkedGymRefundId,
+            action: "reject",
+            rejectionReason: typeof notes === "string" ? notes : null,
+            actor: session,
+            skipCentralMirror: true,
+          });
+        }
+
         await client.query(
           `
             INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
@@ -176,7 +249,7 @@ export async function PUT(
           [
             row.id,
             "rejected",
-            approvedBy,
+            confirmingActorName,
             "Refund rejected",
             JSON.stringify({ from: currentStatus, to: "rejected", reason: notes }),
             nowIso,
@@ -201,9 +274,9 @@ export async function PUT(
 
         const targetTransactionId =
           (typeof transactionId === "string" && transactionId.trim().length > 0
-            ? transactionId
-            : typeof current.transactionid === "string"
-              ? current.transactionid
+            ? transactionId.trim()
+            : typeof current.transactionid === "string" && current.transactionid.trim().length > 0
+              ? current.transactionid.trim()
               : null) || null;
 
         if (refundMethod !== "cash" && !targetTransactionId) {
@@ -216,18 +289,23 @@ export async function PUT(
             SET status = 'completed',
                 completedat = NOW(),
                 refundmethod = $1,
-                transactionid = COALESCE($2, transactionid)
-            WHERE id = $3
+                transactionid = COALESCE($2, transactionid),
+                approvedby = COALESCE(approvedby, $3)
+            WHERE id = $4
             RETURNING *
           `,
-          [refundMethod, targetTransactionId, id],
+          [refundMethod, targetTransactionId, confirmingActorName, id],
         );
 
         const row = res.rows[0];
         const linkedEventRefundId = extractLinkedEventRefundId(row.transactionid);
+        const linkedGymRefundId = extractLinkedGymRefundId(row.transactionid);
         const isEventOrder =
           Boolean(linkedEventRefundId) ||
           String(row.ordernumber ?? "").toUpperCase().startsWith("EVENT-");
+        const isGymOrder =
+          Boolean(linkedGymRefundId) ||
+          String(row.ordernumber ?? "").toUpperCase().startsWith("GYM-");
 
         if (isEventOrder) {
           if (linkedEventRefundId) {
@@ -247,10 +325,17 @@ export async function PUT(
               : `refund:${row.id}`,
             amount: Number(row.refundamount),
             method: refundMethod,
-            approvedBy: String(row.approvedby || approvedBy || "Finance"),
+            approvedBy: String(row.approvedby || confirmingActorName),
             reason: row.reason,
             eventRefundId: linkedEventRefundId,
             centralRefundId: String(row.id),
+          });
+        } else if (linkedGymRefundId) {
+          await reviewGymRefundByFinanceTx(client, {
+            refundId: linkedGymRefundId,
+            action: "approve",
+            actor: session,
+            skipCentralMirror: true,
           });
         }
 
@@ -280,18 +365,22 @@ export async function PUT(
 
         let originalSource = isEventOrder
           ? "event_payment"
-          : typeof originalMetadata.source === "string"
-            ? originalMetadata.source
-            : null;
+          : isGymOrder
+            ? "gym_refund"
+            : typeof originalMetadata.source === "string"
+              ? originalMetadata.source
+              : null;
         let resolvedDepartment = isEventOrder
           ? "event"
-          : typeof originalMetadata.department === "string"
-            ? originalMetadata.department.toLowerCase()
-            : typeof originalMetadata.businessUnit === "string"
-              ? originalMetadata.businessUnit.toLowerCase()
-              : "";
+          : isGymOrder
+            ? "gym"
+            : typeof originalMetadata.department === "string"
+              ? originalMetadata.department.toLowerCase()
+              : typeof originalMetadata.businessUnit === "string"
+                ? originalMetadata.businessUnit.toLowerCase()
+                : "";
 
-        if (!isEventOrder) {
+        if (!isEventOrder && !linkedGymRefundId) {
           if (
             folioSourceMatch === "hotel_folio_restaurant" ||
             originalSource === "hotel-restaurant-paid-at-order" ||
@@ -333,7 +422,6 @@ export async function PUT(
           shared_event: "Shared Event",
           shared: "Shared / Corporate",
         };
-        const confirmingActorName = session.name || session.email || String(row.approvedby || approvedBy || "Manager");
 
         await client.query(
           `
@@ -362,7 +450,7 @@ export async function PUT(
           ],
         );
 
-        if (!isEventOrder) {
+        if (!isEventOrder && !linkedGymRefundId) {
           await recordFinancialLedgerEntry(client, {
             eventKey: `refund:${row.id}`,
             amount: Number(row.refundamount),
@@ -397,17 +485,15 @@ export async function PUT(
 
           if (folioSourceMatch === "hotel_folio" && reservationIdMatch) {
             const refundAmt = Number(row.refundamount);
-            await client
-              .query(
-                `UPDATE guest_folios
-                 SET paid_amount = GREATEST(0, COALESCE(paid_amount, 0) - $1),
-                     total_charges = GREATEST(0, COALESCE(total_charges, 0) - $1),
-                     balance = GREATEST(0, GREATEST(0, COALESCE(total_charges, 0) - $1) - GREATEST(0, COALESCE(paid_amount, 0) - $1)),
-                     last_updated = NOW()
-                 WHERE reservation_id::text = $2::text`,
-                [refundAmt, reservationIdMatch],
-              )
-              .catch(() => undefined);
+            await client.query(
+              `UPDATE guest_folios
+               SET paid_amount = GREATEST(0, COALESCE(paid_amount, 0) - $1),
+                   total_charges = GREATEST(0, COALESCE(total_charges, 0) - $1),
+                   balance = GREATEST(0, GREATEST(0, COALESCE(total_charges, 0) - $1) - GREATEST(0, COALESCE(paid_amount, 0) - $1)),
+                   last_updated = NOW()
+               WHERE reservation_id::text = $2::text`,
+              [refundAmt, reservationIdMatch],
+            );
           }
         }
         await client.query(
@@ -418,7 +504,7 @@ export async function PUT(
           [
             row.id,
             "completed",
-            typeof approvedBy === "string" ? approvedBy : null,
+            confirmingActorName,
             "Refund completed",
             JSON.stringify({
               from: currentStatus,

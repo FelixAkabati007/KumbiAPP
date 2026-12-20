@@ -1,12 +1,20 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useRef, Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -55,6 +63,14 @@ const RefundList = dynamic(
   },
 );
 
+type RefundAuditLog = {
+  id: string;
+  action: string;
+  actor: string | null;
+  message: string | null;
+  created_at: string;
+};
+
 function RefundsPageContent() {
   const { toast } = useToast();
   const { user } = useAuth();
@@ -82,19 +98,27 @@ function RefundsPageContent() {
   const [selectedRefund, setSelectedRefund] = useState<RefundRequest | null>(
     null,
   );
+  const [detailsDialogOpen, setDetailsDialogOpen] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<RefundAuditLog[]>([]);
+  const [detailsLoading, setDetailsLoading] = useState(false);
+
   const [approvalDialogOpen, setApprovalDialogOpen] = useState(false);
   const [rejectionDialogOpen, setRejectionDialogOpen] = useState(false);
+  const [processDialogOpen, setProcessDialogOpen] = useState(false);
   const [approvalNotes, setApprovalNotes] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
+  const [processMethod, setProcessMethod] = useState("cash");
+  const [processTransactionId, setProcessTransactionId] = useState("");
+  const pendingNoticeShownRef = useRef(false);
 
-  // Load refunds on component mount
   const loadRefunds = useCallback(async () => {
     setIsLoading(true);
     try {
       const filters: Parameters<typeof getRefunds>[0] = {};
 
-      if (searchTerm) filters.search = searchTerm;
+      if (searchTerm.trim()) filters.search = searchTerm.trim();
       if (statusFilter !== "all") filters.status = statusFilter;
+      if (sourceFilter !== "all") filters.source = sourceFilter;
 
       if (dateFilter !== "all") {
         const now = new Date();
@@ -109,9 +133,6 @@ function RefundsPageContent() {
         filters.startDate = start.toISOString();
       }
 
-      // Stats should arguably reflect global state, not filtered state
-      // But currently getRefundStats doesn't take filters.
-      // We'll keep it as is.
       const [allRefunds, newStats] = await Promise.all([
         getRefunds(filters),
         getRefundStats(),
@@ -131,7 +152,7 @@ function RefundsPageContent() {
     } finally {
       setIsLoading(false);
     }
-  }, [toast, searchTerm, statusFilter, dateFilter]);
+  }, [toast, searchTerm, statusFilter, dateFilter, sourceFilter]);
 
   const handleRefresh = async () => {
     if (isLoading) return;
@@ -145,29 +166,39 @@ function RefundsPageContent() {
   };
 
   useEffect(() => {
-    // Debounce search
     const timer = setTimeout(() => {
-      loadRefunds();
-    }, 500);
+      void loadRefunds();
+    }, 300);
     return () => clearTimeout(timer);
   }, [loadRefunds]);
 
-  // Notify manager/admin if new pending refund appears
+  // Show a single summary toast once per visit when confirmation roles open the page with pending requests
   useEffect(() => {
-    if (!user) return;
-    if (user.role === "admin" || user.role === "Restaurant Manager") {
-      const pendingCount = refunds.filter((r) => r.status === "pending").length;
-      if (pendingCount > 0) {
-        toast({
-          title: "Pending Refund Approval",
-          description: `You have ${pendingCount} refund request(s) awaiting your approval.`,
-          variant: "default",
-        });
-      }
+    if (!user || pendingNoticeShownRef.current) return;
+    if (canConfirmRefund(user.role) && stats.pending > 0) {
+      pendingNoticeShownRef.current = true;
+      toast({
+        title: "Pending Refund Approval",
+        description: `You have ${stats.pending} refund request(s) awaiting confirmation.`,
+      });
     }
-  }, [refunds, user, toast]);
+  }, [stats.pending, user, toast]);
 
-  // Handle refund approval
+  const openDetailsDialog = async (refund: RefundRequest) => {
+    setSelectedRefund(refund);
+    setDetailsDialogOpen(true);
+    setDetailsLoading(true);
+    try {
+      const detail = await getRefundService().getRefundDetails(refund.id);
+      if (detail.refund) setSelectedRefund(detail.refund);
+      setAuditLogs(detail.auditLogs);
+    } catch {
+      setAuditLogs([]);
+    } finally {
+      setDetailsLoading(false);
+    }
+  };
+
   const handleApproveRefund = async () => {
     if (!selectedRefund) return;
 
@@ -176,23 +207,24 @@ function RefundsPageContent() {
       const service = getRefundService();
       await service.approveRefund(
         selectedRefund.id,
-        user?.name || "Unknown User",
+        user?.name || user?.email || "Manager",
         approvalNotes,
       );
 
       toast({
         title: "Refund Approved",
-        description: "Refund request has been approved successfully",
+        description: "Refund request has been approved and is ready to process.",
       });
 
-      loadRefunds();
       setApprovalDialogOpen(false);
       setSelectedRefund(null);
       setApprovalNotes("");
-    } catch {
+      await loadRefunds();
+    } catch (error) {
       toast({
         title: "Error",
-        description: "Failed to approve refund request",
+        description:
+          error instanceof Error ? error.message : "Failed to approve refund request",
         variant: "destructive",
       });
     } finally {
@@ -200,7 +232,6 @@ function RefundsPageContent() {
     }
   };
 
-  // Handle refund rejection
   const handleRejectRefund = async () => {
     if (!selectedRefund) return;
 
@@ -209,23 +240,24 @@ function RefundsPageContent() {
       const service = getRefundService();
       await service.rejectRefund(
         selectedRefund.id,
-        user?.name || "Unknown User",
+        user?.name || user?.email || "Manager",
         rejectionReason,
       );
 
       toast({
         title: "Refund Rejected",
-        description: "Refund request has been rejected",
+        description: "Refund request has been rejected.",
       });
 
-      loadRefunds();
       setRejectionDialogOpen(false);
       setSelectedRefund(null);
       setRejectionReason("");
-    } catch {
+      await loadRefunds();
+    } catch (error) {
       toast({
         title: "Error",
-        description: "Failed to reject refund request",
+        description:
+          error instanceof Error ? error.message : "Failed to reject refund request",
         variant: "destructive",
       });
     } finally {
@@ -233,23 +265,49 @@ function RefundsPageContent() {
     }
   };
 
-  // Handle refund processing
-  const handleProcessRefund = async (refund: RefundRequest) => {
+  const openProcessDialog = (refund: RefundRequest) => {
+    setSelectedRefund(refund);
+    setProcessMethod(refund.refundMethod || refund.paymentMethod || "cash");
+    setProcessTransactionId(refund.transactionId || refund.orderNumber || "");
+    setProcessDialogOpen(true);
+  };
+
+  const handleConfirmProcessRefund = async () => {
+    if (!selectedRefund) return;
+    const trimmedRef = processTransactionId.trim();
+    if (processMethod !== "cash" && !trimmedRef) {
+      toast({
+        title: "Transaction Reference Required",
+        description:
+          "Enter the card/mobile transfer reference number before completing non-cash payouts.",
+        variant: "destructive",
+      });
+      return;
+    }
+
     setIsLoading(true);
     try {
       const service = getRefundService();
-      await service.processRefund(refund.id, refund.paymentMethod);
+      await service.processRefund(
+        selectedRefund.id,
+        processMethod,
+        trimmedRef || undefined,
+      );
 
       toast({
         title: "Refund Processed",
-        description: "Refund has been processed successfully",
+        description: "Refund payout completed and posted to Finance ledger.",
       });
 
-      loadRefunds();
-    } catch {
+      setProcessDialogOpen(false);
+      setSelectedRefund(null);
+      setProcessTransactionId("");
+      await loadRefunds();
+    } catch (error) {
       toast({
-        title: "Error",
-        description: "Failed to process refund",
+        title: "Process Failed",
+        description:
+          error instanceof Error ? error.message : "Failed to process refund",
         variant: "destructive",
       });
     } finally {
@@ -268,7 +326,7 @@ function RefundsPageContent() {
           >
             <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0 text-orange-600 dark:text-orange-400" />
             <DollarSign className="h-4 w-4 sm:h-6 sm:w-6 flex-shrink-0 text-orange-600 dark:text-orange-400" />
-            <h1 className="text-sm sm:text-lg font-semibold truncate max-w-[120px] sm:max-w-none text-gray-800 dark:text-gray-200">
+            <h1 className="text-sm sm:text-lg font-semibold truncate max-w-[140px] sm:max-w-none text-gray-800 dark:text-gray-200">
               Refund Management
             </h1>
           </Link>
@@ -319,32 +377,14 @@ function RefundsPageContent() {
             <option value="hotel">Hotel activity</option>
             <option value="restaurant">Restaurant refunds</option>
             <option value="event">Event bookings</option>
+            <option value="gym">Gym &amp; Fitness</option>
           </select>
         </div>
         <RefundStats stats={stats} />
         <RefundList
           canConfirm={canConfirmRefund(user?.role)}
-          refunds={
-            sourceFilter === "all"
-              ? refunds
-              : refunds.filter((r) => {
-                  const orderNum = String(r.orderNumber ?? "").toUpperCase();
-                  const txn = String(r.transactionId ?? "").toUpperCase();
-                  if (sourceFilter === "event") {
-                    return orderNum.startsWith("EVENT-") || txn.startsWith("EVT-REF:");
-                  }
-                  if (sourceFilter === "hotel") {
-                    return orderNum.startsWith("RES-") || orderNum.startsWith("HOTEL-");
-                  }
-                  return (
-                    !orderNum.startsWith("EVENT-") &&
-                    !txn.startsWith("EVT-REF:") &&
-                    !orderNum.startsWith("RES-") &&
-                    !orderNum.startsWith("HOTEL-")
-                  );
-                })
-          }
-          onView={(refund) => setSelectedRefund(refund)}
+          refunds={refunds}
+          onView={(refund) => void openDetailsDialog(refund)}
           onApprove={(refund) => {
             setSelectedRefund(refund);
             setApprovalDialogOpen(true);
@@ -353,7 +393,7 @@ function RefundsPageContent() {
             setSelectedRefund(refund);
             setRejectionDialogOpen(true);
           }}
-          onProcess={handleProcessRefund}
+          onProcess={openProcessDialog}
           searchTerm={searchTerm}
           statusFilter={statusFilter}
           dateFilter={dateFilter}
@@ -367,8 +407,178 @@ function RefundsPageContent() {
       <RefundRequestDialog
         open={refundDialogOpen}
         onOpenChange={setRefundDialogOpen}
+        onCreated={() => void loadRefunds()}
         initialOrderNumber={initialOrderNumber}
       />
+
+      {/* Audit Details Dialog */}
+      <Dialog open={detailsDialogOpen} onOpenChange={setDetailsDialogOpen}>
+        <DialogContent className="w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border border-orange-200 dark:border-orange-700 rounded-2xl sm:rounded-3xl p-4 sm:p-6">
+          <DialogHeader>
+            <DialogTitle className="text-orange-800 dark:text-orange-200">
+              Refund Request Details
+            </DialogTitle>
+            <DialogDescription className="text-orange-600 dark:text-orange-400">
+              {selectedRefund?.orderNumber} · {selectedRefund?.customerName}
+            </DialogDescription>
+          </DialogHeader>
+          {selectedRefund && (
+            <div className="space-y-4 text-sm">
+              <div className="grid grid-cols-2 gap-3 rounded-2xl border border-orange-200/70 bg-orange-50/40 p-3 dark:border-orange-800 dark:bg-orange-950/20">
+                <div>
+                  <p className="text-xs text-muted-foreground">Status</p>
+                  <p className="font-semibold capitalize">{selectedRefund.status}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Refund / Original</p>
+                  <p className="font-semibold">
+                    ₵{selectedRefund.refundAmount.toFixed(2)} / ₵
+                    {selectedRefund.originalAmount.toFixed(2)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Payment / Payout Method</p>
+                  <p className="capitalize">
+                    {selectedRefund.paymentMethod}
+                    {selectedRefund.refundMethod &&
+                    selectedRefund.refundMethod !== selectedRefund.paymentMethod
+                      ? ` → ${selectedRefund.refundMethod}`
+                      : ""}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Reference / TX ID</p>
+                  <p className="break-all font-mono text-xs">
+                    {selectedRefund.transactionId || "—"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Requested by</p>
+                  <p>{selectedRefund.requestedBy}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Confirmed by</p>
+                  <p>{selectedRefund.approvedBy || "Pending"}</p>
+                </div>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Reason</p>
+                <p className="mt-0.5 rounded-xl border p-2.5">{selectedRefund.reason}</p>
+              </div>
+              {selectedRefund.additionalNotes && (
+                <div>
+                  <p className="text-xs font-medium text-muted-foreground">Notes</p>
+                  <p className="mt-0.5 whitespace-pre-wrap rounded-xl border p-2.5 text-xs">
+                    {selectedRefund.additionalNotes}
+                  </p>
+                </div>
+              )}
+              <div>
+                <p className="text-xs font-medium text-muted-foreground mb-1.5">
+                  Audit Timeline
+                </p>
+                {detailsLoading ? (
+                  <p className="text-xs text-muted-foreground">Loading audit trail...</p>
+                ) : auditLogs.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No audit entries recorded.</p>
+                ) : (
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border p-2.5 text-xs">
+                    {auditLogs.map((log) => (
+                      <div
+                        key={log.id}
+                        className="flex items-start justify-between gap-2 border-b pb-1.5 last:border-0 last:pb-0"
+                      >
+                        <div>
+                          <span className="font-semibold capitalize">{log.action}</span>
+                          {log.actor ? ` by ${log.actor}` : ""}
+                          {log.message ? ` — ${log.message}` : ""}
+                        </div>
+                        <span className="shrink-0 text-muted-foreground">
+                          {new Date(log.created_at).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setDetailsDialogOpen(false)}
+              className="rounded-2xl"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Process Refund Payout Dialog */}
+      <Dialog open={processDialogOpen} onOpenChange={setProcessDialogOpen}>
+        <DialogContent className="w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-md bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border border-orange-200 dark:border-orange-700 rounded-2xl sm:rounded-3xl p-4 sm:p-6">
+          <DialogHeader>
+            <DialogTitle className="text-orange-800 dark:text-orange-200">
+              Complete Refund Payout
+            </DialogTitle>
+            <DialogDescription className="text-orange-600 dark:text-orange-400">
+              Confirm payout method and reference for{" "}
+              <strong>{selectedRefund?.orderNumber}</strong> (₵
+              {selectedRefund?.refundAmount.toFixed(2)}).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-3">
+            <div className="grid gap-2">
+              <Label htmlFor="processMethod">Payout Method</Label>
+              <Select value={processMethod} onValueChange={setProcessMethod}>
+                <SelectTrigger id="processMethod" className="rounded-2xl">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="card">Card</SelectItem>
+                  <SelectItem value="mobile">Mobile Money</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="processTransactionId">
+                Transaction / Payout Reference{" "}
+                {processMethod !== "cash" ? "*" : "(Optional for cash)"}
+              </Label>
+              <Input
+                id="processTransactionId"
+                value={processTransactionId}
+                onChange={(e) => setProcessTransactionId(e.target.value)}
+                placeholder={
+                  processMethod === "cash"
+                    ? "Optional cash voucher reference"
+                    : "Enter card reversal or MoMo reference"
+                }
+                className="rounded-2xl"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setProcessDialogOpen(false)}
+              className="rounded-2xl"
+              disabled={isLoading}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirmProcessRefund}
+              disabled={isLoading}
+              className="rounded-2xl bg-gradient-to-r from-green-500 to-emerald-500 hover:from-green-600 hover:to-emerald-600 text-white"
+            >
+              {isLoading ? "Processing..." : "Confirm & Post Refund"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Approval Dialog */}
       <Dialog open={approvalDialogOpen} onOpenChange={setApprovalDialogOpen}>
