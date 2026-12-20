@@ -83,10 +83,10 @@ export async function PUT(
           await client.query(
             `UPDATE event_refund_requests
              SET status = 'approved',
-                 approved_by = COALESCE(approved_by, (SELECT id FROM users WHERE name = $2 OR email = $2 OR id::text = $2 LIMIT 1)),
+                 approved_by = COALESCE(approved_by, (SELECT id FROM users WHERE name = $2::text OR email = $2::text OR id::text = $2::text LIMIT 1)),
                  approved_at = COALESCE(approved_at, NOW()),
                  updated_at = NOW()
-             WHERE id = $1 AND status = 'pending_finance_approval'`,
+             WHERE id = $1::uuid AND status = 'pending_finance_approval'`,
             [linkedEventRefundId, approvedBy],
           );
         }

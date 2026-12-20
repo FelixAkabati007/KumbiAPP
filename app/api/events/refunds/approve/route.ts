@@ -59,20 +59,35 @@ export async function PATCH(request: Request) {
 
       const actorLabel = session.name || session.email || session.id;
       const centralStatus = decision === "approved" ? "completed" : "rejected";
-      await client.query(
+      const centralUpdate = await client.query<{ id: string }>(
         `UPDATE refundrequests
-         SET status = $2,
-             approvedby = COALESCE(approvedby, $3),
+         SET status = $2::text,
+             approvedby = COALESCE(approvedby, $3::text),
              approvedat = COALESCE(approvedat, NOW()),
-             completedat = CASE WHEN $2 = 'completed' THEN NOW() ELSE completedat END,
-             refundmethod = CASE WHEN $2 = 'completed' THEN $4 ELSE refundmethod END,
+             completedat = CASE WHEN $2::text = 'completed' THEN NOW() ELSE completedat END,
+             refundmethod = CASE WHEN $2::text = 'completed' THEN $4::text ELSE refundmethod END,
              additionalnotes = CASE
                WHEN $5::text IS NOT NULL AND $5::text <> '' THEN COALESCE(additionalnotes, '') || E'\n' || $5::text
                ELSE additionalnotes
              END
-         WHERE transactionid = $1`,
+         WHERE transactionid = $1::text
+         RETURNING id`,
         [`EVT-REF:${id}`, centralStatus, actorLabel, method, reason ? `${decision}: ${reason}` : null],
       );
+      const centralRefundId = centralUpdate.rows[0]?.id ?? null;
+      if (centralRefundId) {
+        await client.query(
+          `INSERT INTO refund_audit_logs (refund_id, action, actor, message, metadata, created_at)
+           VALUES ($1, $2, $3, $4, $5, NOW())`,
+          [
+            centralRefundId,
+            centralStatus,
+            actorLabel,
+            decision === "approved" ? "Event refund approved and completed" : "Event refund rejected",
+            JSON.stringify({ eventId: refund.event_id, eventRefundId: id, method, reason }),
+          ],
+        );
+      }
 
       if (decision === "approved") {
         await completeEventRefundLedgerAndSync(client, {
@@ -83,6 +98,7 @@ export async function PATCH(request: Request) {
           approvedBy: actorLabel,
           reason: refund.reason,
           eventRefundId: id,
+          centralRefundId,
         });
       } else {
         const pendingAfter = await client.query<{ count: string }>(

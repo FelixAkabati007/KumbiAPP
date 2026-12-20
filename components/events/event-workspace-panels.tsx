@@ -1046,7 +1046,7 @@ function EventRefundsSection({
         <div>
           <p className="font-semibold">Event Refunds &amp; Finance Queue</p>
           <p className="text-xs text-muted-foreground">
-            Available to refund: GHS {maxRefundable.toFixed(2)} (linked directly with{" "}
+            Net paid: GHS {netPaid.toFixed(2)} · Pending refund: GHS {pendingRefundTotal.toFixed(2)} · Remaining requestable: GHS {maxRefundable.toFixed(2)} (linked with{" "}
             <a href="/refunds" className="underline font-medium text-primary">
               Refund Management
             </a>

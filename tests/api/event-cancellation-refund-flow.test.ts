@@ -358,6 +358,10 @@ describe("Event Cancellation, Linked Refunds, Finance Integrity & Documents", ()
     const reverseRoute = readFileSync(join(process.cwd(), "app/api/events/[id]/payments/reverse/route.ts"), "utf8");
     expect(reverseRoute).toContain("('event_payment', 'event_refund', 'event_payment_reversal')");
 
+    const approveRoute = readFileSync(join(process.cwd(), "app/api/events/refunds/approve/route.ts"), "utf8");
+    expect(approveRoute).toContain("SET status = $2::text");
+    expect(approveRoute).toContain("WHEN $2::text = 'completed'");
+
     const ledgerLib = readFileSync(join(process.cwd(), "lib/financial-ledger.ts"), "utf8");
     expect(ledgerLib).toContain("'event_refund'");
   });
