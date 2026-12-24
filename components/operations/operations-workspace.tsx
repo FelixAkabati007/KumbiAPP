@@ -9,6 +9,7 @@ import {
   CircleDollarSign,
   Clock3,
   FileCheck2,
+  PackageMinus,
   Paperclip,
   Play,
   Plus,
@@ -16,6 +17,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   Wrench,
 } from "lucide-react";
 import Link from "next/link";
@@ -104,6 +106,28 @@ interface AuditFlag {
   message: string;
 }
 
+interface MaintenanceSupplyOption {
+  id: string;
+  name: string;
+  category?: string | null;
+  department_scope?: string | null;
+  quantity: string | number;
+  unit: string;
+  reorder_level?: string | number | null;
+}
+
+interface MaintenanceSupplyMovement {
+  id: string;
+  inventory_id: string;
+  item_name: string;
+  stock_unit: string;
+  quantity_delta: string | number;
+  reason?: string | null;
+  actor_name?: string | null;
+  created_at: string;
+  metadata?: { taskId?: string; department?: string } | null;
+}
+
 interface OperationsMeta {
   hasActiveOperationsManager: boolean;
   actingAsOperationsManager: boolean;
@@ -186,6 +210,18 @@ export function OperationsWorkspace() {
   const [uploadingProof, setUploadingProof] = useState(false);
   const [completionProofUrl, setCompletionProofUrl] = useState("");
 
+  // Scoped Maintenance Spare-Parts / Stock Deduction state
+  const [supplies, setSupplies] = useState<MaintenanceSupplyOption[]>([]);
+  const [supplyMovements, setSupplyMovements] = useState<MaintenanceSupplyMovement[]>([]);
+  const [supplyTicket, setSupplyTicket] = useState<Ticket | null>(null);
+  const [deductingSupply, setDeductingSupply] = useState(false);
+  const [supplyForm, setSupplyForm] = useState({
+    inventoryId: "",
+    quantity: "1",
+    unit: "",
+    notes: "",
+  });
+
   const loadRooms = useCallback(async () => {
     setRoomsLoading(true);
     try {
@@ -198,6 +234,19 @@ export function OperationsWorkspace() {
       // ignore network error
     } finally {
       setRoomsLoading(false);
+    }
+  }, []);
+
+  const loadSupplies = useCallback(async () => {
+    try {
+      const response = await fetch("/api/hotels/maintenance/supplies", { cache: "no-store" });
+      if (response.ok) {
+        const data = await response.json();
+        setSupplies(Array.isArray(data.supplies) ? data.supplies : []);
+        setSupplyMovements(Array.isArray(data.recentMovements) ? data.recentMovements : []);
+      }
+    } catch {
+      // ignore if role is not supply-enabled
     }
   }, []);
 
@@ -226,14 +275,16 @@ export function OperationsWorkspace() {
 
   useEffect(() => {
     void loadTickets(status);
-  }, [status, loadTickets]);
+    void loadSupplies();
+  }, [status, loadTickets, loadSupplies]);
 
   useEffect(() => {
-    if (lastEvent?.topic === "maintenance.updated" || lastEvent?.topic === "rooms.updated") {
+    if (lastEvent?.topic === "maintenance.updated" || lastEvent?.topic === "rooms.updated" || lastEvent?.topic === "inventory.updated") {
       void loadTickets(status);
       void loadRooms();
+      void loadSupplies();
     }
-  }, [lastEvent, status, loadTickets, loadRooms]);
+  }, [lastEvent, status, loadTickets, loadRooms, loadSupplies]);
 
   useEffect(() => {
     void loadRooms();
@@ -299,6 +350,18 @@ export function OperationsWorkspace() {
     }
     return map;
   }, [meta?.expenses]);
+
+  const movementsByTicket = useMemo(() => {
+    const map = new Map<string, MaintenanceSupplyMovement[]>();
+    for (const mv of supplyMovements) {
+      const tid = mv.metadata?.taskId;
+      if (!tid) continue;
+      const list = map.get(tid) ?? [];
+      list.push(mv);
+      map.set(tid, list);
+    }
+    return map;
+  }, [supplyMovements]);
 
   const selectedRoomObj = useMemo(
     () => activeRooms.find((room) => room.room_number === ticketForm.roomNumber) ?? null,
@@ -486,6 +549,60 @@ export function OperationsWorkspace() {
     }
   };
 
+  const submitSupplyDeduction = async () => {
+    if (!supplyTicket || !supplyForm.inventoryId || !supplyForm.quantity) {
+      toast({ title: "Select a supply item and enter a positive quantity", variant: "destructive" });
+      return;
+    }
+    setDeductingSupply(true);
+    try {
+      const response = await fetch("/api/hotels/maintenance/supplies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ticketId: supplyTicket.id,
+          notes: supplyForm.notes.trim() || undefined,
+          items: [
+            {
+              inventoryId: supplyForm.inventoryId,
+              quantity: Number(supplyForm.quantity),
+              unit: supplyForm.unit.trim() || undefined,
+              notes: supplyForm.notes.trim() || undefined,
+            },
+          ],
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(data?.error || "Could not deduct maintenance supplies");
+      }
+      toast({ title: `Stock deducted for ${supplyTicket.ticket_number}` });
+      setSupplyTicket(null);
+      setSupplyForm({ inventoryId: "", quantity: "1", unit: "", notes: "" });
+      await Promise.all([loadTickets(status), loadSupplies()]);
+    } catch (error) {
+      toast({
+        title: error instanceof Error ? error.message : "Could not deduct maintenance supplies",
+        variant: "destructive",
+      });
+    } finally {
+      setDeductingSupply(false);
+    }
+  };
+
+  const deleteTicket = async (ticket: Ticket) => {
+    const response = await fetch(`/api/hotels/maintenance/${ticket.id}`, {
+      method: "DELETE",
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      toast({ title: data?.error || "Could not delete ticket", variant: "destructive" });
+      return;
+    }
+    toast({ title: `Deleted ticket ${ticket.ticket_number}` });
+    await Promise.all([loadTickets(status), loadRooms()]);
+  };
+
   const metrics = useMemo(() => {
     const open = tickets.filter((t) => t.status === "open").length;
     const urgent = tickets.filter(
@@ -533,7 +650,10 @@ export function OperationsWorkspace() {
   const canAssignTickets = ["admin", "manager", "operationsManager", "hotelManager"].includes(
     meta?.currentUser.role || "",
   );
-  const isAuditorRole = ["admin", "manager", "finance", "hotelManager"].includes(
+  const isAuditorRole = ["admin", "manager", "finance", "hotelManager", "operationsManager"].includes(
+    meta?.currentUser.role || "",
+  );
+  const canDeleteTickets = ["admin", "manager", "operationsManager"].includes(
     meta?.currentUser.role || "",
   );
 
@@ -686,6 +806,7 @@ export function OperationsWorkspace() {
                   const isClosed = ["resolved", "closed", "completed"].includes(ticket.status);
                   const isInProgress = ticket.status === "in_progress";
                   const linkedExpenses = expensesByTicket.get(ticket.id) ?? [];
+                  const linkedSupplies = movementsByTicket.get(ticket.id) ?? [];
                   const estimate = Number(ticket.approved_budget ?? ticket.estimated_cost ?? 0);
                   const committed = Number(ticket.committed_expense_total ?? 0);
                   const paid = Number(ticket.paid_expense_total ?? 0);
@@ -779,6 +900,27 @@ export function OperationsWorkspace() {
                             </Button>
                           )}
 
+                          {!isClosed && canRequestRepairExpense && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="min-h-9 rounded-xl border-sky-300 bg-sky-50/70 text-sky-900 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200"
+                              onClick={() => {
+                                const first = supplies[0];
+                                setSupplyTicket(ticket);
+                                setSupplyForm({
+                                  inventoryId: first?.id || "",
+                                  quantity: "1",
+                                  unit: first?.unit || "",
+                                  notes: "",
+                                });
+                              }}
+                            >
+                              <PackageMinus className="mr-1 h-3.5 w-3.5" />
+                              Deduct Stock
+                            </Button>
+                          )}
+
                           {!isClosed && !isInProgress && (
                             <Button
                               variant="outline"
@@ -865,6 +1007,18 @@ export function OperationsWorkspace() {
                           >
                             {ticket.notes ? "Edit Note" : "+ Note"}
                           </Button>
+
+                          {canDeleteTickets && Number(ticket.expense_count ?? 0) === 0 && !isClosed && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="min-h-9 rounded-xl text-xs text-destructive hover:bg-destructive/10"
+                              onClick={() => void deleteTicket(ticket)}
+                            >
+                              <Trash2 className="mr-1 h-3.5 w-3.5" />
+                              Delete
+                            </Button>
+                          )}
                         </div>
                       </div>
 
@@ -899,6 +1053,31 @@ export function OperationsWorkspace() {
                                     {exp.status}
                                   </Badge>
                                 </span>
+                                {exp.status === "rejected" && exp.rejection_reason && (
+                                  <p className="w-full text-[11px] font-medium text-red-700 dark:text-red-300">
+                                    Rejection reason: {exp.rejection_reason}
+                                  </p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {linkedSupplies.length > 0 && (
+                        <div className="rounded-xl border border-sky-200/70 bg-sky-50/40 p-2.5 text-xs dark:border-sky-800/60 dark:bg-sky-950/20">
+                          <p className="mb-1.5 font-semibold text-sky-900 dark:text-sky-200">
+                            Issued In-House Parts / Supplies ({linkedSupplies.length})
+                          </p>
+                          <div className="space-y-1">
+                            {linkedSupplies.map((mv) => (
+                              <div key={mv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/80 px-2.5 py-1.5 dark:bg-gray-800/70">
+                                <span>
+                                  <span className="font-medium">{mv.item_name}</span> · Deducted{" "}
+                                  <span className="font-semibold">{Math.abs(Number(mv.quantity_delta))} {mv.stock_unit}</span>
+                                  {mv.actor_name ? ` · By ${mv.actor_name}` : ""}
+                                </span>
+                                <span className="text-muted-foreground">{mv.reason || "Maintenance issue"}</span>
                               </div>
                             ))}
                           </div>
@@ -1472,6 +1651,87 @@ export function OperationsWorkspace() {
               <Button variant="outline" onClick={() => setVerifyTicket(null)}>Cancel</Button>
               <Button onClick={submitCompletionVerification} disabled={verifyingTicket || uploadingProof}>
                 {verifyingTicket ? "Saving…" : "Confirm Physical Completion"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Deduct In-House Maintenance Stock / Spare Parts Dialog */}
+        <Dialog open={Boolean(supplyTicket)} onOpenChange={(open) => { if (!open) setSupplyTicket(null); }}>
+          <DialogContent className="w-[calc(100vw-1.25rem)] sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Deduct Maintenance Stock ({supplyTicket?.ticket_number})</DialogTitle>
+              <DialogDescription>
+                Issue existing in-house spare parts or operational supplies directly from Inventory without creating duplicate cash expenses.
+              </DialogDescription>
+            </DialogHeader>
+            {supplies.length === 0 ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+                No operational, maintenance, or shared supplies are currently listed in Inventory. Ask Inventory / Restaurant Manager to stock operational supply items first.
+              </p>
+            ) : (
+              <div className="grid gap-3">
+                <div>
+                  <Label htmlFor="maint-supply-item">Supply / Spare Part Item</Label>
+                  <select
+                    id="maint-supply-item"
+                    value={supplyForm.inventoryId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      const picked = supplies.find((s) => s.id === nextId);
+                      setSupplyForm((prev) => ({
+                        ...prev,
+                        inventoryId: nextId,
+                        unit: picked?.unit || "",
+                      }));
+                    }}
+                    className="h-10 w-full rounded-lg border bg-background px-3 text-sm"
+                  >
+                    <option value="">Select stock item...</option>
+                    {supplies.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} — {Number(s.quantity)} {s.unit} ({s.department_scope || "shared"})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="maint-supply-qty">Quantity Used</Label>
+                    <Input
+                      id="maint-supply-qty"
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={supplyForm.quantity}
+                      onChange={(e) => setSupplyForm((prev) => ({ ...prev, quantity: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="maint-supply-unit">Unit</Label>
+                    <Input
+                      id="maint-supply-unit"
+                      value={supplyForm.unit}
+                      onChange={(e) => setSupplyForm((prev) => ({ ...prev, unit: e.target.value }))}
+                      placeholder="e.g. unit, pack, litre"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Label htmlFor="maint-supply-notes">Usage Note (optional)</Label>
+                  <Input
+                    id="maint-supply-notes"
+                    value={supplyForm.notes}
+                    onChange={(e) => setSupplyForm((prev) => ({ ...prev, notes: e.target.value }))}
+                    placeholder="e.g. Replaced 2 ceiling LED bulbs"
+                  />
+                </div>
+              </div>
+            )}
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="outline" onClick={() => setSupplyTicket(null)}>Cancel</Button>
+              <Button onClick={submitSupplyDeduction} disabled={deductingSupply || supplies.length === 0 || !supplyForm.inventoryId}>
+                {deductingSupply ? "Deducting…" : "Confirm Stock Deduction"}
               </Button>
             </div>
           </DialogContent>

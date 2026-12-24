@@ -12,8 +12,8 @@ const capabilityMatrix: Record<Capability, readonly UserRole[]> = {
   "attendance.read": ["admin", "manager", "hotelManager", "restaurantManager", "operationsManager", "finance", "staff", "kitchen", "frontDesk", "housekeeping"],
   "attendance.register": ["manager", "hotelManager", "restaurantManager", "operationsManager", "finance", "staff", "kitchen", "frontDesk", "housekeeping"],
   "attendance.approve": ["admin", "manager", "hotelManager", "restaurantManager", "operationsManager"],
-  "reports.read": ["admin", "manager", "hotelManager", "restaurantManager", "operationsManager", "finance"],
-  "reports.reconcile": ["admin", "manager", "operationsManager", "finance"],
+  "reports.read": ["admin", "manager", "hotelManager", "restaurantManager", "finance"],
+  "reports.reconcile": ["admin", "manager", "finance"],
   "system.manage": ["admin"],
 };
 

@@ -496,9 +496,13 @@ export function EventDetailWorkspace({
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50/70 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100"
           >
             <span>{cancelNotice}</span>
-            <Button asChild size="sm" variant="outline">
-              <Link href="/refunds">Open Refund Management</Link>
-            </Button>
+            {canApproveRefund ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href="/refunds">Open Refund Management</Link>
+              </Button>
+            ) : (
+              <Badge variant="outline">Submitted to Approving Managers</Badge>
+            )}
           </div>
         )}
 
@@ -521,9 +525,11 @@ export function EventDetailWorkspace({
               <Button size="sm" variant="outline" onClick={() => openTab("payments")}>
                 Manage Event Refund
               </Button>
-              <Button asChild size="sm">
-                <Link href="/refunds">Open /refunds</Link>
-              </Button>
+              {canApproveRefund && (
+                <Button asChild size="sm">
+                  <Link href="/refunds">Open /refunds</Link>
+                </Button>
+              )}
             </div>
           </div>
         )}

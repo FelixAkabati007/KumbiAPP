@@ -52,6 +52,7 @@ import {
 import { LogoDisplay } from "@/components/logo-display";
 import { GmCommandOverview } from "@/components/dashboard/gm-command-overview";
 import { HotelManagerOverview } from "@/components/dashboard/hotel-manager-overview";
+import { OperationsManagerOverview } from "@/components/dashboard/operations-manager-overview";
 import { RestaurantManagerOverview } from "@/components/dashboard/restaurant-manager-overview";
 import { useAuth } from "@/components/auth-provider";
 import { SignInForm } from "@/components/sign-in-form";
@@ -529,7 +530,7 @@ function DashboardContent() {
         dashboardAccess.system || userRole === "manager",
         ["admin", "manager"].includes(userRole),
         userRole === "admin",
-        ["admin", "manager", "hotelManager", "restaurantManager", "finance"].includes(userRole),
+        ["admin", "manager", "hotelManager", "restaurantManager", "finance", "operationsManager"].includes(userRole),
         ["admin", "manager", "hotelManager", "restaurantManager", "finance", "operationsManager"].includes(userRole),
         dashboardAccess.system || ["admin", "manager"].includes(userRole),
       ].filter(Boolean).length,
@@ -555,7 +556,8 @@ function DashboardContent() {
           category === "all" ||
           (!attendanceRestricted &&
             roleDashboard.categories.includes(category) &&
-            ((category === "administration" && ["admin", "manager"].includes(userRole)) ||
+            ((category === "administration" &&
+              ["admin", "manager", "operationsManager", "hotelManager", "restaurantManager", "finance"].includes(userRole)) ||
               CATEGORY_SECTION_MAP[category].some(
                 (section) => dashboardAccess[section],
               ))),
@@ -955,6 +957,7 @@ function DashboardContent() {
 
         {!attendanceRestricted && <GmCommandOverview userRole={userRole} />}
         {!attendanceRestricted && <HotelManagerOverview userRole={userRole} />}
+        {!attendanceRestricted && <OperationsManagerOverview userRole={userRole} />}
         {!attendanceRestricted && <RestaurantManagerOverview userRole={userRole} />}
 
         <div className="dashboard-category-grid responsive-grid">
@@ -1822,7 +1825,7 @@ function DashboardContent() {
                       </CardFooter>
                     </Card>
                   )}
-                  {["admin", "manager", "hotelManager", "restaurantManager", "finance"].includes(userRole) && (
+                  {["admin", "manager", "hotelManager", "restaurantManager", "finance", "operationsManager"].includes(userRole) && (
                     <Card
                       data-dashboard-category="administration"
                       className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
