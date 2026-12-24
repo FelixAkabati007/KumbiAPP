@@ -6,7 +6,7 @@ import { Search, Command, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { managementRoles, rolePermissions, type AppSection, type UserRole } from "@/lib/roles";
+import { canEditRecipes, managementRoles, rolePermissions, type AppSection, type UserRole } from "@/lib/roles";
 
 const destinations: Array<{ section: AppSection | "all"; label: string; description: string; href: string; managementOnly?: boolean }> = [
   { section: "pos", label: "POS Terminal", description: "Create orders and manage checkout", href: "/pos" },
@@ -14,6 +14,7 @@ const destinations: Array<{ section: AppSection | "all"; label: string; descript
   { section: "orderBoard", label: "Order Board", description: "Track order progress", href: "/order-display" },
   { section: "menu", label: "Menu Management", description: "Manage menu items and pricing", href: "/menu" },
   { section: "inventory", label: "Inventory", description: "Review stock and availability", href: "/inventory" },
+  { section: "inventory", label: "Recipes & Inventory Split", description: "Edit recipes beside live inventory stock", href: "/menu-inventory-split-workspace" },
   { section: "reports", label: "Reports", description: "Review operational reports", href: "/reports" },
   { section: "finance", label: "Finance", description: "Review finance workflows and P&L", href: "/finance" },
   { section: "finance", label: "Operating Expenses", description: "Submit and pay operational expenses", href: "/expenses" },
@@ -47,14 +48,34 @@ export function GlobalSearch({ role }: { role?: string | null }) {
     const maintenanceHref = rolePermissions[userRole]?.operations
       ? "/hotels/maintenance"
       : "/hotels/housekeeping";
-    return destinations.map((item) =>
-      item.section === "maintenance" ? { ...item, href: maintenanceHref } : item,
-    );
+    const hasFullMenuAccess = Boolean(rolePermissions[userRole]?.menu);
+    return destinations.map((item) => {
+      if (item.section === "maintenance") {
+        return { ...item, href: maintenanceHref };
+      }
+      if (item.href === "/menu" && !hasFullMenuAccess && canEditRecipes(userRole)) {
+        return {
+          ...item,
+          label: "Recipes & Menu",
+          description: "Manage dish recipes, ingredients, and cooking steps",
+        };
+      }
+      return item;
+    });
   }, [userRole]);
   const permitted = useMemo(
     () =>
       destinationsList.filter((item) => {
         if (item.managementOnly && !managementRoles.includes(userRole)) return false;
+        if (item.href === "/menu") {
+          return Boolean(rolePermissions[userRole]?.menu || canEditRecipes(userRole));
+        }
+        if (item.href === "/menu-inventory-split-workspace") {
+          return Boolean(
+            (rolePermissions[userRole]?.menu || canEditRecipes(userRole)) &&
+              rolePermissions[userRole]?.inventory,
+          );
+        }
         return item.section === "all" || Boolean(rolePermissions[userRole]?.[item.section]);
       }),
     [destinationsList, userRole],

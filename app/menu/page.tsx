@@ -270,10 +270,10 @@ function MenuContent() {
   setEditingItem({ ...item, ...detail });
   setIsNewItem(false);
     setFormErrors({});
-    setActiveDialogTab("details");
+    setActiveDialogTab(canManageMenu ? "details" : "recipe");
     setIsDialogOpen(true);
     console.debug("✅ [MenuPage] Edit dialog opened");
-  }, []);
+  }, [canManageMenu, toast]);
 
   const validateForm = useCallback((): boolean => {
     const errors: typeof formErrors = {};
@@ -819,7 +819,7 @@ function MenuContent() {
                   ? "Try adjusting your search or filter criteria"
                   : "Get started by adding your first menu item"}
               </p>
-              {!searchTerm && selectedCategory === "all" && (
+              {canManageMenu && !searchTerm && selectedCategory === "all" && (
                 <Button
                   onClick={handleAddItem}
                   className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg flex items-center gap-2 mx-auto"
@@ -854,7 +854,12 @@ function MenuContent() {
               </TabsList>
 
   <TabsContent value="details" className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
-  <div className="grid gap-3 sm:gap-4">
+  {!canManageMenu && (
+    <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+      Item pricing and catalogue details are managed by Administration / Restaurant Management. Use the <strong>Recipe &amp; Supplies</strong> tab to edit ingredients and cooking steps.
+    </div>
+  )}
+  <fieldset disabled={!canManageMenu} className="grid gap-3 sm:gap-4">
                   <div className="grid gap-2">
                     <Label htmlFor="name">Name</Label>
                     <Input
@@ -1024,16 +1029,16 @@ function MenuContent() {
                     <Label htmlFor="image">Or use an image URL</Label>
                     <Input id="image" value={editingItem.image || ""} onChange={handleImageChange} placeholder="https://example.com/image.jpg" />
                   </div>
-                </div>
+                </fieldset>
                 <DialogFooter className="gap-2 sm:gap-0">
                   <Button
                     variant="outline"
                     onClick={handleDialogClose}
                     disabled={isSaving}
                   >
-                    Cancel
+                    {canManageMenu ? "Cancel" : "Close"}
                   </Button>
-                  {isNewItem && (editingItem.inventoryMode ?? "recipe") === "recipe" ? (
+                  {canManageMenu && (isNewItem && (editingItem.inventoryMode ?? "recipe") === "recipe" ? (
                     <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">
                       <Button
                         variant="outline"
@@ -1064,7 +1069,7 @@ function MenuContent() {
                           ? "Add Item"
                           : "Save Changes"}
                     </Button>
-                  )}
+                  ))}
                 </DialogFooter>
               </TabsContent>
 <TabsContent value="recipe" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5">

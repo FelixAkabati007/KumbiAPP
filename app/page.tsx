@@ -77,6 +77,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import {
+  canEditRecipes,
   rolePermissions,
   roleDashboardConfig,
   UserRole,
@@ -500,6 +501,7 @@ function DashboardContent() {
     attendanceLoaded &&
     requiresAttendanceApproval &&
     !attendanceApproved;
+  const canAccessRecipes = !attendanceRestricted && canEditRecipes(userRole);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<(typeof DASHBOARD_CATEGORIES)[number][0], number> = {
@@ -514,7 +516,7 @@ function DashboardContent() {
         dashboardAccess.pos,
         dashboardAccess.kitchen,
         dashboardAccess.orderBoard,
-        dashboardAccess.menu,
+        dashboardAccess.menu || canAccessRecipes,
         dashboardAccess.inventory,
       ].filter(Boolean).length,
       finance: [
@@ -604,9 +606,11 @@ function DashboardContent() {
             <BarChart3 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
           ),
         },
-        dashboardAccess.menu && {
-          title: "Menu Management",
-          description: "Manage menu items, pricing, and recipe availability",
+        (dashboardAccess.menu || canAccessRecipes) && {
+          title: dashboardAccess.menu ? "Menu Management" : "Recipes & Menu",
+          description: dashboardAccess.menu
+            ? "Manage menu items, pricing, and recipe availability"
+            : "Update dish ingredients, portion units, and cooking steps",
           href: "/menu",
           icon: (
             <Utensils className="h-4 w-4 text-orange-600 dark:text-orange-400" />
@@ -779,8 +783,9 @@ function DashboardContent() {
               {/* Split Workspaces Dropdown */}
               {Boolean(
                 (dashboardAccess.pos && dashboardAccess.kitchen) ||
+                  (!dashboardAccess.pos && dashboardAccess.kitchen && dashboardAccess.orderBoard) ||
                   (dashboardAccess.reservations && dashboardAccess.checkIn) ||
-                  (dashboardAccess.menu && dashboardAccess.inventory),
+                  ((dashboardAccess.menu || canAccessRecipes) && dashboardAccess.inventory),
               ) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -803,15 +808,19 @@ function DashboardContent() {
                       Split Screen Workspaces
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    {dashboardAccess.pos && dashboardAccess.kitchen && (
+                    {dashboardAccess.kitchen && (dashboardAccess.pos || dashboardAccess.orderBoard) && (
                       <DropdownMenuItem asChild className="rounded-xl cursor-pointer py-2">
                         <Link href="/split-workspace" className="flex items-center gap-2.5">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300">
                             <Utensils className="h-4 w-4" />
                           </div>
                           <div className="flex flex-col min-w-0">
-                            <span className="font-semibold text-xs text-foreground">POS + Kitchen</span>
-                            <span className="text-[10px] text-muted-foreground truncate">Live ordering &amp; ticket display</span>
+                            <span className="font-semibold text-xs text-foreground">
+                              {dashboardAccess.pos ? "POS + Kitchen" : "Kitchen + Order Board"}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground truncate">
+                              {dashboardAccess.pos ? "Live ordering & ticket display" : "Kitchen tickets & service board"}
+                            </span>
                           </div>
                         </Link>
                       </DropdownMenuItem>
@@ -829,15 +838,19 @@ function DashboardContent() {
                         </Link>
                       </DropdownMenuItem>
                     )}
-                    {dashboardAccess.menu && dashboardAccess.inventory && (
+                    {(dashboardAccess.menu || canAccessRecipes) && dashboardAccess.inventory && (
                       <DropdownMenuItem asChild className="rounded-xl cursor-pointer py-2">
                         <Link href="/menu-inventory-split-workspace" className="flex items-center gap-2.5">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">
                             <Package className="h-4 w-4" />
                           </div>
                           <div className="flex flex-col min-w-0">
-                            <span className="font-semibold text-xs text-foreground">Menu + Inventory</span>
-                            <span className="text-[10px] text-muted-foreground truncate">Stock availability &amp; menu items</span>
+                            <span className="font-semibold text-xs text-foreground">
+                              {dashboardAccess.menu ? "Menu + Inventory" : "Recipes + Inventory"}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground truncate">
+                              {dashboardAccess.menu ? "Stock availability & menu items" : "Ingredients, steps & stock availability"}
+                            </span>
                           </div>
                         </Link>
                       </DropdownMenuItem>
@@ -1333,7 +1346,7 @@ function DashboardContent() {
                       </CardFooter>
                     </Card>
                   )}
-                  {dashboardAccess.menu && (
+                  {(dashboardAccess.menu || canAccessRecipes) && (
                     <Card
                       data-dashboard-category="restaurant"
                       className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
@@ -1341,20 +1354,24 @@ function DashboardContent() {
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
                         <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Menu Management
+                          {dashboardAccess.menu ? "Menu Management" : "Recipes & Menu"}
                         </CardTitle>
                         <Utensils className="h-4 w-4 text-orange-600 dark:text-orange-400" />
                       </CardHeader>
                       <CardContent className="relative z-10">
                         <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Menu
+                          {dashboardAccess.menu ? "Menu" : "Recipes"}
                         </div>
                         <p className="text-base leading-6 text-muted-foreground">
-                          Manage menu items and pricing
+                          {dashboardAccess.menu
+                            ? "Manage menu items and pricing"
+                            : "Update ingredients and cooking steps"}
                         </p>
                       </CardContent>
                       <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/menu">Manage Menu</DashboardLaunchButton>
+                        <DashboardLaunchButton href="/menu">
+                          {dashboardAccess.menu ? "Manage Menu" : "Manage Recipes"}
+                        </DashboardLaunchButton>
                       </CardFooter>
                     </Card>
                   )}

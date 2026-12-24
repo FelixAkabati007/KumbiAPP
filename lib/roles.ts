@@ -956,7 +956,9 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
   "/announcements": [...ALL_USER_ROLES],
   "/account": [...ALL_USER_ROLES],
   "/hotel-split-workspace": rolesWithAnySection("reservations", "checkIn", "checkOut", "rooms"),
-  "/menu-inventory-split-workspace": rolesWithAnySection("menu", "inventory"),
+  "/menu-inventory-split-workspace": ALL_USER_ROLES.filter(
+    (role) => (hasPermission(role, "menu") || canEditRecipes(role)) && hasPermission(role, "inventory"),
+  ),
   "/split-workspace": rolesWithAnySection("pos", "kitchen", "orderBoard"),
   // Hospitality module routes
   "/hotels/rooms": rolesWithAnySection("rooms"),

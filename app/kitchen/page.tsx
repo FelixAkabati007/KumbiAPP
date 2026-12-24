@@ -38,6 +38,9 @@ import {
   Circle,
   Play,
   Clock,
+  Grid3X3,
+  Package,
+  UtensilsCrossed,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { LogoDisplay } from "@/components/logo-display";
@@ -54,6 +57,7 @@ import { useFeatureToggles } from "@/hooks/use-feature-toggles";
 import { FeatureDisabledBanner } from "@/components/feature-disabled-banner";
 import { useAuth } from "@/components/auth-provider";
 import { useRealtime } from "@/components/realtime-provider";
+import { canAccessPageRoute } from "@/lib/roles";
 
 function WaitTimer({ createdAt }: { createdAt: string }) {
   const [elapsed, setElapsed] = useState(0);
@@ -339,6 +343,38 @@ function KitchenContent() {
     return success;
   };
 
+  const handleOrderBatchStatus = async (
+    order: KitchenOrder,
+    targetStatus: "preparing" | "ready",
+  ) => {
+    const itemsToUpdate = order.items.filter((item) =>
+      targetStatus === "preparing"
+        ? !item.status || item.status === "pending"
+        : !item.status || item.status === "pending" || item.status === "preparing",
+    );
+    if (itemsToUpdate.length === 0) return;
+    if (targetStatus === "ready") {
+      playNotificationSound();
+    }
+    const results = await Promise.all(
+      itemsToUpdate.map((item) =>
+        updateOrderItemStatus(order.id, item.id, targetStatus),
+      ),
+    );
+    if (results.every(Boolean)) {
+      toast({
+        title: `Order #${order.orderNumber} Updated`,
+        description: `${itemsToUpdate.length} item${itemsToUpdate.length === 1 ? "" : "s"} marked ${targetStatus}.`,
+      });
+    } else {
+      toast({
+        title: "Partial Update",
+        description: "Some items could not be updated. Refreshing latest kitchen state.",
+        variant: "destructive",
+      });
+    }
+  };
+
   const getStatusIcon = (status: OrderItem["status"]) => {
     switch (status) {
       case "pending":
@@ -410,8 +446,47 @@ function KitchenContent() {
             Kitchen Display
           </h1>
         </Link>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <PropertyClock compact />
+          {canAccessPageRoute(user?.role, "/order-display") && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
+            >
+              <Link href="/order-display">
+                <Grid3X3 className="mr-1.5 h-4 w-4" />
+                Order Board
+              </Link>
+            </Button>
+          )}
+          {canAccessPageRoute(user?.role, "/menu") && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
+            >
+              <Link href="/menu">
+                <UtensilsCrossed className="mr-1.5 h-4 w-4" />
+                Recipes
+              </Link>
+            </Button>
+          )}
+          {canAccessPageRoute(user?.role, "/inventory") && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
+            >
+              <Link href="/inventory">
+                <Package className="mr-1.5 h-4 w-4" />
+                Inventory
+              </Link>
+            </Button>
+          )}
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
               <Badge
@@ -724,7 +799,29 @@ function KitchenContent() {
                           </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {order.items.some((i) => !i.status || i.status === "pending") && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleOrderBatchStatus(order, "preparing")}
+                            className="h-7 rounded-full border-blue-200 bg-blue-50/70 px-2.5 text-xs text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300"
+                          >
+                            <Play className="mr-1 h-3 w-3" />
+                            Start All
+                          </Button>
+                        )}
+                        {order.items.some((i) => !i.status || i.status === "pending" || i.status === "preparing") && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleOrderBatchStatus(order, "ready")}
+                            className="h-7 rounded-full border-emerald-200 bg-emerald-50/70 px-2.5 text-xs text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                          >
+                            <CheckCircle className="mr-1 h-3 w-3" />
+                            Mark All Ready
+                          </Button>
+                        )}
                         {order.priority === "urgent" && (
                           <Badge
                             variant="destructive"

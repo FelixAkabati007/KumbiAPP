@@ -1,14 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChefHat, CircleAlert, Clock3, ListChecks, Pencil, X } from "lucide-react";
+import Link from "next/link";
+import { ChefHat, CircleAlert, Clock3, ExternalLink, ListChecks, Pencil, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useRealtime } from "@/components/realtime-provider";
 import { RecipeManager } from "@/components/menu/recipe-manager";
 
-type Recipe = { id: string; name: string; description: string | null; ingredients: Array<{ id: string; name: string; quantity: number; unit: string; available: number; inventoryUnit: string }>; steps: Array<{ id: string; stepNumber: number; instruction: string; durationMinutes: number | null }> };
+type RecipeIngredient = {
+  id: string;
+  name: string;
+  quantity: number;
+  unit: string;
+  available: number;
+  inventoryUnit: string;
+  requiredInStockUnit?: number | null;
+  inStock?: boolean;
+  isUnitMismatch?: boolean;
+};
+
+type Recipe = {
+  id: string;
+  name: string;
+  description: string | null;
+  category?: string | null;
+  ingredients: RecipeIngredient[];
+  steps: Array<{ id: string; stepNumber: number; instruction: string; durationMinutes: number | null }>;
+};
 
 export function ChefRecipeCard() {
   const { lastEvent } = useRealtime();
@@ -21,15 +41,19 @@ export function ChefRecipeCard() {
     if (response.ok) setRecipes(await response.json());
   }, []);
 
-  useEffect(() => { void load(); }, [load, lastEvent?.topic === "menu.updated" ? lastEvent.at : null]);
+  useEffect(() => {
+    void load();
+  }, [load, lastEvent?.topic === "menu.updated" || lastEvent?.topic === "inventory.updated" ? lastEvent.at : null]);
 
   const foodRecipes = recipes.filter((recipe) => {
-    const normalizedName = recipe.name.toLowerCase();
-    const normalizedDescription = recipe.description?.toLowerCase() ?? "";
-    return !normalizedName.includes("beverage") && !normalizedName.includes("drink") && !normalizedDescription.includes("beverage") && !normalizedDescription.includes("drink");
+    const categorySlug = (recipe.category ?? "").toLowerCase();
+    return !["beverage", "beverages", "drink", "drinks"].includes(categorySlug);
   });
   const active = foodRecipes.find((recipe) => recipe.id === selected) ?? foodRecipes[0];
-  const shortages = active?.ingredients.filter((item) => item.available < item.quantity) ?? [];
+  const shortages =
+    active?.ingredients.filter((item) =>
+      typeof item.inStock === "boolean" ? !item.inStock : item.available < item.quantity,
+    ) ?? [];
 
   return (
     <Card data-dashboard-category="restaurant" className="min-w-0 overflow-hidden rounded-3xl border border-orange-200 bg-white/70 backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/70 lg:col-span-7">
@@ -48,8 +72,8 @@ export function ChefRecipeCard() {
             <div className="flex flex-wrap gap-2">{foodRecipes.map((recipe) => <Button key={recipe.id} size="sm" variant={recipe.id === active.id ? "default" : "outline"} onClick={() => setSelected(recipe.id)}>{recipe.name}</Button>)}</div>
             <div className="flex flex-col gap-3 rounded-2xl border border-border/60 p-3">
               <div><h3 className="font-semibold">{active.name}</h3><p className="text-xs text-muted-foreground">{active.description || "Follow the measured ingredients and steps below."}</p></div>
-              {shortages.length > 0 && <div className="flex items-start gap-2 rounded-xl bg-destructive/10 p-2 text-xs text-destructive"><CircleAlert className="mt-0.5 size-4 shrink-0" />Short on: {shortages.map((item) => item.name).join(", ")}</div>}
-              <div className="grid gap-2 sm:grid-cols-2">{active.ingredients.map((item) => <div key={item.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{item.name}</span><span className="font-medium">{item.quantity} {item.unit}<span className="text-xs text-muted-foreground"> / {item.available} available</span></span></div>)}</div>
+              {shortages.length > 0 && <div className="flex items-start gap-2 rounded-xl bg-destructive/10 p-2 text-xs text-destructive"><CircleAlert className="mt-0.5 size-4 shrink-0" />Short on: {shortages.map((item) => item.isUnitMismatch ? `${item.name} (check unit)` : item.name).join(", ")}</div>}
+              <div className="grid gap-2 sm:grid-cols-2">{active.ingredients.map((item) => <div key={item.id} className="flex items-center justify-between gap-2 text-sm"><span className="truncate">{item.name}</span><span className="font-medium">{item.quantity} {item.unit}<span className="text-xs text-muted-foreground"> / {item.available} {item.inventoryUnit || ""} available</span></span></div>)}</div>
             </div>
           </div>
           <div className="min-w-0 rounded-2xl border border-orange-200/80 bg-background/70 p-3 shadow-sm dark:border-orange-800/70">
@@ -68,7 +92,10 @@ export function ChefRecipeCard() {
           </div>
         </div>}
       </CardContent>
-      <CardFooter><Button variant="outline" className="w-full" onClick={() => setEditingRecipeId(active?.id ?? null)} disabled={!active}><Pencil className="size-4" data-icon="inline-start" />Edit recipes in Menu Management</Button></CardFooter>
+      <CardFooter className="flex flex-wrap gap-2">
+        <Button variant="outline" className="flex-1" onClick={() => setEditingRecipeId(active?.id ?? null)} disabled={!active}><Pencil className="mr-2 size-4" />Edit Recipe Here</Button>
+        <Button asChild variant="secondary" className="flex-1"><Link href="/menu"><ExternalLink className="mr-2 size-4" />Open Full Menu &amp; Recipes</Link></Button>
+      </CardFooter>
     </Card>
   );
 }

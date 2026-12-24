@@ -13,7 +13,7 @@ import { activeFlagExpr } from "@/lib/db/user-sql";
 
 const inventoryUnitSql = getInventoryUnitSqlExpression("purchase_unit");
 
-const priceRoles = new Set(["admin", "manager", "restaurantManager", "kitchen", "frontDesk"]);
+const priceRoles = new Set(["admin", "manager", "restaurantManager", "finance"]);
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const access = await requirePermission("inventory");

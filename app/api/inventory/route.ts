@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
 import { getSession } from "@/lib/auth";
-import { requirePermission } from "@/lib/api-auth";
+import { requirePermission, requireRole } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { updateSystemState } from "@/lib/system-sync";
@@ -126,7 +126,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const access = await requirePermission("inventory");
+    const access = await requireRole("admin", "manager", "restaurantManager");
     if (access.error) return access.error;
     const session = access.session;
     const body = await req.json();

@@ -150,6 +150,13 @@ function InventoryContent() {
   const { toast } = useToast();
   const { user } = useAuth();
   const canMutateExistingInventory = user?.role === "admin";
+  const canCreateInventory =
+    user?.role === "admin" || user?.role === "manager" || user?.role === "restaurantManager";
+  const canEditTopUpPrice =
+    user?.role === "admin" ||
+    user?.role === "manager" ||
+    user?.role === "restaurantManager" ||
+    user?.role === "finance";
   const canDeleteInventory = user?.role === "admin" || user?.role === "manager";
   const canTopUpStock = canTopUpInventory(user?.role);
   const normalizedRole = (user?.role ?? "").toLowerCase().replace(/[ _-]/g, "");
@@ -1343,14 +1350,16 @@ function InventoryContent() {
             <Save className="mr-2 h-4 w-4" />
             Export
           </Button>
-          <Button
-            onClick={handleAddItem}
-            className="relative min-h-11 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-lg transition-colors hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
-          >
-            <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-orange-400/20 via-amber-400/20 to-yellow-400/20 sm:block"></div>
-            <Plus className="mr-2 h-4 w-4 relative z-10" />
-            <span className="relative z-10">Add Item</span>
-          </Button>
+          {canCreateInventory && (
+            <Button
+              onClick={handleAddItem}
+              className="relative min-h-11 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-lg transition-colors hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+            >
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-orange-400/20 via-amber-400/20 to-yellow-400/20 sm:block"></div>
+              <Plus className="mr-2 h-4 w-4 relative z-10" />
+              <span className="relative z-10">Add Item</span>
+            </Button>
+          )}
         </div>
       </header>
 
@@ -1585,7 +1594,17 @@ function InventoryContent() {
                               setIssueItem(item);
                               setIssueQuantity("1");
                               setIssueUnit(item.unit || "unit");
-                              setIssueDepartment(item.departmentScope === "housekeeping" ? "Housekeeping" : item.departmentScope === "kitchen" || item.departmentScope === "restaurant" ? "Kitchen" : "Housekeeping");
+                              setIssueDepartment(
+                                user?.role === "kitchen" || user?.role === "restaurantFrontDesk"
+                                  ? "Kitchen"
+                                  : user?.role === "housekeeping"
+                                    ? "Housekeeping"
+                                    : item.departmentScope === "housekeeping"
+                                      ? "Housekeeping"
+                                      : item.departmentScope === "kitchen" || item.departmentScope === "restaurant"
+                                        ? "Kitchen"
+                                        : "Housekeeping",
+                              );
                             }}
                             className="h-8 w-8 text-orange-600 hover:bg-orange-50 hover:text-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/20"
                           >
@@ -1748,12 +1767,24 @@ function InventoryContent() {
                   <Select value={issueDepartment} onValueChange={setIssueDepartment}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Housekeeping">Housekeeping</SelectItem>
-                      <SelectItem value="Laundry">Laundry</SelectItem>
-                      <SelectItem value="Front Desk / Rooms">Front Desk / Rooms</SelectItem>
-                      <SelectItem value="Kitchen">Kitchen</SelectItem>
-                      <SelectItem value="Technical Operations">Technical Operations</SelectItem>
-                      <SelectItem value="General">General</SelectItem>
+                      {(!user?.role || !["kitchen", "restaurantFrontDesk"].includes(user.role)) && (
+                        <>
+                          <SelectItem value="Housekeeping">Housekeeping</SelectItem>
+                          <SelectItem value="Laundry">Laundry</SelectItem>
+                        </>
+                      )}
+                      {(!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping"].includes(user.role)) && (
+                        <SelectItem value="Front Desk / Rooms">Front Desk / Rooms</SelectItem>
+                      )}
+                      {(!user?.role || user.role !== "housekeeping") && (
+                        <SelectItem value="Kitchen">Kitchen</SelectItem>
+                      )}
+                      {(!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping", "frontDesk"].includes(user.role)) && (
+                        <>
+                          <SelectItem value="Technical Operations">Technical Operations</SelectItem>
+                          <SelectItem value="General">General</SelectItem>
+                        </>
+                      )}
                     </SelectContent>
                   </Select>
                 </div>
@@ -3341,8 +3372,10 @@ function InventoryContent() {
                         Cannot convert {activePurchaseUnit} to {stockUnit}.
                       </p>
                     )}
-                    <div className="grid gap-2"><Label htmlFor="top-up-reason">Reason {topUpPurchasePackagingPrice ? <span className="font-medium text-orange-600 dark:text-orange-400">* (required for price change)</span> : "(optional)"}</Label><Input id="top-up-reason" value={topUpReason} onChange={(event) => setTopUpReason(event.target.value)} placeholder="Purchase, delivery, adjustment..." maxLength={500} /></div>
-                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-800 dark:bg-emerald-950/20"><p className="mb-2 text-sm font-medium">Purchase Packaging</p><Label htmlFor="top-up-packaging-price">Change Price (₵)</Label><Input id="top-up-packaging-price" type="number" min="0" step="0.01" value={topUpPurchasePackagingPrice} onChange={(event) => setTopUpPurchasePackagingPrice(event.target.value)} placeholder="Leave blank to keep current price" /><p className="mt-2 text-xs text-muted-foreground">Only the purchase packaging price is changed here. Explain a market increase in the reason field.</p></div>
+                    <div className="grid gap-2"><Label htmlFor="top-up-reason">Reason {canEditTopUpPrice && topUpPurchasePackagingPrice ? <span className="font-medium text-orange-600 dark:text-orange-400">* (required for price change)</span> : "(optional)"}</Label><Input id="top-up-reason" value={topUpReason} onChange={(event) => setTopUpReason(event.target.value)} placeholder="Purchase, delivery, adjustment..." maxLength={500} /></div>
+                    {canEditTopUpPrice && (
+                      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-800 dark:bg-emerald-950/20"><p className="mb-2 text-sm font-medium">Purchase Packaging</p><Label htmlFor="top-up-packaging-price">Change Price (₵)</Label><Input id="top-up-packaging-price" type="number" min="0" step="0.01" value={topUpPurchasePackagingPrice} onChange={(event) => setTopUpPurchasePackagingPrice(event.target.value)} placeholder="Leave blank to keep current price" /><p className="mt-2 text-xs text-muted-foreground">Only the purchase packaging price is changed here. Explain a market increase in the reason field.</p></div>
+                    )}
                     <div className="grid gap-2">
                       <Label htmlFor="top-up-evidence" className="flex items-center gap-1.5 text-xs font-semibold">
                         <ImageIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />

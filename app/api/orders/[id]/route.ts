@@ -1,8 +1,19 @@
 import { NextResponse } from "next/server";
 import { transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
+import { logAudit } from "@/lib/audit";
 import { publishRealtime } from "@/lib/realtime";
 import { toSafeUuid } from "@/lib/pos-order-inventory";
+
+const VALID_ORDER_STATUSES = new Set([
+  "pending",
+  "in-progress",
+  "preparing",
+  "ready",
+  "completed",
+  "cancelled",
+]);
+const ORDER_CANCELLATION_ROLES = new Set(["admin", "manager", "restaurantManager"]);
 
 export async function PATCH(
   req: Request,
@@ -16,13 +27,30 @@ export async function PATCH(
     const body = await req.json();
     const { status, priority, chefNotes } = body;
 
+    let normalizedStatus: string | undefined;
+    if (status !== undefined) {
+      normalizedStatus = String(status).trim().toLowerCase();
+      if (!VALID_ORDER_STATUSES.has(normalizedStatus)) {
+        return NextResponse.json(
+          { error: `Invalid order status: ${String(status)}` },
+          { status: 400 },
+        );
+      }
+      if (normalizedStatus === "cancelled" && !ORDER_CANCELLATION_ROLES.has(session.role)) {
+        return NextResponse.json(
+          { error: "Only administrators or restaurant/general managers can cancel orders and reverse stock/ledger entries." },
+          { status: 403 },
+        );
+      }
+    }
+
     const updates: string[] = [];
     const values: unknown[] = [];
     let paramIndex = 1;
 
-    if (status) {
+    if (normalizedStatus) {
       updates.push(`status = $${paramIndex++}`);
-      values.push(status);
+      values.push(normalizedStatus);
     }
     if (priority) {
       updates.push(`priority = $${paramIndex++}`);
@@ -65,7 +93,7 @@ export async function PATCH(
       const orderRow = result.rows[0];
 
       // If transitioning to 'cancelled' from a non-cancelled state, atomically reverse stock deductions
-      if (status === "cancelled" && previousOrder.status !== "cancelled") {
+      if (normalizedStatus === "cancelled" && previousOrder.status !== "cancelled") {
         const movementsRes = await client.query(
           `SELECT id, inventory_id, menu_item_id, quantity_delta
            FROM inventory_movements
@@ -128,7 +156,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    if ((status === "ready" || status === "completed") && session.role !== "admin") {
+    if ((normalizedStatus === "ready" || normalizedStatus === "completed") && session.role !== "admin") {
       const { recordWorkforcePerformanceEvent } = await import("@/lib/performance-service");
       await recordWorkforcePerformanceEvent({
         staffOrUserId: String(session.id),
@@ -142,6 +170,19 @@ export async function PATCH(
     }
 
     await publishRealtime("orders.updated", String(id));
+    if (normalizedStatus === "cancelled") {
+      await logAudit({
+        performedBy: session.id,
+        action: "CANCEL_ORDER",
+        entityType: "ORDER",
+        entityId: String(id),
+        details: {
+          orderNumber: updatedOrder.ordernumber ?? null,
+          inventoryReversed,
+        },
+        ipAddress: req.headers.get("x-forwarded-for") || "unknown",
+      }).catch(() => undefined);
+    }
     if (inventoryReversed) {
       await publishRealtime("inventory.updated", String(id));
       await publishRealtime("finance.updated", String(id));

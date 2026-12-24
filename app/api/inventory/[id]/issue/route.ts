@@ -8,6 +8,21 @@ import { deductInventorySupplyLines, SupplyDeductionError } from "@/lib/supply-d
 import { updateSystemState } from "@/lib/system-sync";
 import { publishRealtime } from "@/lib/realtime";
 
+const ISSUE_MANAGEMENT_ROLES = new Set([
+  "admin",
+  "manager",
+  "restaurantManager",
+  "hotelManager",
+  "operationsManager",
+]);
+
+const ROLE_ALLOWED_ISSUE_DEPARTMENTS: Record<string, Set<string>> = {
+  kitchen: new Set(["Kitchen"]),
+  housekeeping: new Set(["Housekeeping", "Laundry"]),
+  frontDesk: new Set(["Housekeeping", "Laundry", "Front Desk / Rooms"]),
+  restaurantFrontDesk: new Set(["Kitchen"]),
+};
+
 const issueSchema = z.object({
   quantity: z.coerce.number().positive().finite().max(100000),
   unit: z.string().trim().max(32).optional().nullable(),
@@ -41,6 +56,16 @@ export async function POST(
   }
 
   const data = parsed.data;
+  const role = access.session.role;
+  if (!ISSUE_MANAGEMENT_ROLES.has(role)) {
+    const allowedDepts = ROLE_ALLOWED_ISSUE_DEPARTMENTS[role];
+    if (!allowedDepts || !allowedDepts.has(data.department)) {
+      return NextResponse.json(
+        { error: `Forbidden: your role (${role}) cannot issue stock to ${data.department}.` },
+        { status: 403 },
+      );
+    }
+  }
   const sourceId = randomUUID();
   const reasonText =
     data.reason?.trim() ||
