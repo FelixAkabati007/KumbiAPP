@@ -310,7 +310,15 @@ export async function PATCH(
       if (validationResult.data.inventoryItemId && validationResult.data.quantity) {
         const deductQty = Number(validationResult.data.quantity);
         const invRow = await client.query(
-          `UPDATE inventory SET quantity = quantity - $1, last_updated = NOW() WHERE id = $2 AND quantity >= $1 RETURNING id`,
+          `UPDATE inventory
+           SET quantity = quantity - $1,
+               container_count = CASE
+                 WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND((quantity - $1::numeric) / quantity_per_container, 4)
+                 ELSE container_count
+               END,
+               last_updated = NOW()
+           WHERE id = $2 AND quantity >= $1
+           RETURNING id`,
           [deductQty, validationResult.data.inventoryItemId]
         );
         if (invRow.rowCount !== 1) {

@@ -421,7 +421,7 @@ function SystemContent() {
 
 export default function SystemPage() {
   return (
-    <RoleGuard section="system">
+    <RoleGuard section="system" allowedRoles={["admin", "manager"]}>
       <SystemContent />
     </RoleGuard>
   );

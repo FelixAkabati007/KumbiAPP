@@ -37,7 +37,7 @@ const statusSchema = z.object({
 })
 
 export async function GET() {
-  const auth = await requireFinanceAccess()
+  const auth = await requireFinanceAccess({ allowManagerReadOnly: true })
   if (auth.error) return auth.error
   try {
     const [profiles, records, runs, staff] = await Promise.all([
@@ -46,7 +46,7 @@ export async function GET() {
       query(`SELECT * FROM payroll_runs ORDER BY pay_period_end DESC LIMIT 50`),
       query(`SELECT sp.id, sp.first_name, sp.last_name, sp.position FROM staff_profiles sp WHERE ${activeFlagExpr("sp")} ORDER BY sp.last_name, sp.first_name`),
     ])
-    return NextResponse.json({ profiles: profiles.rows, records: records.rows, runs: runs.rows, staff: staff.rows })
+    return NextResponse.json({ profiles: profiles.rows, records: records.rows, runs: runs.rows, staff: staff.rows, actingAuthority: Boolean(auth.actingAuthority), readOnlyOversight: Boolean(auth.readOnlyOversight) })
   } catch (error) {
     console.error("[v0] Failed to read payroll:", error)
     return NextResponse.json({ error: "Failed to load payroll" }, { status: 500 })

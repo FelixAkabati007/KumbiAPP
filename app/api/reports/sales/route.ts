@@ -6,7 +6,7 @@ const SUCCESS_STATUSES = ["success", "successful", "completed", "succeeded", "pa
 
 export async function GET(request: Request) {
   try {
-    const { error } = await requireFinanceAccess();
+    const { error } = await requireFinanceAccess({ allowManagerReadOnly: true });
     if (error) return error;
 
     const { searchParams } = new URL(request.url);

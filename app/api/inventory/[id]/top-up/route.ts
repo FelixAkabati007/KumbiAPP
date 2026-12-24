@@ -227,8 +227,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       );
 
       const staffName = session.name || session.email;
+      const convertedQuantityAdded = Number(result.audit.quantity_added ?? enteredQuantity);
+      const unitNote =
+        purchaseUnit && purchaseUnit !== String(result.item.unit || "").toLowerCase()
+          ? ` (${enteredQuantity} ${purchaseUnit})`
+          : "";
       const notifTitle = `Stock Topped Up: ${result.item.name}`;
-      const notifMessage = `${staffName} (${session.role}) topped up ${result.item.name} (+${enteredQuantity} ${result.item.unit}, new balance: ${result.item.quantity} ${result.item.unit})${hasPriceChange ? ` with packaging price set to GHS ${purchasePackagingPrice}` : ""}${reason ? `. Reason: ${reason}` : ""}`;
+      const notifMessage = `${staffName} (${session.role}) topped up ${result.item.name} (+${convertedQuantityAdded} ${result.item.unit}${unitNote}, new balance: ${result.item.quantity} ${result.item.unit})${hasPriceChange ? ` with packaging price set to GHS ${purchasePackagingPrice}` : ""}${reason ? `. Reason: ${reason}` : ""}`;
 
       const dedupeKey = `inventory_topup:${result.audit.id}`;
       const notifMetadata = {
@@ -236,7 +241,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         auditId: result.audit.id,
         inventoryItemId: id,
         itemName: result.item.name,
-        quantityAdded: enteredQuantity,
+        quantityAdded: convertedQuantityAdded,
+        enteredQuantity,
+        purchaseUnit: purchaseUnit || null,
         unit: result.item.unit,
         newBalance: result.item.quantity,
         hasPriceChange,

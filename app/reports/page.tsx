@@ -250,10 +250,54 @@ function ReportsPage() {
     const totalOrders = filteredData.length;
     const averageOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
-    // Refund analytics
-    const approvedRefunds = refunds.filter(
-      (r) => r.status === "approved" || r.status === "completed"
+    // Refund analytics filtered by the same date, source, and search criteria
+    const today = new Date();
+    const startOfToday = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate()
     );
+    const startOfWeek = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - today.getDay()
+    );
+    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const queryLower = searchQuery.trim().toLowerCase();
+
+    const approvedRefunds = refunds.filter((r) => {
+      if (r.status !== "approved" && r.status !== "completed") return false;
+      const refundDate = new Date(r.completedAt ?? r.requestedAt);
+      switch (dateFilter) {
+        case "today":
+          if (refundDate < startOfToday) return false;
+          break;
+        case "week":
+          if (refundDate < startOfWeek) return false;
+          break;
+        case "month":
+          if (refundDate < startOfMonth) return false;
+          break;
+        default:
+          break;
+      }
+      if (sourceFilter !== "all") {
+        const refTag = `${r.orderNumber || ""} ${r.additionalNotes || ""} ${r.transactionId || ""}`.toLowerCase();
+        const inferredSource = refTag.includes("gym")
+          ? "gym"
+          : refTag.includes("evt") || refTag.includes("event")
+            ? "event"
+            : refTag.includes("folio") || refTag.includes("hotel") || refTag.includes("res")
+              ? "hotel"
+              : "restaurant";
+        if (inferredSource !== sourceFilter) return false;
+      }
+      if (queryLower) {
+        const hay = `${r.orderNumber || ""} ${r.customerName || ""}`.toLowerCase();
+        if (!hay.includes(queryLower)) return false;
+      }
+      return true;
+    });
     const totalRefunded = approvedRefunds.reduce(
       (sum, r) => sum + r.refundAmount,
       0
@@ -321,7 +365,7 @@ function ReportsPage() {
       paymentMethods,
       taxSummary,
     };
-  }, [filteredData, refunds, appSettings.system.taxConfiguration]);
+  }, [filteredData, refunds, dateFilter, sourceFilter, searchQuery, appSettings.system.taxConfiguration]);
 
   const getCategoryColor = (category: string) => {
     switch (category) {

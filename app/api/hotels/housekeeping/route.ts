@@ -68,8 +68,8 @@ export async function POST(request: NextRequest) {
   try {
     const { session, error } = await requirePermission("housekeeping");
     if (error) return error;
-    if (session.role !== "admin" && session.role !== "manager") {
-      return NextResponse.json({ error: "Only Admins and Managers can issue cleaning tasks" }, { status: 403 });
+    if (!["admin", "manager", "hotelManager"].includes(session.role)) {
+      return NextResponse.json({ error: "Only Admins, General Managers, and Hotel Managers can issue cleaning tasks" }, { status: 403 });
     }
 
     const { roomId, taskType, priority, assignedTo, notes } = await request.json();

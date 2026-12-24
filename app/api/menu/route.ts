@@ -145,7 +145,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const session = await getSession();
-    if (!session || (session.role !== "admin" && session.role !== "manager")) {
+    if (!session || !["admin", "manager", "restaurantManager"].includes(session.role)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 

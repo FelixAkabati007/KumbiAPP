@@ -9,7 +9,7 @@ type Department = "hotel" | "restaurant" | "event" | "gym" | "shared_event" | "s
 const departmentSql = financeDepartmentSql;
 
 export async function GET(request: Request) {
-  const auth = await requireFinanceAccess();
+  const auth = await requireFinanceAccess({ allowManagerReadOnly: true });
   if (auth.error) return auth.error;
   const { searchParams } = new URL(request.url);
   const startDate = searchParams.get("startDate");
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'f0-%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'vip-authorization%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'event-payment:%'
   ) ORDER BY occurred_at DESC LIMIT 25`);
     const complimentaryResult = await query(`SELECT COALESCE(SUM(amount_used), 0) waived_amount, COUNT(*)::int usage_count FROM complimentary_authorization_usage WHERE ($1::date IS NULL OR applied_at >= $1::date) AND ($2::date IS NULL OR applied_at < ($2::date + INTERVAL '1 day'))`, [startDate, endDate]);
-    return NextResponse.json({ departments: byDepartment, totals: { ...totals, margin: totals.revenue ? Number(((totals.profit / totals.revenue) * 100).toFixed(2)) : 0 }, complimentary: { waivedAmount: Number(complimentaryResult.rows[0]?.waived_amount || 0), usageCount: Number(complimentaryResult.rows[0]?.usage_count || 0) }, accountingBasis: { revenue: "Canonical posted credit journal entries", refunds: "Linked canonical debit reversals", expenses: "Canonical approved expense/payroll debit entries" }, exceptions: exceptionResult.rows.map((row) => { const metadata = row.metadata ?? {}; const performedBy = metadata.performedBy ?? metadata.initiatedBy ?? null; const approvedBy = metadata.approvedBy ?? null; return { transactionId: row.event_key, amount: Number(row.amount || 0), status: row.status, createdAt: row.occurred_at, source: row.source, paymentMethod: row.payment_method, classification: metadata.classificationRule ?? null, initiatedBy: performedBy, approvedBy }; }), actingAuthority: Boolean(auth.actingAuthority) });
+    return NextResponse.json({ departments: byDepartment, totals: { ...totals, margin: totals.revenue ? Number(((totals.profit / totals.revenue) * 100).toFixed(2)) : 0 }, complimentary: { waivedAmount: Number(complimentaryResult.rows[0]?.waived_amount || 0), usageCount: Number(complimentaryResult.rows[0]?.usage_count || 0) }, accountingBasis: { revenue: "Canonical posted credit journal entries", refunds: "Linked canonical debit reversals", expenses: "Canonical approved expense/payroll debit entries" }, exceptions: exceptionResult.rows.map((row) => { const metadata = row.metadata ?? {}; const performedBy = metadata.performedBy ?? metadata.initiatedBy ?? null; const approvedBy = metadata.approvedBy ?? null; return { transactionId: row.event_key, amount: Number(row.amount || 0), status: row.status, createdAt: row.occurred_at, source: row.source, paymentMethod: row.payment_method, classification: metadata.classificationRule ?? null, initiatedBy: performedBy, approvedBy }; }), actingAuthority: Boolean(auth.actingAuthority), readOnlyOversight: Boolean(auth.readOnlyOversight) });
   } catch (error) {
     console.error("Failed to build finance P&L:", error);
     return NextResponse.json({ error: "Failed to build finance report" }, { status: 500 });

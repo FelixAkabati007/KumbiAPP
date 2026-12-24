@@ -192,10 +192,30 @@ export async function getManagerialAccess(area: ManagerialArea): Promise<
   };
 }
 
-export async function requireFinanceAccess(): Promise<AuthResult & { actingAuthority?: boolean }> {
+export async function requireFinanceAccess(options?: {
+  allowManagerReadOnly?: boolean;
+}): Promise<AuthResult & { actingAuthority?: boolean; readOnlyOversight?: boolean }> {
   const result = await getManagerialAccess("finance");
-  if (result.error) return { session: null, error: result.error };
-  return { session: result.access.session, error: null, actingAuthority: result.access.actingAuthority };
+  if (!result.error) {
+    return {
+      session: result.access.session,
+      error: null,
+      actingAuthority: result.access.actingAuthority,
+      readOnlyOversight: false,
+    };
+  }
+  if (options?.allowManagerReadOnly) {
+    const session = await getSession();
+    if (session?.role === "manager") {
+      return {
+        session: session as ApiSession,
+        error: null,
+        actingAuthority: false,
+        readOnlyOversight: true,
+      };
+    }
+  }
+  return { session: null, error: result.error };
 }
 
 export async function requireOperationsAccess(): Promise<AuthResult & { actingAuthority?: boolean }> {

@@ -123,6 +123,7 @@ export default function ExpensesPage() {
   const [tickets, setTickets] = useState<TicketOption[]>([]);
   const [auditFlags, setAuditFlags] = useState<AuditFlag[]>([]);
   const [actingAuthority, setActingAuthority] = useState(false);
+  const [readOnlyOversight, setReadOnlyOversight] = useState(false);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState("");
@@ -152,6 +153,7 @@ export default function ExpensesPage() {
         setTickets(data.tickets || []);
         setAuditFlags(data.auditFlags || []);
         setActingAuthority(Boolean(data.actingAuthority));
+        setReadOnlyOversight(Boolean(data.readOnlyOversight));
       } else {
         setMessage(data.error || "Unable to load expenses");
       }
@@ -288,7 +290,7 @@ export default function ExpensesPage() {
             <LogoDisplay size="sm" />
             <div>
               <p className="text-xs font-medium text-primary">
-                Finance workspace {actingAuthority ? "· General Manager Acting Finance" : ""}
+                Finance workspace {actingAuthority ? "· General Manager Acting Finance" : readOnlyOversight ? "· General Manager Oversight (Read-Only)" : ""}
               </p>
               <h1 className="text-lg font-bold tracking-tight text-balance sm:text-2xl">Operating expenses</h1>
             </div>
@@ -300,13 +302,21 @@ export default function ExpensesPage() {
             <Button variant="outline" onClick={() => void load()} disabled={loading}>
               <RefreshCw data-icon="inline-start" /> Refresh
             </Button>
-            <Button onClick={() => setFormOpen((open) => !open)}>
+            <Button onClick={() => setFormOpen((open) => !open)} disabled={readOnlyOversight}>
               <Plus data-icon="inline-start" /> New expense
             </Button>
           </div>
         </header>
 
         <div className="mx-auto flex max-w-7xl flex-col gap-6 p-4 sm:p-6 lg:p-8">
+          {readOnlyOversight && (
+            <Alert className="border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
+              <AlertTitle>General Manager Read-Only Oversight</AlertTitle>
+              <AlertDescription>
+                An active Finance Manager handles expense approvals and payouts. You can inspect all expense entries, maintenance fraud alerts, and receipts here.
+              </AlertDescription>
+            </Alert>
+          )}
           {message && (
             <Alert>
               <AlertTitle>Expense workflow</AlertTitle>
@@ -500,7 +510,7 @@ export default function ExpensesPage() {
                           </td>
                           <td className="p-3">
                             <div className="flex flex-wrap gap-2">
-                              {expense.status === "submitted" && (
+                              {!readOnlyOversight && expense.status === "submitted" && (
                                 <>
                                   <Button size="sm" onClick={() => void updateStatus(expense, "approved")}>
                                     <CheckCircle2 data-icon="inline-start" /> Approve
@@ -510,7 +520,7 @@ export default function ExpensesPage() {
                                   </Button>
                                 </>
                               )}
-                              {expense.status === "approved" && (
+                              {!readOnlyOversight && expense.status === "approved" && (
                                 <>
                                   {expense.category === "maintenance" && Number(expense.amount) > 100 && !expense.receipt_url ? (
                                     <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-orange-300 bg-orange-50 px-2.5 py-1.5 text-xs font-medium text-orange-900 hover:bg-orange-100">

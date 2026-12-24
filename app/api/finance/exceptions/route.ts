@@ -11,7 +11,7 @@ const sourceSchema = z.object({
 });
 
 export async function GET(request: Request) {
-  const access = await requireFinanceAccess();
+  const access = await requireFinanceAccess({ allowManagerReadOnly: true });
   if (access.error) return access.error;
   const params = new URL(request.url).searchParams;
   const resolver = params.get("resolver")?.trim() || null;

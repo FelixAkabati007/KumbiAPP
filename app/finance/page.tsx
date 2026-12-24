@@ -119,6 +119,7 @@ export default function FinancePage() {
 
   const [authority, setAuthority] = useState<{
     actingAuthority: boolean;
+    readOnlyOversight?: boolean;
     authorityLabel: string;
     role?: string;
   } | null>(null);
@@ -593,6 +594,16 @@ export default function FinancePage() {
               </AlertDescription>
             </Alert>
           )}
+          {authority?.readOnlyOversight && (
+            <Alert className="border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
+              <AlertTitle>General Manager Oversight (Read-Only)</AlertTitle>
+              <AlertDescription>
+                A Finance Manager is currently active, so ledger reclassifications
+                and disbursements remain restricted to Finance / Admin while you
+                retain full P&amp;L and transaction audit visibility.
+              </AlertDescription>
+            </Alert>
+          )}
 
           <section aria-labelledby="pnl-heading" className="space-y-4">
             <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
@@ -876,7 +887,7 @@ export default function FinancePage() {
                           </p>
                         )}
                       </div>
-                    ) : (
+                    ) : !authority?.readOnlyOversight ? (
                       <Button
                         variant="outline"
                         size="sm"
@@ -887,7 +898,7 @@ export default function FinancePage() {
                       >
                         Resolve classification
                       </Button>
-                    )}
+                    ) : null}
                   </div>
                 ))}
               </div>

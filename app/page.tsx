@@ -50,6 +50,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LogoDisplay } from "@/components/logo-display";
+import { GmCommandOverview } from "@/components/dashboard/gm-command-overview";
 import { useAuth } from "@/components/auth-provider";
 import { SignInForm } from "@/components/sign-in-form";
 import { useSettings } from "@/components/settings-provider";
@@ -523,7 +524,7 @@ function DashboardContent() {
       ].filter(Boolean).length,
       technical: [dashboardAccess.operations].filter(Boolean).length,
       administration: [
-        dashboardAccess.system,
+        dashboardAccess.system || userRole === "manager",
         ["admin", "manager"].includes(userRole),
         userRole === "admin",
         ["admin", "manager", "hotelManager", "restaurantManager", "finance"].includes(userRole),
@@ -552,11 +553,12 @@ function DashboardContent() {
           category === "all" ||
           (!attendanceRestricted &&
             roleDashboard.categories.includes(category) &&
-            CATEGORY_SECTION_MAP[category].some(
-              (section) => dashboardAccess[section],
-            )),
+            ((category === "administration" && ["admin", "manager"].includes(userRole)) ||
+              CATEGORY_SECTION_MAP[category].some(
+                (section) => dashboardAccess[section],
+              ))),
       ),
-    [attendanceRestricted, roleDashboard.categories, dashboardAccess],
+    [attendanceRestricted, roleDashboard.categories, dashboardAccess, userRole],
   );
   const canSwitchDashboardCategories = availableDashboardCategories.length > 1;
 
@@ -948,6 +950,8 @@ function DashboardContent() {
             </Button>
           </div>
         )}
+
+        {!attendanceRestricted && <GmCommandOverview userRole={userRole} />}
 
         <div className="dashboard-category-grid responsive-grid">
           {/* Operational Notices & Register */}
@@ -1739,7 +1743,7 @@ function DashboardContent() {
                       onFocus={() => selectDashboardCategory("administration")}
                     />
                   )}
-                  {dashboardAccess.system && (
+                  {(dashboardAccess.system || userRole === "manager") && (
                     <Card
                       data-dashboard-category="administration"
                       className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"

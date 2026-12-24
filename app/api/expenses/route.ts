@@ -50,7 +50,7 @@ const expenseSchema = z.object({
 const statuses = ["submitted", "approved", "rejected", "paid", "cancelled"];
 
 export async function GET() {
-  const auth = await requireFinanceAccess();
+  const auth = await requireFinanceAccess({ allowManagerReadOnly: true });
   if (auth.error) return auth.error;
 
   const [expResult, ticketResult] = await Promise.all([
@@ -91,6 +91,7 @@ export async function GET() {
     tickets: ticketResult.rows,
     auditFlags,
     actingAuthority: Boolean(auth.actingAuthority),
+    readOnlyOversight: Boolean(auth.readOnlyOversight),
   });
 }
 
