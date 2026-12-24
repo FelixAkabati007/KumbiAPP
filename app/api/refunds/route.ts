@@ -28,7 +28,7 @@ function isIsoDateOnly(value: string): boolean {
 
 export async function GET(request: Request) {
   try {
-    const { error } = await requirePermission("refunds");
+    const { session, error } = await requirePermission("refunds");
     if (error) return error;
 
     const { searchParams } = new URL(request.url);
@@ -65,7 +65,12 @@ export async function GET(request: Request) {
     const id = searchParams.get("id")?.trim() || undefined;
     const orderId = searchParams.get("orderId")?.trim() || undefined;
     const statusParam = searchParams.get("status")?.trim() || undefined;
-    const sourceParam = searchParams.get("source")?.trim().toLowerCase() || undefined;
+    const sourceParam =
+      session?.role === "restaurantManager"
+        ? "restaurant"
+        : session?.role === "hotelManager"
+          ? "hotel"
+          : searchParams.get("source")?.trim().toLowerCase() || undefined;
     const limitParam = searchParams.get("limit")?.trim() || undefined;
     const offsetParam = searchParams.get("offset")?.trim() || undefined;
     const search = searchParams.get("search")?.trim() || undefined;

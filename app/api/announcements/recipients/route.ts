@@ -4,7 +4,7 @@ import { query } from "@/lib/db";
 import { UserRole } from "@/lib/roles";
 
 const ANNOUNCEMENT_ROLES: UserRole[] = ["admin", "manager", "restaurantManager", "hotelManager", "finance", "operationsManager"];
-const ROLE_RANK: Record<string, number> = { admin: 6, manager: 5, restaurantManager: 4, hotelManager: 4, finance: 4, operationsManager: 4, staff: 1, kitchen: 1, frontDesk: 1, housekeeping: 1 };
+const ROLE_RANK: Record<string, number> = { admin: 6, manager: 5, restaurantManager: 4, hotelManager: 4, finance: 4, operationsManager: 4, staff: 1, kitchen: 1, frontDesk: 1, restaurantFrontDesk: 1, waiterWaitress: 1, housekeeping: 1 };
 
 export async function GET(request: Request) {
   const session = await getSession();

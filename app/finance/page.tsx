@@ -120,6 +120,7 @@ export default function FinancePage() {
   const [authority, setAuthority] = useState<{
     actingAuthority: boolean;
     readOnlyOversight?: boolean;
+    departmentScope?: "restaurant" | "hotel" | null;
     authorityLabel: string;
     role?: string;
   } | null>(null);
@@ -269,7 +270,15 @@ export default function FinancePage() {
       signal: controller.signal,
     })
       .then((response) => (response.ok ? response.json() : null))
-      .then((data) => data && setAuthority(data))
+      .then((data) => {
+        if (!data) return;
+        setAuthority(data);
+        if (data.departmentScope === "restaurant") {
+          setSource("restaurant");
+          setDepartment("restaurant");
+          setRefundDeptFilter("restaurant");
+        }
+      })
       .catch(() => undefined);
     return () => controller.abort();
   }, []);
@@ -594,13 +603,21 @@ export default function FinancePage() {
               </AlertDescription>
             </Alert>
           )}
-          {authority?.readOnlyOversight && (
+          {authority?.readOnlyOversight && !authority?.departmentScope && (
             <Alert className="border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
               <AlertTitle>General Manager Oversight (Read-Only)</AlertTitle>
               <AlertDescription>
                 A Finance Manager is currently active, so ledger reclassifications
                 and disbursements remain restricted to Finance / Admin while you
                 retain full P&amp;L and transaction audit visibility.
+              </AlertDescription>
+            </Alert>
+          )}
+          {authority?.departmentScope === "restaurant" && (
+            <Alert className="border-orange-300 bg-orange-50/80 dark:border-orange-800 dark:bg-orange-950/30">
+              <AlertTitle>Restaurant Finance Oversight (Restaurant Scope · Read-Only)</AlertTitle>
+              <AlertDescription>
+                Viewing Restaurant revenue, refunds, P&amp;L, and operating expenses only. Other property departments remain isolated to Finance / General Manager / Admin.
               </AlertDescription>
             </Alert>
           )}

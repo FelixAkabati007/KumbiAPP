@@ -75,10 +75,20 @@ export async function POST(
       if (action === "approve") {
         const qtyToDeduct = Math.max(0, Number(variance.quantity) || 0);
 
-        // 2. Lock and update inventory item balance
+        // 2. Lock and update inventory item balance, container count, and cost valuation
         const updatedInventory = await client.query(
           `UPDATE inventory
-           SET quantity = GREATEST(0, COALESCE(quantity, 0) - $1), last_updated = NOW()
+           SET quantity = GREATEST(0, COALESCE(quantity, 0) - $1),
+               container_count = CASE
+                 WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, COALESCE(quantity, 0) - $1::numeric) / quantity_per_container, 4)
+                 ELSE container_count
+               END,
+               cost_price = CASE
+                 WHEN COALESCE(cost_per_container, 0) > 0 AND COALESCE(quantity_per_container, 0) > 0 THEN ROUND(cost_per_container * (GREATEST(0, COALESCE(quantity, 0) - $1::numeric) / quantity_per_container), 2)
+                 WHEN COALESCE(cost_per_item, 0) > 0 THEN ROUND(GREATEST(0, COALESCE(quantity, 0) - $1::numeric) * cost_per_item, 2)
+                 ELSE cost_price
+               END,
+               last_updated = NOW()
            WHERE id::text = $2::text
            RETURNING id, name, quantity, unit`,
           [qtyToDeduct, variance.inventory_item_id]

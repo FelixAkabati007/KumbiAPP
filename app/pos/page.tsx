@@ -464,13 +464,14 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
 
   const calculateTotalDiscount = (): number => {
     const gross = calculateGrossSubtotal();
-    if (orderDiscount && orderDiscount.type === "fixed") {
-      return Math.min(gross, Number(orderDiscount.value) || 0);
-    }
     const itemDiscountSum = currentOrder.reduce((sum, item) => {
       const pct = getItemDiscountPercent(item);
       return sum + (item.price * (pct / 100)) * item.quantity;
     }, 0);
+    if (orderDiscount && orderDiscount.type === "fixed") {
+      const remaining = Math.max(0, gross - itemDiscountSum);
+      return itemDiscountSum + Math.min(remaining, Number(orderDiscount.value) || 0);
+    }
     return itemDiscountSum;
   };
 

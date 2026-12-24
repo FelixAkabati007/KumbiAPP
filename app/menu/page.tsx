@@ -101,6 +101,7 @@ function MenuContent() {
 
   const { user, isLoading: authLoading } = useAuth();
   const canManageMenu = user?.role !== "kitchen";
+  const canDeleteMenu = user?.role === "admin" || user?.role === "manager";
   const router = useRouter();
   const { toast } = useToast();
   const [items, setItems] = useState<MenuItem[]>([]);
@@ -736,14 +737,17 @@ function MenuContent() {
                       <Edit className="h-4 w-4" />
                     </Button>
                     {user && ["admin", "manager", "restaurantManager"].includes(user.role) && <MenuChangeHistorySheet menuItemId={item.id} menuItemName={item.name} />}
-                    <Button
-                      variant="destructive"
-                      size="icon"
-                      className="h-8 w-8 bg-red-500/80 hover:bg-red-600/80 backdrop-blur-sm rounded-full shadow-lg"
-                      onClick={() => handleDeleteItem(item.id)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    {canDeleteMenu && (
+                      <Button
+                        variant="destructive"
+                        size="icon"
+                        className="h-8 w-8 bg-red-500/80 hover:bg-red-600/80 backdrop-blur-sm rounded-full shadow-lg"
+                        onClick={() => handleDeleteItem(item.id)}
+                        aria-label={`Delete ${item.name}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
                   </div>
                 </div>
                 <p className="text-muted-foreground text-sm mb-3">

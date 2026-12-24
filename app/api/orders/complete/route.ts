@@ -139,21 +139,30 @@ export async function POST(req: Request) {
       }
     }
 
-    const pricedItems = items.map((item) => ({
-      ...item,
-      discountPercent: Number(item.discountPercent ?? 0),
-      price: Number(item.price) * (1 - Number(item.discountPercent ?? 0) / 100),
-    }));
-    let rawSubtotal = pricedItems.reduce(
+    const hasPerItemDiscounts = items.some((item) => Number(item.discountPercent ?? 0) > 0);
+    const pricedItems = items.map((item) => {
+      const itemDiscount = Number(item.discountPercent ?? 0);
+      const effectivePct =
+        itemDiscount > 0
+          ? itemDiscount
+          : orderDiscount?.type === "percent" && Number(orderDiscount.value) > 0
+            ? Math.min(100, Math.max(0, Number(orderDiscount.value)))
+            : 0;
+      return {
+        ...item,
+        discountPercent: effectivePct,
+        price: Number(item.price) * (1 - effectivePct / 100),
+      };
+    });
+    const pricedItemsSubtotal = pricedItems.reduce(
       (sum, item) => sum + item.price * item.quantity,
       0,
     );
-    if (orderDiscount && Number(orderDiscount.value) > 0) {
-      if (orderDiscount.type === "fixed") {
-        rawSubtotal = Math.max(0, rawSubtotal - Number(orderDiscount.value));
-      } else if (orderDiscount.type === "percent") {
-        rawSubtotal = Math.max(0, rawSubtotal * (1 - Math.min(100, Number(orderDiscount.value)) / 100));
-      }
+    let rawSubtotal = pricedItemsSubtotal;
+    if (orderDiscount && orderDiscount.type === "fixed" && Number(orderDiscount.value) > 0) {
+      rawSubtotal = Math.max(0, rawSubtotal - Number(orderDiscount.value));
+    } else if (!hasPerItemDiscounts && orderDiscount && orderDiscount.type === "percent" && Number(orderDiscount.value) > 0) {
+      // Already applied via effectivePct per item above
     }
     const computedSubtotal = rawSubtotal;
 
@@ -408,19 +417,14 @@ export async function POST(req: Request) {
         );
       }
 
-      if (orderDiscount && Number(orderDiscount.value) > 0) {
-        const rawGross = items.reduce((sum, item) => sum + Number(item.price || 0) * item.quantity, 0);
-        const concessionAmount = orderDiscount.type === "fixed"
-          ? Math.min(rawGross, Number(orderDiscount.value))
-          : (rawGross * Math.min(100, Number(orderDiscount.value))) / 100;
+      if (orderDiscount && orderDiscount.type === "fixed" && Number(orderDiscount.value) > 0) {
+        const concessionAmount = Math.min(pricedItemsSubtotal, Number(orderDiscount.value));
         await recordDiscountSafely({
           itemName: "Ticket Concession",
-          originalUnitPrice: rawGross,
-          discountedUnitPrice: Math.max(0, rawGross - concessionAmount),
+          originalUnitPrice: pricedItemsSubtotal,
+          discountedUnitPrice: Math.max(0, pricedItemsSubtotal - concessionAmount),
           discountPercent:
-            orderDiscount.type === "percent"
-              ? orderDiscount.value
-              : Number(((concessionAmount / (rawGross || 1)) * 100).toFixed(2)),
+            Number(((concessionAmount / (pricedItemsSubtotal || 1)) * 100).toFixed(2)),
           quantity: 1,
           approvedBy: orderDiscount.approvedBy,
           reason: orderDiscount.reason || "Ticket concession",

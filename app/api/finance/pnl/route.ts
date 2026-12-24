@@ -9,12 +9,20 @@ type Department = "hotel" | "restaurant" | "event" | "gym" | "shared_event" | "s
 const departmentSql = financeDepartmentSql;
 
 export async function GET(request: Request) {
-  const auth = await requireFinanceAccess({ allowManagerReadOnly: true });
+  const auth = await requireFinanceAccess({
+    allowManagerReadOnly: true,
+    allowDepartmentReadOnly: ["restaurantManager"],
+  });
   if (auth.error) return auth.error;
   const { searchParams } = new URL(request.url);
   const startDate = searchParams.get("startDate");
   const endDate = searchParams.get("endDate");
-  const requestedDepartment = searchParams.get("department") as Department | null;
+  const departmentScope = auth.departmentScope ?? null;
+  const requestedDepartment = (
+    departmentScope === "restaurant"
+      ? "restaurant"
+      : searchParams.get("department")
+  ) as Department | null;
   const params: string[] = [];
   const filters: string[] = [
     "LOWER(status) IN ('posted','completed','paid','succeeded','refunded','reversed')",
@@ -48,7 +56,10 @@ export async function GET(request: Request) {
       ORDER BY CASE department WHEN 'hotel' THEN 1 WHEN 'restaurant' THEN 2 WHEN 'event' THEN 3 WHEN 'gym' THEN 4 WHEN 'shared_event' THEN 5 ELSE 6 END`,
       params,
     );
-    const departments: Department[] = ["hotel", "restaurant", "event", "gym", "shared_event", "shared"];
+    const departments: Department[] =
+      departmentScope === "restaurant"
+        ? ["restaurant"]
+        : ["hotel", "restaurant", "event", "gym", "shared_event", "shared"];
     const rows = result.rows.map((row) => ({ department: row.department as Department, revenue: Number(row.revenue || 0), refundAmount: Number(row.refund_amount || 0), grossRevenue: Number(row.gross_revenue || 0), expense: Number(row.expense || 0), profit: Number(row.profit || 0), margin: Number(row.margin || 0) }));
     const byDepartment = departments.map((department) => rows.find((row) => row.department === department) ?? { department, revenue: 0, refundAmount: 0, grossRevenue: 0, expense: 0, profit: 0, margin: 0 });
     const totals = byDepartment.reduce((summary, row) => ({ revenue: summary.revenue + row.revenue, refundAmount: summary.refundAmount + row.refundAmount, grossRevenue: summary.grossRevenue + row.grossRevenue, expense: summary.expense + row.expense, profit: summary.profit + row.profit }), { revenue: 0, refundAmount: 0, grossRevenue: 0, expense: 0, profit: 0 });
@@ -59,7 +70,8 @@ export async function GET(request: Request) {
     OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'f0-%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'vip-authorization%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'event-payment:%'
   ) ORDER BY occurred_at DESC LIMIT 25`);
     const complimentaryResult = await query(`SELECT COALESCE(SUM(amount_used), 0) waived_amount, COUNT(*)::int usage_count FROM complimentary_authorization_usage WHERE ($1::date IS NULL OR applied_at >= $1::date) AND ($2::date IS NULL OR applied_at < ($2::date + INTERVAL '1 day'))`, [startDate, endDate]);
-    return NextResponse.json({ departments: byDepartment, totals: { ...totals, margin: totals.revenue ? Number(((totals.profit / totals.revenue) * 100).toFixed(2)) : 0 }, complimentary: { waivedAmount: Number(complimentaryResult.rows[0]?.waived_amount || 0), usageCount: Number(complimentaryResult.rows[0]?.usage_count || 0) }, accountingBasis: { revenue: "Canonical posted credit journal entries", refunds: "Linked canonical debit reversals", expenses: "Canonical approved expense/payroll debit entries" }, exceptions: exceptionResult.rows.map((row) => { const metadata = row.metadata ?? {}; const performedBy = metadata.performedBy ?? metadata.initiatedBy ?? null; const approvedBy = metadata.approvedBy ?? null; return { transactionId: row.event_key, amount: Number(row.amount || 0), status: row.status, createdAt: row.occurred_at, source: row.source, paymentMethod: row.payment_method, classification: metadata.classificationRule ?? null, initiatedBy: performedBy, approvedBy }; }), actingAuthority: Boolean(auth.actingAuthority), readOnlyOversight: Boolean(auth.readOnlyOversight) });
+    const scopedExceptions = departmentScope ? [] : exceptionResult.rows.map((row) => { const metadata = row.metadata ?? {}; const performedBy = metadata.performedBy ?? metadata.initiatedBy ?? null; const approvedBy = metadata.approvedBy ?? null; return { transactionId: row.event_key, amount: Number(row.amount || 0), status: row.status, createdAt: row.occurred_at, source: row.source, paymentMethod: row.payment_method, classification: metadata.classificationRule ?? null, initiatedBy: performedBy, approvedBy }; });
+    return NextResponse.json({ departments: byDepartment, totals: { ...totals, margin: totals.revenue ? Number(((totals.profit / totals.revenue) * 100).toFixed(2)) : 0 }, complimentary: departmentScope ? { waivedAmount: 0, usageCount: 0 } : { waivedAmount: Number(complimentaryResult.rows[0]?.waived_amount || 0), usageCount: Number(complimentaryResult.rows[0]?.usage_count || 0) }, accountingBasis: { revenue: "Canonical posted credit journal entries", refunds: "Linked canonical debit reversals", expenses: "Canonical approved expense/payroll debit entries" }, exceptions: scopedExceptions, actingAuthority: Boolean(auth.actingAuthority), readOnlyOversight: Boolean(auth.readOnlyOversight), departmentScope });
   } catch (error) {
     console.error("Failed to build finance P&L:", error);
     return NextResponse.json({ error: "Failed to build finance report" }, { status: 500 });

@@ -980,6 +980,7 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/admin/complimentary-authorizations": rolesWithAnySection("checkIn"),
   "/api/admin": ["admin"],
   "/api/manager": ["admin", "manager"],
+  "/api/restaurant": ["admin", "manager", "restaurantManager"],
   "/api/inventory": rolesWithAnySection("inventory"),
   "/api/menu": rolesWithAnySection("menu", "pos", "kitchen", "orderBoard"),
   "/api/refunds": rolesWithAnySection("refunds"),

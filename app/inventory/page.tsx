@@ -150,6 +150,7 @@ function InventoryContent() {
   const { toast } = useToast();
   const { user } = useAuth();
   const canMutateExistingInventory = user?.role === "admin";
+  const canDeleteInventory = user?.role === "admin" || user?.role === "manager";
   const canTopUpStock = canTopUpInventory(user?.role);
   const normalizedRole = (user?.role ?? "").toLowerCase().replace(/[ _-]/g, "");
   const canPrintInventory = INVENTORY_PRINT_ROLES.has(normalizedRole);
@@ -1667,16 +1668,18 @@ function InventoryContent() {
                           >
                             <Edit className="h-4 w-4" />
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title={`Delete ${item.name}`}
-                            aria-label={`Delete ${item.name}`}
-                            onClick={() => handleDeleteItem(item.id)}
-                            className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                          >
-                            <Trash className="h-4 w-4" />
-  </Button>
+                          {canDeleteInventory && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title={`Delete ${item.name}`}
+                              aria-label={`Delete ${item.name}`}
+                              onClick={() => handleDeleteItem(item.id)}
+                              className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                            >
+                              <Trash className="h-4 w-4" />
+                            </Button>
+                          )}
   </div>}
                           </div>
                         </div>

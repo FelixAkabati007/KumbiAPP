@@ -194,7 +194,14 @@ export async function getManagerialAccess(area: ManagerialArea): Promise<
 
 export async function requireFinanceAccess(options?: {
   allowManagerReadOnly?: boolean;
-}): Promise<AuthResult & { actingAuthority?: boolean; readOnlyOversight?: boolean }> {
+  allowDepartmentReadOnly?: Array<"restaurantManager" | "hotelManager">;
+}): Promise<
+  AuthResult & {
+    actingAuthority?: boolean;
+    readOnlyOversight?: boolean;
+    departmentScope?: "restaurant" | "hotel" | null;
+  }
+> {
   const result = await getManagerialAccess("finance");
   if (!result.error) {
     return {
@@ -202,18 +209,33 @@ export async function requireFinanceAccess(options?: {
       error: null,
       actingAuthority: result.access.actingAuthority,
       readOnlyOversight: false,
+      departmentScope: null,
     };
   }
-  if (options?.allowManagerReadOnly) {
-    const session = await getSession();
-    if (session?.role === "manager") {
-      return {
-        session: session as ApiSession,
-        error: null,
-        actingAuthority: false,
-        readOnlyOversight: true,
-      };
-    }
+  const session = await getSession();
+  if (options?.allowManagerReadOnly && session?.role === "manager") {
+    return {
+      session: session as ApiSession,
+      error: null,
+      actingAuthority: false,
+      readOnlyOversight: true,
+      departmentScope: null,
+    };
+  }
+  if (
+    options?.allowDepartmentReadOnly?.length &&
+    session?.role &&
+    options.allowDepartmentReadOnly.includes(
+      session.role as "restaurantManager" | "hotelManager",
+    )
+  ) {
+    return {
+      session: session as ApiSession,
+      error: null,
+      actingAuthority: false,
+      readOnlyOversight: true,
+      departmentScope: session.role === "restaurantManager" ? "restaurant" : "hotel",
+    };
   }
   return { session: null, error: result.error };
 }

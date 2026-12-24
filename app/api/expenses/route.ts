@@ -50,9 +50,13 @@ const expenseSchema = z.object({
 const statuses = ["submitted", "approved", "rejected", "paid", "cancelled"];
 
 export async function GET() {
-  const auth = await requireFinanceAccess({ allowManagerReadOnly: true });
+  const auth = await requireFinanceAccess({
+    allowManagerReadOnly: true,
+    allowDepartmentReadOnly: ["restaurantManager"],
+  });
   if (auth.error) return auth.error;
 
+  const isRestaurantScoped = auth.departmentScope === "restaurant";
   const [expResult, ticketResult] = await Promise.all([
     query(
       `SELECT e.*,
@@ -70,6 +74,7 @@ export async function GET() {
        LEFT JOIN public.users payer ON payer.id = e.paid_by
        LEFT JOIN public.maintenance_tickets mt ON mt.id = e.maintenance_ticket_id
        LEFT JOIN public.users verifier ON verifier.id = mt.verified_by
+       ${isRestaurantScoped ? "WHERE e.department = 'restaurant'" : ""}
        ORDER BY e.created_at DESC
        LIMIT 200`,
     ),
@@ -92,6 +97,7 @@ export async function GET() {
     auditFlags,
     actingAuthority: Boolean(auth.actingAuthority),
     readOnlyOversight: Boolean(auth.readOnlyOversight),
+    departmentScope: auth.departmentScope ?? null,
   });
 }
 

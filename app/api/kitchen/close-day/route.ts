@@ -7,7 +7,7 @@ import { propertyDayExpression } from "@/lib/operational-day";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const CLOSING_ROLES = ["manager", "restaurantManager"] as const;
+const CLOSING_ROLES = ["admin", "manager", "restaurantManager"] as const;
 
 export async function POST() {
   const { session, error } = await requireRole(...CLOSING_ROLES);

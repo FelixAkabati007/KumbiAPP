@@ -6,13 +6,16 @@ const SUCCESS_STATUSES = ["success", "successful", "completed", "succeeded", "pa
 
 export async function GET(request: Request) {
   try {
-    const { error } = await requireFinanceAccess({ allowManagerReadOnly: true });
-    if (error) return error;
+    const auth = await requireFinanceAccess({
+      allowManagerReadOnly: true,
+      allowDepartmentReadOnly: ["restaurantManager", "hotelManager"],
+    });
+    if (auth.error) return auth.error;
 
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
-    const source = searchParams.get("source");
+    const source = auth.departmentScope ?? searchParams.get("source");
     const search = searchParams.get("search");
     const params: unknown[] = [];
     const filters: string[] = [

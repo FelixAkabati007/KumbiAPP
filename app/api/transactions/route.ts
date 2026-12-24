@@ -5,7 +5,7 @@ import { financeDepartmentSql } from "@/lib/finance-classification";
 
 export async function GET(request: Request) {
   try {
-    const { error } = await requirePermission("payments");
+    const { session, error } = await requirePermission("payments");
     if (error) return error;
     const { searchParams } = new URL(request.url);
     try {
@@ -60,7 +60,12 @@ export async function GET(request: Request) {
     ];
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
-    const source = searchParams.get("source");
+    const source =
+      session?.role === "restaurantManager"
+        ? "restaurant"
+        : session?.role === "hotelManager"
+          ? "hotel"
+          : searchParams.get("source");
     const status = searchParams.get("status");
     const orderId = searchParams.get("orderId");
     const orderNumber = searchParams.get("orderNumber");
