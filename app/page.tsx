@@ -527,6 +527,7 @@ function DashboardContent() {
         ["admin", "manager"].includes(userRole),
         userRole === "admin",
         ["admin", "manager", "hotelManager", "restaurantManager", "finance"].includes(userRole),
+        ["admin", "manager", "hotelManager", "restaurantManager", "finance", "operationsManager"].includes(userRole),
         dashboardAccess.system || ["admin", "manager"].includes(userRole),
       ].filter(Boolean).length,
       events: [dashboardAccess.events].filter(Boolean).length,
@@ -1860,6 +1861,31 @@ function DashboardContent() {
                       </CardContent>
                       <CardFooter className="relative z-10">
                         <DashboardLaunchButton href="/complaints">Open Complaints</DashboardLaunchButton>
+                      </CardFooter>
+                    </Card>
+                  )}
+                  {["admin", "manager", "hotelManager", "restaurantManager", "finance", "operationsManager"].includes(userRole) && (
+                    <Card
+                      data-dashboard-category="administration"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
+                      <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
+                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+                          Attendance Reports
+                        </CardTitle>
+                        <Clock3 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      </CardHeader>
+                      <CardContent className="relative z-10">
+                        <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          Shift Audit
+                        </div>
+                        <p className="text-base leading-6 text-muted-foreground">
+                          Approve shift check-ins, review lateness exceptions, and export attendance logs
+                        </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
+                        <DashboardLaunchButton href="/attendance/reports">View Shift Reports</DashboardLaunchButton>
                       </CardFooter>
                     </Card>
                   )}

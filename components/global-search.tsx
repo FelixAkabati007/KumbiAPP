@@ -32,6 +32,7 @@ const destinations: Array<{ section: AppSection | "all"; label: string; descript
   { section: "system", label: "System Controls", description: "Diagnostics, audit logs, and hardware monitoring", href: "/system" },
   { section: "system", label: "Application Settings", description: "Configure staff, schedules, tax, and resets", href: "/settings" },
   { section: "all", label: "Attendance Register", description: "Track staff check-in/out and leave requests", href: "/attendance" },
+  { section: "reports", label: "Attendance Reports", description: "Management attendance summary & exception approvals", href: "/attendance/reports" },
   { section: "all", label: "Staff Performance", description: "Review and award workforce points", href: "/performance" },
   { section: "all", label: "Complaints & Grievances", description: "Review and resolve staff or guest escalations", href: "/complaints" },
   { section: "all", label: "Announcements", description: "Publish management notices to eligible roles", href: "/announcements" },

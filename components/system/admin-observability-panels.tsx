@@ -47,16 +47,19 @@ interface HotelInvariantResponse {
 }
 
 interface AuditLogEntry {
-  id: string;
+  id?: string;
+  action_id?: string;
   action_type: string;
   actor_id?: string | null;
   actor_name?: string | null;
   actor_role?: string | null;
   target_staff_id?: string | null;
+  target_staff_name?: string | null;
   status?: string | null;
   error_message?: string | null;
   ip_address?: string | null;
-  created_at: string;
+  timestamp_utc?: string;
+  created_at?: string;
 }
 
 const INVARIANT_LABELS: Array<{ key: keyof HotelInvariantChecks; label: string }> = [
@@ -163,6 +166,10 @@ export function AdminDiagnosticsPanel() {
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Process Uptime</span>
                   <span className="font-mono font-medium">{metrics.uptimeSeconds}s</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Metrics Probes</span>
+                  <span className="font-mono font-medium">{metrics.requests}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Checked At</span>
@@ -329,11 +336,15 @@ export function AdminAuditLogsPanel() {
             <SelectContent>
               <SelectItem value="all">All actions</SelectItem>
               <SelectItem value="login">Login</SelectItem>
+              <SelectItem value="logout">Logout</SelectItem>
               <SelectItem value="staff_created">Staff Created</SelectItem>
               <SelectItem value="staff_updated">Staff Updated</SelectItem>
               <SelectItem value="staff_deleted">Staff Deleted</SelectItem>
               <SelectItem value="password_reset">Password Reset</SelectItem>
-              <SelectItem value="data_reset">Data Reset</SelectItem>
+              <SelectItem value="approval_granted">Approval Granted</SelectItem>
+              <SelectItem value="approval_rejected">Approval Rejected</SelectItem>
+              <SelectItem value="feature_toggle_changed">Feature Toggle Changed</SelectItem>
+              <SelectItem value="termination_requested">Termination Requested</SelectItem>
             </SelectContent>
           </Select>
           <Button size="sm" variant="outline" onClick={() => void loadLogs()} disabled={loading}>
@@ -367,24 +378,30 @@ export function AdminAuditLogsPanel() {
                 </tr>
               </thead>
               <tbody>
-                {logs.map((entry) => (
-                  <tr key={entry.id} className="border-b last:border-0">
-                    <td className="p-2.5 font-medium">{entry.action_type}</td>
-                    <td className="p-2.5">{entry.actor_name || entry.actor_id || "—"}</td>
-                    <td className="p-2.5 capitalize">{entry.actor_role || "—"}</td>
-                    <td className="p-2.5">
-                      <Badge variant={entry.status === "failed" ? "destructive" : "outline"}>
-                        {entry.status || "ok"}
-                      </Badge>
-                    </td>
-                    <td className="max-w-[240px] truncate p-2.5 text-xs text-muted-foreground" title={entry.error_message || entry.ip_address || ""}>
-                      {entry.error_message || entry.ip_address || "—"}
-                    </td>
-                    <td className="p-2.5 whitespace-nowrap text-xs">
-                      {new Date(entry.created_at).toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {logs.map((entry, idx) => {
+                  const ts = entry.timestamp_utc || entry.created_at;
+                  return (
+                    <tr key={entry.action_id || entry.id || `${entry.action_type}-${idx}`} className="border-b last:border-0">
+                      <td className="p-2.5 font-medium">{entry.action_type}</td>
+                      <td className="p-2.5">{entry.actor_name || entry.actor_id || "—"}</td>
+                      <td className="p-2.5 capitalize">{entry.actor_role || "—"}</td>
+                      <td className="p-2.5">
+                        <Badge variant={entry.status === "failed" ? "destructive" : "outline"}>
+                          {entry.status || "completed"}
+                        </Badge>
+                      </td>
+                      <td
+                        className="max-w-[240px] truncate p-2.5 text-xs text-muted-foreground"
+                        title={entry.error_message || entry.target_staff_name || entry.ip_address || ""}
+                      >
+                        {entry.error_message || entry.target_staff_name || entry.ip_address || "—"}
+                      </td>
+                      <td className="p-2.5 whitespace-nowrap text-xs">
+                        {ts ? new Date(ts).toLocaleString() : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
