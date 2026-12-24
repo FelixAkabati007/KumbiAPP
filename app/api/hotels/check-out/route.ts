@@ -6,14 +6,26 @@ import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 import { activeFlagExpr } from "@/lib/db/user-sql";
 
+const CHECKOUT_PAYMENT_METHODS = new Set(["cash", "card", "mobile"]);
+
 // Check-out guest from room
 export async function POST(request: NextRequest) {
   try {
     const { session, error } = await requirePermission("checkOut");
     if (error) return error;
 
-    const { reservationId, roomId, balancePaid } = await request.json();
+    const { reservationId, roomId, balancePaid, paymentMethod } = await request.json();
     const paid = balancePaid === undefined || balancePaid === null || balancePaid === "" ? 0 : Number(balancePaid);
+    const normalizedMethod =
+      paymentMethod === undefined || paymentMethod === null || paymentMethod === ""
+        ? "cash"
+        : String(paymentMethod).trim().toLowerCase();
+    if (!CHECKOUT_PAYMENT_METHODS.has(normalizedMethod)) {
+      return NextResponse.json(
+        { error: "Select a valid checkout payment method (cash, card, or mobile)" },
+        { status: 400 }
+      );
+    }
 
     if (!reservationId || !roomId) {
       return NextResponse.json(
@@ -114,13 +126,14 @@ export async function POST(request: NextRequest) {
           .map((i) => `${i.quantity}x ${i.description}`);
         await client.query(
           `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
-           SELECT NULL, $1::text, $2::numeric, 'GHS', 'cash', 'completed', $3::jsonb, $4::uuid
+           SELECT NULL, $1::text, $2::numeric, 'GHS', $3::payment_method_enum, 'completed', $4::jsonb, $5::uuid
            WHERE NOT EXISTS (
              SELECT 1 FROM transactions WHERE transaction_reference = $1::text
            )`,
           [
             paymentRef,
             roundedPaid.toFixed(2),
+            normalizedMethod,
             JSON.stringify({
               source: "hotel-checkout",
               department: "hotel",
@@ -129,6 +142,7 @@ export async function POST(request: NextRequest) {
               reservationNumber: currentReservation.reservation_number,
               customerName: currentReservation.guest_name,
               roomNumber: currentReservation.room_number,
+              paymentMethod: normalizedMethod,
               description: checkoutItemSummary.length ? `Checkout: ${checkoutItemSummary.join(", ")}` : `Room ${currentReservation.room_number || ""} checkout settlement`.trim(),
               items: formattedItems.map((i) => ({ name: i.description, quantity: i.quantity, price: i.total_amount, category: i.category })),
               performedBy: checkoutActor,
@@ -143,7 +157,7 @@ export async function POST(request: NextRequest) {
           direction: "credit",
           status: "posted",
           source: "hotel_checkout",
-          paymentMethod: "cash",
+          paymentMethod: normalizedMethod,
           entityType: "reservation",
           entityId: reservationId,
           metadata: {

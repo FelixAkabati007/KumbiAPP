@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Plus, ArrowLeft, DoorOpen, DoorClosed } from "lucide-react";
+import { Plus, ArrowLeft, DoorOpen, DoorClosed, Users, XCircle, Home, Edit2 } from "lucide-react";
 import { RoleGuard } from "@/components/role-guard";
 import { useAuth } from "@/components/auth-provider";
 import { hasPermission, type UserRole } from "@/lib/roles";
@@ -42,17 +42,41 @@ interface RoomType {
   base_price: number;
 }
 
+interface GuestProfile {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email?: string | null;
+  phone?: string | null;
+  id_type?: string | null;
+  id_number?: string | null;
+  country?: string | null;
+  address?: string | null;
+  emergency_contact?: string | null;
+}
+
 function ReservationsPage() {
   const router = useRouter();
   const { user } = useAuth();
   const canManageCheckIn = Boolean(user && hasPermission(user.role as UserRole, "checkIn"));
   const canManageCheckOut = Boolean(user && hasPermission(user.role as UserRole, "checkOut"));
+  const canAccessRooms = Boolean(user && hasPermission(user.role as UserRole, "rooms"));
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [roomTypes, setRoomTypes] = useState<RoomType[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showNewReservationDialog, setShowNewReservationDialog] = useState(false);
   const [isReviewingReservation, setIsReviewingReservation] = useState(false);
+  const [showGuestDirectory, setShowGuestDirectory] = useState(false);
+  const [guestSearch, setGuestSearch] = useState("");
+  const [guests, setGuests] = useState<GuestProfile[]>([]);
+  const [loadingGuests, setLoadingGuests] = useState(false);
+  const [editingGuest, setEditingGuest] = useState<GuestProfile | null>(null);
+  const [selectedExistingGuestId, setSelectedExistingGuestId] = useState<string | null>(null);
+  const [savingGuest, setSavingGuest] = useState(false);
+  const [cancellingTarget, setCancellingTarget] = useState<Reservation | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [isCancellingReservation, setIsCancellingReservation] = useState(false);
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -149,23 +173,27 @@ function ReservationsPage() {
 
     setSubmitting(true);
     try {
-      const guestResponse = await fetch("/api/hotels/guests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          firstName: formData.firstName,
-          lastName: formData.lastName,
-          email: formData.email,
-          phone: formData.phone,
-          emergencyContact: formData.emergencyContact,
-        }),
-      });
+      let guestId = selectedExistingGuestId;
+      if (!guestId) {
+        const guestResponse = await fetch("/api/hotels/guests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            firstName: formData.firstName,
+            lastName: formData.lastName,
+            email: formData.email,
+            phone: formData.phone,
+            emergencyContact: formData.emergencyContact,
+          }),
+        });
 
-      if (!guestResponse.ok) {
-        const payload = await guestResponse.json().catch(() => null);
-        throw new Error(payload?.error || "Failed to create guest");
+        if (!guestResponse.ok) {
+          const payload = await guestResponse.json().catch(() => null);
+          throw new Error(payload?.error || "Failed to create guest");
+        }
+        const guest = await guestResponse.json();
+        guestId = guest.id;
       }
-      const guest = await guestResponse.json();
 
       const roomType = roomTypes.find((rt) => rt.id === formData.roomTypeId);
       const nights = Math.max(
@@ -179,7 +207,7 @@ function ReservationsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          guestId: guest.id,
+          guestId,
           roomTypeId: formData.roomTypeId,
           checkInDate: formData.checkInDate,
           checkOutDate: formData.checkOutDate,
@@ -196,14 +224,21 @@ function ReservationsPage() {
         throw new Error(payload?.error || "Failed to create reservation");
       }
       const reservation = await reservationResponse.json();
+      const createdRef =
+        reservation?.group?.booking_reference ||
+        reservation?.reservation_number ||
+        "Booking";
 
       toast({
         title: "Success",
-        description: `Reservation ${reservation.reservation_number} created for ${formData.firstName} ${formData.lastName}`,
+        description: isGroupBooking
+          ? `Group booking ${createdRef} (${formData.roomCount} rooms) created for ${formData.firstName} ${formData.lastName}`
+          : `Reservation ${createdRef} created for ${formData.firstName} ${formData.lastName}`,
       });
       window.dispatchEvent(new Event("reservationUpdated"));
       setShowNewReservationDialog(false);
       setIsReviewingReservation(false);
+      setSelectedExistingGuestId(null);
       setFormData({
         firstName: "",
         lastName: "",
@@ -226,6 +261,89 @@ function ReservationsPage() {
       });
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const fetchGuestDirectory = async (searchText = guestSearch) => {
+    setLoadingGuests(true);
+    try {
+      const qs = searchText.trim() ? `?search=${encodeURIComponent(searchText.trim())}` : "";
+      const response = await fetch(`/api/hotels/guests${qs}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Failed to fetch guest directory");
+      setGuests(await response.json());
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Could not load guest directory.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoadingGuests(false);
+    }
+  };
+
+  const handleSaveGuestProfile = async () => {
+    if (!editingGuest || !editingGuest.first_name?.trim()) return;
+    setSavingGuest(true);
+    try {
+      const response = await fetch(`/api/hotels/guests/${editingGuest.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          firstName: editingGuest.first_name,
+          lastName: editingGuest.last_name ?? "",
+          email: editingGuest.email ?? "",
+          phone: editingGuest.phone ?? "",
+          idType: editingGuest.id_type ?? "",
+          idNumber: editingGuest.id_number ?? "",
+          country: editingGuest.country ?? "",
+          address: editingGuest.address ?? "",
+          emergencyContact: editingGuest.emergency_contact ?? "",
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || "Failed to update guest profile");
+      toast({ title: "Guest updated", description: `${payload.first_name} ${payload.last_name || ""} saved.` });
+      setEditingGuest(null);
+      await Promise.all([fetchGuestDirectory(), fetchReservations()]);
+    } catch (error) {
+      toast({
+        title: "Update failed",
+        description: error instanceof Error ? error.message : "Unable to update guest profile",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingGuest(false);
+    }
+  };
+
+  const handleConfirmCancelReservation = async () => {
+    if (!cancellingTarget || !cancelReason.trim()) return;
+    setIsCancellingReservation(true);
+    try {
+      const response = await fetch(`/api/hotels/reservations/${cancellingTarget.id}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: cancelReason.trim() }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || "Cancellation failed");
+      toast({
+        title: "Reservation Cancelled",
+        description: `Booking ${cancellingTarget.reservation_number} has been cancelled.`,
+      });
+      setCancellingTarget(null);
+      setCancelReason("");
+      window.dispatchEvent(new Event("reservationUpdated"));
+      await fetchReservations();
+    } catch (error) {
+      toast({
+        title: "Unable to cancel reservation",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsCancellingReservation(false);
     }
   };
 
@@ -258,6 +376,31 @@ function ReservationsPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <PropertyClock compact />
+          {canAccessRooms && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/hotels/rooms")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <Home className="mr-1.5 h-4 w-4" />
+              Rooms
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setShowGuestDirectory(true);
+              void fetchGuestDirectory("");
+            }}
+            className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+          >
+            <Users className="mr-1.5 h-4 w-4" />
+            Guests
+          </Button>
           {(canManageCheckIn || canManageCheckOut) && (
             <Button
               type="button"
@@ -283,7 +426,11 @@ function ReservationsPage() {
           )}
           <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
           <Button
-            onClick={() => setShowNewReservationDialog(true)}
+            onClick={() => {
+              setSelectedExistingGuestId(null);
+              setIsReviewingReservation(false);
+              setShowNewReservationDialog(true);
+            }}
             className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg"
           >
             <Plus className="h-4 w-4 mr-2" />
@@ -358,39 +505,56 @@ function ReservationsPage() {
                       <td className="py-2 px-4 font-medium">GHS {Number(res.total_price || 0).toFixed(2)}</td>
                       {(canManageCheckIn || canManageCheckOut) && (
                         <td className="py-2 px-4 text-right">
-                          {(res.status === "confirmed" || res.status === "pending") && canManageCheckIn ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                router.push(
-                                  `/hotels/check-in?tab=check-in&search=${encodeURIComponent(res.reservation_number)}`,
-                                )
-                              }
-                              className="h-8 rounded-full border-orange-200 text-orange-800 hover:bg-orange-100"
-                            >
-                              <DoorOpen className="mr-1 h-3.5 w-3.5" />
-                              Check In
-                            </Button>
-                          ) : res.status === "checked_in" && canManageCheckOut ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                router.push(
-                                  `/hotels/check-in?tab=check-out&search=${encodeURIComponent(res.reservation_number)}`,
-                                )
-                              }
-                              className="h-8 rounded-full border-amber-200 text-amber-900 hover:bg-amber-100"
-                            >
-                              <DoorClosed className="mr-1 h-3.5 w-3.5" />
-                              Check Out
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {(res.status === "confirmed" || res.status === "pending") && canManageCheckIn ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    router.push(
+                                      `/hotels/check-in?tab=check-in&search=${encodeURIComponent(res.reservation_number)}`,
+                                    )
+                                  }
+                                  className="h-8 rounded-full border-orange-200 text-orange-800 hover:bg-orange-100"
+                                >
+                                  <DoorOpen className="mr-1 h-3.5 w-3.5" />
+                                  Check In
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setCancellingTarget(res);
+                                    setCancelReason("");
+                                  }}
+                                  className="h-8 rounded-full border-red-200 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300"
+                                >
+                                  <XCircle className="mr-1 h-3.5 w-3.5" />
+                                  Cancel
+                                </Button>
+                              </>
+                            ) : res.status === "checked_in" && canManageCheckOut ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  router.push(
+                                    `/hotels/check-in?tab=check-out&search=${encodeURIComponent(res.reservation_number)}`,
+                                  )
+                                }
+                                className="h-8 rounded-full border-amber-200 text-amber-900 hover:bg-amber-100"
+                              >
+                                <DoorClosed className="mr-1 h-3.5 w-3.5" />
+                                Check Out
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -561,6 +725,159 @@ className="rounded-lg appearance-auto [color-scheme:light]"
                   : "Review Reservation"}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Cancel Reservation Dialog */}
+      <Dialog open={Boolean(cancellingTarget)} onOpenChange={(open) => !open && setCancellingTarget(null)}>
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Cancel Reservation</DialogTitle>
+            <DialogDescription>
+              Cancel {cancellingTarget?.reservation_number} for {cancellingTarget?.first_name} {cancellingTarget?.last_name}. Management is automatically notified.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="cancel-res-reason">Cancellation Reason *</Label>
+            <Input
+              id="cancel-res-reason"
+              placeholder="e.g. Guest rescheduled dates or no-show..."
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setCancellingTarget(null)} disabled={isCancellingReservation}>
+              Keep Booking
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => void handleConfirmCancelReservation()}
+              disabled={isCancellingReservation || !cancelReason.trim()}
+            >
+              {isCancellingReservation ? "Cancelling..." : "Confirm Cancellation"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Guest Directory & Profile Editor Dialog */}
+      <Dialog open={showGuestDirectory} onOpenChange={(open) => { setShowGuestDirectory(open); if (!open) setEditingGuest(null); }}>
+        <DialogContent className="w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>{editingGuest ? "Edit Guest Profile" : "Guest Directory"}</DialogTitle>
+            <DialogDescription>
+              {editingGuest
+                ? "Update contact or identification records for this guest."
+                : "Search returning guests, update contact details, or pre-fill a new reservation."}
+            </DialogDescription>
+          </DialogHeader>
+          {editingGuest ? (
+            <div className="grid gap-3 py-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label>First Name *</Label>
+                  <Input value={editingGuest.first_name || ""} onChange={(e) => setEditingGuest({ ...editingGuest, first_name: e.target.value })} />
+                </div>
+                <div>
+                  <Label>Surname</Label>
+                  <Input value={editingGuest.last_name || ""} onChange={(e) => setEditingGuest({ ...editingGuest, last_name: e.target.value })} />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label>Phone</Label>
+                  <Input value={editingGuest.phone || ""} onChange={(e) => setEditingGuest({ ...editingGuest, phone: e.target.value })} />
+                </div>
+                <div>
+                  <Label>Email</Label>
+                  <Input type="email" value={editingGuest.email || ""} onChange={(e) => setEditingGuest({ ...editingGuest, email: e.target.value })} />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label>ID Type</Label>
+                  <Input placeholder="Ghana Card, Passport..." value={editingGuest.id_type || ""} onChange={(e) => setEditingGuest({ ...editingGuest, id_type: e.target.value })} />
+                </div>
+                <div>
+                  <Label>ID Number</Label>
+                  <Input value={editingGuest.id_number || ""} onChange={(e) => setEditingGuest({ ...editingGuest, id_number: e.target.value })} />
+                </div>
+              </div>
+              <div>
+                <Label>Emergency Contact</Label>
+                <Input value={editingGuest.emergency_contact || ""} onChange={(e) => setEditingGuest({ ...editingGuest, emergency_contact: e.target.value })} />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" onClick={() => setEditingGuest(null)} disabled={savingGuest}>Back</Button>
+                <Button onClick={() => void handleSaveGuestProfile()} disabled={savingGuest || !editingGuest.first_name?.trim()}>
+                  {savingGuest ? "Saving..." : "Save Profile"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3 py-2">
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Search by guest name, phone, or email..."
+                  value={guestSearch}
+                  onChange={(e) => {
+                    setGuestSearch(e.target.value);
+                    void fetchGuestDirectory(e.target.value);
+                  }}
+                />
+              </div>
+              {loadingGuests ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full" />
+                  <Skeleton className="h-12 w-full" />
+                </div>
+              ) : guests.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">No matching guests found.</p>
+              ) : (
+                <div className="max-h-80 divide-y overflow-y-auto rounded-xl border">
+                  {guests.map((g) => (
+                    <div key={g.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                      <div className="min-w-0">
+                        <p className="font-semibold">{g.first_name} {g.last_name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {g.phone || "No phone"} {g.email ? `· ${g.email}` : ""} {g.id_number ? `· ID: ${g.id_number}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setEditingGuest(g)}
+                        >
+                          <Edit2 className="mr-1 h-3.5 w-3.5" />
+                          Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setSelectedExistingGuestId(g.id);
+                            setFormData((prev) => ({
+                              ...prev,
+                              firstName: g.first_name || "",
+                              lastName: g.last_name || "",
+                              email: g.email || "",
+                              phone: g.phone || "",
+                              emergencyContact: g.emergency_contact || "",
+                            }));
+                            setShowGuestDirectory(false);
+                            setShowNewReservationDialog(true);
+                          }}
+                        >
+                          Book Stay
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </DialogContent>
       </Dialog>
       </div>

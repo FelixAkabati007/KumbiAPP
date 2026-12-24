@@ -149,6 +149,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid reservation details" }, { status: 400 });
     }
     const { guestId, roomTypeId, numberOfGuests, specialRequests, source, promoCode, discountPercent, createdBy } = parsed.data;
+    if (discountPercent > 0 && !["admin", "manager", "hotelManager"].includes(session.role)) {
+      return NextResponse.json(
+        { error: "Only Admins, General Managers, or Hotel Managers can apply reservation discounts." },
+        { status: 403 },
+      );
+    }
     const { checkInDate, checkOutDate } = parsed.data;
     const checkInDay = checkInDate.toISOString().slice(0, 10);
     const checkOutDay = checkOutDate.toISOString().slice(0, 10);

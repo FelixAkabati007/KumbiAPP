@@ -43,7 +43,13 @@ import {
   Minus,
   Plus,
   ShieldCheck,
+  Home,
+  SprayCan,
+  CreditCard,
+  RotateCcw,
 } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { hasPermission, type UserRole } from "@/lib/roles";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
@@ -164,6 +170,11 @@ interface GuestFolio {
 
 function CheckInPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const canAccessRooms = Boolean(user && hasPermission(user.role as UserRole, "rooms"));
+  const canAccessHousekeeping = Boolean(user && hasPermission(user.role as UserRole, "housekeeping"));
+  const canAccessPayments = Boolean(user && hasPermission(user.role as UserRole, "payments"));
+  const canAccessRefunds = Boolean(user && hasPermission(user.role as UserRole, "refunds"));
   const [reservations, setReservations] = useState<CheckInData[]>([]);
   const [filteredReservations, setFilteredReservations] = useState<
     CheckInData[]
@@ -197,6 +208,7 @@ function CheckInPage() {
   const [checkoutFolio, setCheckoutFolio] = useState<GuestFolio | null>(null);
   const [loadingCheckoutFolio, setLoadingCheckoutFolio] = useState(false);
   const [paymentAmount, setPaymentAmount] = useState("");
+  const [checkoutPaymentMethod, setCheckoutPaymentMethod] = useState<"cash" | "card" | "mobile">("cash");
   const [checkoutDisclosure, setCheckoutDisclosure] = useState<{
     grossSpent: number;
     complimentaryAmount: number;
@@ -658,6 +670,7 @@ function CheckInPage() {
     setCheckoutFolio(null);
     setCheckoutGuest(guest);
     setPaymentAmount("");
+    setCheckoutPaymentMethod("cash");
 
     try {
       const response = await fetch(`/api/hotels/folios/${guest.id}`, {
@@ -747,6 +760,7 @@ function CheckInPage() {
           reservationId: checkoutGuest.id,
           roomId: checkoutGuest.room_id,
           balancePaid: paid,
+          paymentMethod: checkoutPaymentMethod,
         }),
       });
 
@@ -1088,6 +1102,54 @@ function CheckInPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <PropertyClock compact />
+          {canAccessRooms && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/hotels/rooms")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <Home className="mr-1.5 h-4 w-4" />
+              Rooms
+            </Button>
+          )}
+          {canAccessHousekeeping && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/hotels/housekeeping")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <SprayCan className="mr-1.5 h-4 w-4" />
+              Housekeeping
+            </Button>
+          )}
+          {canAccessPayments && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/payments")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <CreditCard className="mr-1.5 h-4 w-4" />
+              Payments
+            </Button>
+          )}
+          {canAccessRefunds && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/refunds")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <RotateCcw className="mr-1.5 h-4 w-4" />
+              Refunds
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -1107,6 +1169,28 @@ function CheckInPage() {
       </header>
 
       <div className="min-w-0 flex-1 space-y-4 p-3 pt-4 sm:p-4 md:p-8 md:pt-6">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-orange-200 bg-white/80 p-3 shadow-sm dark:border-orange-800 dark:bg-gray-900/70">
+            <p className="text-xs text-muted-foreground">Arrivals Pending Check-In</p>
+            <p className="mt-1 text-2xl font-bold text-orange-700 dark:text-orange-300">{reservations.length}</p>
+          </div>
+          <div className="rounded-2xl border border-orange-200 bg-white/80 p-3 shadow-sm dark:border-orange-800 dark:bg-gray-900/70">
+            <p className="text-xs text-muted-foreground">Checked-In Guests</p>
+            <p className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-300">{checkedInGuests.length}</p>
+          </div>
+          <div className="rounded-2xl border border-orange-200 bg-white/80 p-3 shadow-sm dark:border-orange-800 dark:bg-gray-900/70">
+            <p className="text-xs text-muted-foreground">Departures Due / Overdue</p>
+            <p className="mt-1 text-2xl font-bold text-amber-700 dark:text-amber-300">
+              {checkedInGuests.filter((g) => new Date(g.check_out_date).toISOString().slice(0, 10) <= new Date().toISOString().slice(0, 10)).length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-orange-200 bg-white/80 p-3 shadow-sm dark:border-orange-800 dark:bg-gray-900/70">
+            <p className="text-xs text-muted-foreground">Folio Extras Due</p>
+            <p className="mt-1 text-2xl font-bold text-rose-700 dark:text-rose-300">
+              GHS {checkedInGuests.reduce((sum, g) => sum + Number(g.extras_outstanding ?? g.balance ?? 0), 0).toFixed(2)}
+            </p>
+          </div>
+        </div>
 
       <Dialog
         open={Boolean(latestRestaurantOrder?.printRequested)}
@@ -1840,6 +1924,26 @@ A short-stay booking includes two hours. Guests may check out at any time after 
                   .
                 </p>
               </div>
+              {Number(checkoutGuest.extras_outstanding ?? 0) > 0 && (
+                <div className="space-y-2">
+                  <Label htmlFor="checkout-payment-method">Payment Method</Label>
+                  <Select
+                    value={checkoutPaymentMethod}
+                    onValueChange={(value) =>
+                      setCheckoutPaymentMethod(value as "cash" | "card" | "mobile")
+                    }
+                  >
+                    <SelectTrigger id="checkout-payment-method" className="rounded-lg">
+                      <SelectValue placeholder="Choose checkout payment method" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="cash">Cash</SelectItem>
+                      <SelectItem value="card">Card</SelectItem>
+                      <SelectItem value="mobile">Mobile Money</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
             </div>
           )}
 

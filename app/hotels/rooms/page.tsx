@@ -10,7 +10,9 @@ import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Plus, Home, ArrowLeft, Edit2, Trash2, Image as ImageIcon, X, Upload } from "lucide-react";
+import { Plus, Home, ArrowLeft, Edit2, Trash2, Image as ImageIcon, X, Upload, DoorOpen, CalendarCheck2, SprayCan } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { hasPermission, type UserRole } from "@/lib/roles";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
@@ -66,6 +68,11 @@ const getStatusColor = (status: string) => {
 
 function RoomsPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const canManageRoomCatalogue = ["admin", "manager", "hotelManager"].includes(user?.role || "");
+  const canAccessReservations = Boolean(user && hasPermission(user.role as UserRole, "reservations"));
+  const canAccessCheckIn = Boolean(user && hasPermission(user.role as UserRole, "checkIn"));
+  const canAccessHousekeeping = Boolean(user && hasPermission(user.role as UserRole, "housekeeping"));
   const [rooms, setRooms] = useState<Room[]>([]);
   const [roomTypes, setRoomTypes] = useState<RoomType[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +88,7 @@ function RoomsPage() {
     building: "Main",
     notes: "",
     price: "",
+    status: "available",
     images: [] as RoomImage[],
   });
   const [uploadingImages, setUploadingImages] = useState(false);
@@ -287,28 +295,67 @@ function RoomsPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <PropertyClock compact />
+          {canAccessReservations && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/hotels/reservations")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <CalendarCheck2 className="mr-1.5 h-4 w-4" />
+              Reservations
+            </Button>
+          )}
+          {canAccessCheckIn && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/hotels/check-in")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <DoorOpen className="mr-1.5 h-4 w-4" />
+              Check-In / Out
+            </Button>
+          )}
+          {canAccessHousekeeping && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => router.push("/hotels/housekeeping")}
+              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+            >
+              <SprayCan className="mr-1.5 h-4 w-4" />
+              Housekeeping
+            </Button>
+          )}
           <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
-          <Button
-            onClick={() => {
-              setEditingRoom(null);
-              setFormData({
-                roomNumber: "",
-                roomTypeId: roomTypes[0]?.id || "",
-                floor: 1,
-                building: "Main",
-                notes: "",
-                price: roomTypes[0]?.base_price?.toString() || "",
-                images: [],
-              });
-              setPreviewImages([]);
-              setImageInput("");
-              setShowAddDialog(true);
-            }}
-            className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            Add Room
-          </Button>
+          {canManageRoomCatalogue && (
+            <Button
+              onClick={() => {
+                setEditingRoom(null);
+                setFormData({
+                  roomNumber: "",
+                  roomTypeId: roomTypes[0]?.id || "",
+                  floor: 1,
+                  building: "Main",
+                  notes: "",
+                  price: roomTypes[0]?.base_price?.toString() || "",
+                  status: "available",
+                  images: [],
+                });
+                setPreviewImages([]);
+                setImageInput("");
+                setShowAddDialog(true);
+              }}
+              className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg"
+            >
+              <Plus className="h-4 w-4 mr-2" />
+              Add Room
+            </Button>
+          )}
         </div>
       </header>
 
@@ -413,8 +460,8 @@ function RoomsPage() {
                       <td className="py-2 px-4">
                         {room.assigned_housekeeper_name || "—"}
                       </td>
-                      <td className="py-2 px-4">
-                          <Button
+                      <td className="py-2 px-4 flex items-center gap-2">
+                        <Button
                           type="button"
                           variant="outline" 
                           size="sm" 
@@ -428,6 +475,7 @@ function RoomsPage() {
                               building: room.building || "Main",
                               notes: room.notes || "",
                               price: room.price?.toString() || room.base_price?.toString() || (roomTypes.find((type) => type.id === room.room_type_id)?.base_price?.toString() || ""),
+                              status: room.status || "available",
                               images: Array.isArray(room.images) ? room.images : [],
                             });
                             setPreviewImages((Array.isArray(room.images) ? room.images : []).map((img) => img.url));
@@ -436,19 +484,21 @@ function RoomsPage() {
                           }}
                         >
                           <Edit2 className="mr-1 h-4 w-4" />
-                          Edit
+                          {canManageRoomCatalogue ? "Edit" : "Status & Notes"}
                         </Button>
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
-                          onClick={() => void handleDeleteRoom(room)}
-                          disabled={deletingRoomId === room.id}
-                          aria-label={`Delete room ${room.room_number}`}
-                          title={`Delete room ${room.room_number}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        {canManageRoomCatalogue && (
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="rounded-lg text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => void handleDeleteRoom(room)}
+                            disabled={deletingRoomId === room.id}
+                            aria-label={`Delete room ${room.room_number}`}
+                            title={`Delete room ${room.room_number}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -685,6 +735,7 @@ function RoomsPage() {
                     building: "Main",
                     notes: "",
                     price: roomTypes[0]?.base_price?.toString() || "",
+                    status: "available",
                     images: [],
                   });
                   setPreviewImages([]);
@@ -710,62 +761,87 @@ function RoomsPage() {
       <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
         <DialogContent className="w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Edit Room</DialogTitle>
-            <DialogDescription>Update room details and settings</DialogDescription>
+            <DialogTitle>{canManageRoomCatalogue ? "Edit Room" : `Room ${formData.roomNumber} · Status & Notes`}</DialogTitle>
+            <DialogDescription>
+              {canManageRoomCatalogue
+                ? "Update room details, rates, status, and photos"
+                : "Update operational room readiness and front-desk/housekeeping notes. Rates and structural specs are managed by Hotel Management."}
+            </DialogDescription>
           </DialogHeader>
           
           <div className="grid gap-4">
-            <div>
-              <Label htmlFor="editRoomNumber">Room Number *</Label>
-              <Input
-                id="editRoomNumber"
-                placeholder="e.g., 101, 205, 310"
-                value={formData.roomNumber}
-                onChange={(e) => setFormData({ ...formData, roomNumber: e.target.value })}
-                className="rounded-lg"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
+            {editingRoom?.status !== "occupied" && (
               <div>
-                <Label htmlFor="editFloor">Floor</Label>
-                <Input
-                  id="editFloor"
-                  type="number"
-                  min="1"
-                  value={formData.floor}
-                  onChange={(e) => setFormData({ ...formData, floor: parseInt(e.target.value) })}
-                  className="rounded-lg"
-                />
+                <Label htmlFor="editRoomStatus">Operational Status</Label>
+                <select
+                  id="editRoomStatus"
+                  value={formData.status}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                  className="w-full px-3 py-2 border-2 border-orange-200 rounded-lg dark:bg-gray-700 dark:border-orange-700 focus:border-orange-500 focus:outline-none bg-white text-gray-900 dark:text-white"
+                >
+                  <option value="available">Available</option>
+                  <option value="dirty">Dirty</option>
+                  <option value="cleaning">Cleaning</option>
+                  <option value="maintenance">Maintenance</option>
+                  <option value="out_of_order">Out of Order</option>
+                </select>
               </div>
-              <div>
-                <Label htmlFor="editBuilding">Building</Label>
-                <Input
-                  id="editBuilding"
-                  placeholder="Main, East, West..."
-                  value={formData.building}
-                  onChange={(e) => setFormData({ ...formData, building: e.target.value })}
-                  className="rounded-lg"
-                />
-              </div>
-            </div>
+            )}
+            {canManageRoomCatalogue && (
+              <>
+                <div>
+                  <Label htmlFor="editRoomNumber">Room Number *</Label>
+                  <Input
+                    id="editRoomNumber"
+                    placeholder="e.g., 101, 205, 310"
+                    value={formData.roomNumber}
+                    onChange={(e) => setFormData({ ...formData, roomNumber: e.target.value })}
+                    className="rounded-lg"
+                  />
+                </div>
 
-            <div>
-              <Label htmlFor="editRoomType">Room Type *</Label>
-              <select
-                id="editRoomType"
-                value={formData.roomTypeId}
-                onChange={(e) => setFormData({ ...formData, roomTypeId: e.target.value })}
-                className="w-full px-3 py-2 border-2 border-orange-200 rounded-lg dark:bg-gray-700 dark:border-orange-700 focus:border-orange-500 focus:outline-none bg-white dark:bg-gray-700 text-gray-900 dark:text-white hover:border-orange-300 dark:hover:border-orange-600 transition"
-              >
-                <option value="">{roomTypesLoading ? "Loading room types..." : roomTypes.length === 0 ? "No active room types" : "Select Room Type"}</option>
-                {roomTypes.map((roomType) => (
-                  <option key={roomType.id} value={roomType.id}>
-                    {roomType.name} · GHS {Number(roomType.base_price).toFixed(2)} · max {roomType.max_occupants}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <Label htmlFor="editFloor">Floor</Label>
+                    <Input
+                      id="editFloor"
+                      type="number"
+                      min="1"
+                      value={formData.floor}
+                      onChange={(e) => setFormData({ ...formData, floor: parseInt(e.target.value) })}
+                      className="rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="editBuilding">Building</Label>
+                    <Input
+                      id="editBuilding"
+                      placeholder="Main, East, West..."
+                      value={formData.building}
+                      onChange={(e) => setFormData({ ...formData, building: e.target.value })}
+                      className="rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="editRoomType">Room Type *</Label>
+                  <select
+                    id="editRoomType"
+                    value={formData.roomTypeId}
+                    onChange={(e) => setFormData({ ...formData, roomTypeId: e.target.value })}
+                    className="w-full px-3 py-2 border-2 border-orange-200 rounded-lg dark:bg-gray-700 dark:border-orange-700 focus:border-orange-500 focus:outline-none bg-white dark:bg-gray-700 text-gray-900 dark:text-white hover:border-orange-300 dark:hover:border-orange-600 transition"
+                  >
+                    <option value="">{roomTypesLoading ? "Loading room types..." : roomTypes.length === 0 ? "No active room types" : "Select Room Type"}</option>
+                    {roomTypes.map((roomType) => (
+                      <option key={roomType.id} value={roomType.id}>
+                        {roomType.name} · GHS {Number(roomType.base_price).toFixed(2)} · max {roomType.max_occupants}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
 
             <div>
               <Label htmlFor="editNotes">Notes</Label>
@@ -778,21 +854,23 @@ function RoomsPage() {
               />
             </div>
 
-            <div>
-              <Label htmlFor="editPrice">Price (GHS) *</Label>
-              <Input
-                id="editPrice"
-                type="number"
-                placeholder="e.g., 250, 450, 750"
-                value={formData.price}
-                onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                className="rounded-lg"
-              />
-              <p className="text-xs text-gray-500 mt-1">Update the per-room price in Ghana Cedis</p>
-            </div>
+            {canManageRoomCatalogue && (
+              <>
+                <div>
+                  <Label htmlFor="editPrice">Price (GHS) *</Label>
+                  <Input
+                    id="editPrice"
+                    type="number"
+                    placeholder="e.g., 250, 450, 750"
+                    value={formData.price}
+                    onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                    className="rounded-lg"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Update the per-room price in Ghana Cedis</p>
+                </div>
 
-            <div className="border-t pt-4">
-              <Label className="text-base font-semibold mb-3 block">Room Images</Label>
+                <div className="border-t pt-4">
+                  <Label className="text-base font-semibold mb-3 block">Room Images</Label>
               
               {/* Image Preview Gallery */}
               {previewImages.length > 0 && (
@@ -868,10 +946,12 @@ function RoomsPage() {
                 </div>
               </div>
 
-              <p className="text-xs text-gray-500 mt-2">
-                Add 1-10 images. Recommended size: 800x600px or larger
-              </p>
-            </div>
+                  <p className="text-xs text-gray-500 mt-2">
+                    Add 1-10 images. Recommended size: 800x600px or larger
+                  </p>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex gap-3 justify-end pt-4">
@@ -885,7 +965,7 @@ function RoomsPage() {
             </Button>
             <Button
               onClick={async () => {
-                if (!formData.roomNumber || !formData.roomTypeId || !formData.price) {
+                if (canManageRoomCatalogue && (!formData.roomNumber || !formData.roomTypeId || !formData.price)) {
                   toast({
                     title: "Error",
                     description: "Please fill in all required fields (Room Number, Type, and Price)",
@@ -898,18 +978,26 @@ function RoomsPage() {
                     throw new Error("No room selected for editing");
                   }
 
+                  const payloadBody = canManageRoomCatalogue
+                    ? {
+                        ...(editingRoom.status !== "occupied" && formData.status ? { status: formData.status } : {}),
+                        roomNumber: formData.roomNumber,
+                        roomTypeId: formData.roomTypeId,
+                        floor: formData.floor,
+                        building: formData.building,
+                        notes: formData.notes,
+                        price: parseFloat(formData.price),
+                        images: formData.images,
+                      }
+                    : {
+                        ...(editingRoom.status !== "occupied" && formData.status ? { status: formData.status } : {}),
+                        notes: formData.notes,
+                      };
+
                   const response = await fetch(`/api/hotels/rooms/${editingRoom.id}`, {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      roomNumber: formData.roomNumber,
-                      roomTypeId: formData.roomTypeId,
-                      floor: formData.floor,
-                      building: formData.building,
-                      notes: formData.notes,
-                      price: parseFloat(formData.price),
-                      images: formData.images,
-                    }),
+                    body: JSON.stringify(payloadBody),
                   });
 
                   if (!response.ok) {

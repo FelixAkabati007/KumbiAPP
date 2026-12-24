@@ -34,6 +34,29 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
 
     if (searchParams.get("statsOnly") === "true") {
+      const statsScopeClause =
+        session?.role === "restaurantManager"
+          ? `WHERE (
+              COALESCE(additionalnotes, '') ILIKE '%[FolioSource:hotel_folio_restaurant]%'
+              OR (
+                UPPER(COALESCE(ordernumber, '')) NOT LIKE 'EVENT-%'
+                AND UPPER(COALESCE(transactionid, '')) NOT LIKE 'EVT-REF:%'
+                AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'GYM-%'
+                AND UPPER(COALESCE(transactionid, '')) NOT LIKE 'GYM-REF:%'
+                AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'RES-%'
+                AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'HOTEL-%'
+                AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'FOLIO-%'
+                AND COALESCE(additionalnotes, '') NOT ILIKE '%[FolioSource:hotel_folio]%'
+              )
+            )`
+          : session?.role === "hotelManager" || session?.role === "frontDesk"
+            ? `WHERE (
+                UPPER(COALESCE(ordernumber, '')) LIKE 'RES-%'
+                OR UPPER(COALESCE(ordernumber, '')) LIKE 'HOTEL-%'
+                OR UPPER(COALESCE(ordernumber, '')) LIKE 'FOLIO-%'
+                OR COALESCE(additionalnotes, '') ILIKE '%[FolioSource:hotel_folio]%'
+              )`
+            : "";
       const statsRes = await query<{
         total: string;
         pending: string;
@@ -50,6 +73,7 @@ export async function GET(request: Request) {
           COUNT(*) FILTER (WHERE status = 'completed')::text AS completed,
           COALESCE(SUM(refundamount) FILTER (WHERE status = 'completed'), 0)::text AS total_amount
         FROM refundrequests
+        ${statsScopeClause}
       `);
       const row = statsRes.rows[0];
       return NextResponse.json({
@@ -68,7 +92,7 @@ export async function GET(request: Request) {
     const sourceParam =
       session?.role === "restaurantManager"
         ? "restaurant"
-        : session?.role === "hotelManager"
+        : session?.role === "hotelManager" || session?.role === "frontDesk"
           ? "hotel"
           : searchParams.get("source")?.trim().toLowerCase() || undefined;
     const limitParam = searchParams.get("limit")?.trim() || undefined;
@@ -249,6 +273,28 @@ export async function POST(request: Request) {
         { error: "Refunds are not enabled" },
         { status: 400 },
       );
+    }
+
+    if (session.role === "frontDesk") {
+      const normalizedSource = typeof source === "string" ? source.trim().toLowerCase() : "";
+      const normalizedOrderNumber = typeof orderNumber === "string" ? orderNumber.trim().toUpperCase() : "";
+      const isHotelSource =
+        ["hotel", "hotel_folio", "hotel_folio_restaurant"].includes(normalizedSource) ||
+        normalizedOrderNumber.startsWith("RES-") ||
+        normalizedOrderNumber.startsWith("RES") ||
+        normalizedOrderNumber.startsWith("HOTEL-") ||
+        normalizedOrderNumber.startsWith("FOLIO-") ||
+        typeof reservationId === "string";
+      const isExplicitNonHotel =
+        ["restaurant", "event", "gym"].includes(normalizedSource) ||
+        normalizedOrderNumber.startsWith("EVENT-") ||
+        normalizedOrderNumber.startsWith("GYM-");
+      if (!isHotelSource || isExplicitNonHotel) {
+        return NextResponse.json(
+          { error: "Forbidden: Front Desk can only submit hotel reservation or guest folio refunds." },
+          { status: 403 },
+        );
+      }
     }
 
     if (

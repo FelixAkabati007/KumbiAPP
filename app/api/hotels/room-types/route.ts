@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { requirePermission } from "@/lib/api-auth";
+import { requirePermission, requireRole } from "@/lib/api-auth";
 
 // Get all room types
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -27,7 +27,7 @@ export async function GET(_request: NextRequest) {
 // Create a new room type
 export async function POST(request: NextRequest) {
   try {
-    const { error } = await requirePermission("rooms");
+    const { error } = await requireRole("admin", "manager", "hotelManager");
     if (error) return error;
 
     const {

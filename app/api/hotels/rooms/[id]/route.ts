@@ -53,11 +53,27 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { error } = await requirePermission("rooms");
+    const { session, error } = await requirePermission("rooms");
     if (error) return error;
 
     const { id } = await context.params;
     const { status, notes, currentGuestId, images, roomNumber, roomTypeId, floor, building, price } = await request.json();
+
+    const isRoomCatalogueManager = ["admin", "manager", "hotelManager"].includes(session.role);
+    if (
+      !isRoomCatalogueManager &&
+      (price !== undefined ||
+        roomNumber !== undefined ||
+        roomTypeId !== undefined ||
+        floor !== undefined ||
+        building !== undefined ||
+        images !== undefined)
+    ) {
+      return NextResponse.json(
+        { error: "Only Admins, General Managers, or Hotel Managers can modify room pricing or structural details." },
+        { status: 403 },
+      );
+    }
 
     let sql = `UPDATE rooms SET updated_at = NOW()`;
     const values: (string | null)[] = [];
@@ -129,8 +145,14 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { error } = await requirePermission("rooms");
+    const { session, error } = await requirePermission("rooms");
     if (error) return error;
+    if (!["admin", "manager", "hotelManager"].includes(session.role)) {
+      return NextResponse.json(
+        { error: "Only Admins, General Managers, or Hotel Managers can remove rooms." },
+        { status: 403 },
+      );
+    }
 
     const { id } = await context.params;
 

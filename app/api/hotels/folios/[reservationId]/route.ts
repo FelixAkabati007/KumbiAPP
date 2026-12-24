@@ -197,7 +197,7 @@ export async function PATCH(
 
     const result = await transaction(async (client) => {
       const folioResult = await client.query(
-        `SELECT gf.id, r.reservation_number, concat_ws(' ', g.first_name, g.last_name) AS guest_name, rm.room_number
+        `SELECT gf.id, r.status AS reservation_status, r.reservation_number, concat_ws(' ', g.first_name, g.last_name) AS guest_name, rm.room_number
          FROM guest_folios gf
          JOIN reservations r ON r.id = gf.reservation_id
          JOIN guests g ON g.id = r.guest_id
@@ -207,6 +207,9 @@ export async function PATCH(
       );
       const folio = folioResult.rows[0];
       if (!folio) return null;
+      if (folio.reservation_status !== "checked_in") {
+        throw new Error("RESERVATION_NOT_CHECKED_IN");
+      }
 
       const rawDescription = validationResult.data.description?.trim() || `${chargeType} charge`;
       const itemDescription = payNow
@@ -367,6 +370,16 @@ export async function PATCH(
     return NextResponse.json(result);
   } catch (error) {
     console.error("Error updating guest folio:", error);
+    const message = error instanceof Error ? error.message : "Failed to update guest folio";
+    if (message === "RESERVATION_NOT_CHECKED_IN") {
+      return NextResponse.json(
+        { error: "Charges can only be added while the guest is checked in" },
+        { status: 409 },
+      );
+    }
+    if (message === "Selected inventory item is out of stock") {
+      return NextResponse.json({ error: message }, { status: 409 });
+    }
     return NextResponse.json(
       { error: "Failed to update guest folio" },
       { status: 500 },

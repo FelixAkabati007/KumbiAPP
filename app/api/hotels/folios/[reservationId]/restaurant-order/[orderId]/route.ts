@@ -34,11 +34,27 @@ export async function PATCH(
 
       const itemResult = await client.query(`SELECT inventory_id, quantity_delta, menu_item_id FROM inventory_movements WHERE source_type = 'hotel_restaurant_order' AND source_id = $1 AND movement_type = 'sale' FOR UPDATE`, [order.ordernumber]);
       for (const movement of itemResult.rows) {
-        await client.query(`UPDATE inventory SET quantity = quantity - $1, last_updated = NOW() WHERE id = $2`, [movement.quantity_delta, movement.inventory_id]);
+        await client.query(
+          `UPDATE inventory
+           SET quantity = quantity - $1,
+               container_count = CASE
+                 WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND((quantity - $1::numeric) / quantity_per_container, 4)
+                 ELSE container_count
+               END,
+               last_updated = NOW()
+           WHERE id = $2`,
+          [movement.quantity_delta, movement.inventory_id],
+        );
         await client.query(`INSERT INTO inventory_movements (inventory_id, quantity_delta, movement_type, source_type, source_id, menu_item_id, order_id, actor_id, reason) VALUES ($1, $2, 'cancellation_reversal', 'hotel_restaurant_order', $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`, [movement.inventory_id, -Number(movement.quantity_delta), order.ordernumber, movement.menu_item_id, order.id, session.id, body.data.reason]);
       }
 
       await client.query(`UPDATE kitchenorders SET status = 'cancelled', cancellation_reason = $1, cancelled_at = NOW(), cancelled_by = $2, cancellation_source = 'guest_folio' WHERE id = $3`, [body.data.reason, session.id, order.id]);
+      await client.query(
+        `UPDATE canonical_financial_ledger
+         SET status = 'cancelled', updated_at = NOW()
+         WHERE entity_id = $1 OR event_key = $2`,
+        [String(order.id), order.ordernumber],
+      );
       await client.query(`UPDATE guest_folio_items SET reversed_at = NOW(), reversed_by = $1, reversal_reason = $2, total_amount = 0, unit_amount = 0 WHERE id = $3`, [session.id, body.data.reason, order.folio_item_id]);
       await client.query(`UPDATE guest_folios SET food_charges = GREATEST(0, COALESCE(food_charges, 0) - COALESCE($1, 0)), total_charges = GREATEST(0, COALESCE(total_charges, 0) - COALESCE($1, 0)), balance = GREATEST(0, COALESCE(total_charges, 0) - COALESCE($1, 0) - COALESCE(paid_amount, 0)), last_updated = NOW() WHERE id = $2`, [order.total_amount, order.folio_id]);
       await client.query(`INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by) SELECT NULL, $1, $2, 'GHS', 'folio-reversal', 'completed', jsonb_build_object('source', 'hotel-folio-restaurant', 'orderId', $3, 'kind', 'cancellation-reversal', 'reason', $4, 'performedBy', $5::jsonb), $6 WHERE NOT EXISTS (SELECT 1 FROM transactions WHERE transaction_reference = $1)`, [`REV-${order.ordernumber}`, Number(order.total_amount), order.id, body.data.reason, JSON.stringify({ id: session.id, name: session.name, email: session.email }), session.id]);

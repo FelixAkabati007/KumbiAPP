@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/api-auth";
 import { transaction } from "@/lib/db";
+import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 import { publishRealtime } from "@/lib/realtime";
 import { calculateTaxes, getTaxConfiguration, roundMoney } from "@/lib/tax";
 import {
@@ -158,13 +159,25 @@ export async function POST(
         await client.query(`INSERT INTO complimentary_authorization_usage (authorization_id, transaction_id, applied_by, transaction_type, amount_used, note) VALUES ($1,$2,$3,'restaurant',$4,$5)`, [authorization.id, String(orderId), session.id, taxedTotal.toFixed(2), `Restaurant order ${orderNumber} waived through VIP authorization`]);
       }
       const finance = await client.query(`SELECT id FROM transactions WHERE transaction_reference = $1 LIMIT 1`, [orderNumber]);
+      const orderMetadata = { source: "hotel-restaurant-paid-at-order", department: "restaurant", departmentLabel: "Restaurant", businessUnit: "restaurant", orderNumber, orderId, items: orderItems, orderType: "room-service", tableNumber: folioDetails.room_number, customerName, reservationId: params.data.reservationId, kitchenOrderId: orderId, grossAmount: total, paidAtOrder: true, complimentary: isWaived, performedBy: { id: session.id, name: session.name, email: session.email, role: session.role } };
       if (!finance.rowCount) {
         await client.query(
           `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
            VALUES (NULL, $1, $2, 'GHS', 'paid-at-order', 'completed', $3::jsonb, $4)`,
-          [orderNumber, paidAtOrderTotal.toFixed(2), JSON.stringify({ source: "hotel-restaurant-paid-at-order", department: "restaurant", departmentLabel: "Restaurant", businessUnit: "restaurant", orderNumber, orderId, items: orderItems, orderType: "room-service", tableNumber: folioDetails.room_number, customerName, reservationId: params.data.reservationId, kitchenOrderId: orderId, grossAmount: total, paidAtOrder: true, complimentary: isWaived, performedBy: { id: session.id, name: session.name, email: session.email, role: session.role } }), session.id]
+          [orderNumber, paidAtOrderTotal.toFixed(2), JSON.stringify(orderMetadata), session.id]
         );
       }
+      await recordFinancialLedgerEntry(client, {
+        eventKey: orderNumber,
+        amount: paidAtOrderTotal,
+        direction: "credit",
+        status: "posted",
+        source: "hotel-restaurant-paid-at-order",
+        paymentMethod: "paid-at-order",
+        entityType: "restaurant_order",
+        entityId: String(orderId),
+        metadata: orderMetadata,
+      });
 
       return { orderId, orderNumber, total, folio, idempotent: false, paidAtOrder: true };
     });

@@ -828,7 +828,7 @@ export const roleDashboardConfig: Record<UserRole, RoleDashboardConfig> = {
     focus: "Manage arrivals, departures, reservations, rooms, and guest folios.",
     primaryAction: "Open check-in",
     primaryHref: "/hotels/check-in",
-    categories: ["hotel", "gym"],
+    categories: ["hotel", "finance", "technical", "events", "gym"],
     visibilityNote: "Guest-service information needed for the current shift.",
   },
   restaurantFrontDesk: {
@@ -836,7 +836,7 @@ export const roleDashboardConfig: Record<UserRole, RoleDashboardConfig> = {
     focus: "Open service, coordinate table orders, and support restaurant cashier handoff.",
     primaryAction: "Open POS",
     primaryHref: "/pos",
-    categories: ["restaurant"],
+    categories: ["restaurant", "finance", "events"],
     visibilityNote: "Restaurant service and payment handoff only.",
   },
   waiterWaitress: {
@@ -996,7 +996,7 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/payroll": ["admin", "manager", "finance"],
   "/api/transactions/log": rolesWithAnySection("payments", "pos"),
   "/api/monitoring/alert": rolesWithAnySection("payments", "pos", "refunds", "finance"),
-  "/api/transactions": rolesWithAnySection("finance", "reports"),
+  "/api/transactions": rolesWithAnySection("finance", "reports", "payments"),
   "/api/release": [...ALL_USER_ROLES],
   "/api/software-updates": [...ALL_USER_ROLES],
   "/api/system": [...ALL_USER_ROLES],

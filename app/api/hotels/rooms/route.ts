@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { requirePermission, requireSession } from "@/lib/api-auth";
+import { requirePermission, requireRole } from "@/lib/api-auth";
 
 let roomsSchemaPromise: Promise<void> | null = null;
 
@@ -86,7 +86,7 @@ async function ensureRoomsExist() {
 // Get all rooms with optional filtering
 export async function GET(request: NextRequest) {
   try {
-    const { error } = await requireSession();
+    const { error } = await requirePermission("rooms");
     if (error) return error;
 
     await ensureRoomsExist();
@@ -192,7 +192,7 @@ export async function GET(request: NextRequest) {
 // Create a new room
 export async function POST(request: NextRequest) {
   try {
-    const { error } = await requirePermission("rooms");
+    const { error } = await requireRole("admin", "manager", "hotelManager");
     if (error) return error;
 
     const {
