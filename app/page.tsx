@@ -518,9 +518,17 @@ function DashboardContent() {
         dashboardAccess.refunds,
         dashboardAccess.payments,
         dashboardAccess.receipt,
+        dashboardAccess.finance,
+        ["admin", "manager", "finance"].includes(userRole),
       ].filter(Boolean).length,
       technical: [dashboardAccess.operations].filter(Boolean).length,
-      administration: [dashboardAccess.system].filter(Boolean).length,
+      administration: [
+        dashboardAccess.system,
+        ["admin", "manager"].includes(userRole),
+        userRole === "admin",
+        ["admin", "manager", "hotelManager", "restaurantManager", "finance"].includes(userRole),
+        dashboardAccess.system || ["admin", "manager"].includes(userRole),
+      ].filter(Boolean).length,
       events: [dashboardAccess.events].filter(Boolean).length,
       gym: [dashboardAccess.gym].filter(Boolean).length,
     };
@@ -534,7 +542,7 @@ function DashboardContent() {
       counts.gym +
       2;
     return counts;
-  }, [dashboardAccess, isHousekeeping]);
+  }, [dashboardAccess, isHousekeeping, userRole]);
 
   const availableDashboardCategories = useMemo(
     () =>
@@ -1539,6 +1547,56 @@ function DashboardContent() {
                       </CardFooter>
                     </Card>
                   )}
+                  {dashboardAccess.finance && (
+                    <Card
+                      data-dashboard-category="finance"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
+                      <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
+                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+                          Expense Ledger
+                        </CardTitle>
+                        <CreditCard className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      </CardHeader>
+                      <CardContent className="relative z-10">
+                        <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          Expenses
+                        </div>
+                        <p className="text-base leading-6 text-muted-foreground">
+                          Approve and disburse department operating expenses and vendor payouts
+                        </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
+                        <DashboardLaunchButton href="/expenses">Manage Expenses</DashboardLaunchButton>
+                      </CardFooter>
+                    </Card>
+                  )}
+                  {["admin", "manager", "finance"].includes(userRole) && (
+                    <Card
+                      data-dashboard-category="finance"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
+                      <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
+                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+                          Staff Payroll
+                        </CardTitle>
+                        <Briefcase className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      </CardHeader>
+                      <CardContent className="relative z-10">
+                        <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          Payroll
+                        </div>
+                        <p className="text-base leading-6 text-muted-foreground">
+                          Run monthly payroll, SSNIT/PAYE deductions, and payslip disbursements
+                        </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
+                        <DashboardLaunchButton href="/payroll">Manage Payroll</DashboardLaunchButton>
+                      </CardFooter>
+                    </Card>
+                  )}
                 </>
               )}
 
@@ -1702,6 +1760,106 @@ function DashboardContent() {
                       </CardContent>
                       <CardFooter className="relative z-10">
                         <DashboardLaunchButton href="/system">View System</DashboardLaunchButton>
+                      </CardFooter>
+                    </Card>
+                  )}
+                  {["admin", "manager"].includes(userRole) && (
+                    <Card
+                      data-dashboard-category="administration"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
+                      <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
+                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+                          Application Settings
+                        </CardTitle>
+                        <Settings className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      </CardHeader>
+                      <CardContent className="relative z-10">
+                        <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          Settings
+                        </div>
+                        <p className="text-base leading-6 text-muted-foreground">
+                          Manage tax rules, shift schedules, operation modes, and staff access
+                        </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
+                        <DashboardLaunchButton href="/settings">Open Settings</DashboardLaunchButton>
+                      </CardFooter>
+                    </Card>
+                  )}
+                  {userRole === "admin" && (
+                    <Card
+                      data-dashboard-category="administration"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
+                      <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
+                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+                          Staff Accounts
+                        </CardTitle>
+                        <Briefcase className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      </CardHeader>
+                      <CardContent className="relative z-10">
+                        <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          Accounts
+                        </div>
+                        <p className="text-base leading-6 text-muted-foreground">
+                          Provision new ERP staff credentials and assign department roles
+                        </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
+                        <DashboardLaunchButton href="/signup">Create Account</DashboardLaunchButton>
+                      </CardFooter>
+                    </Card>
+                  )}
+                  {["admin", "manager", "hotelManager", "restaurantManager", "finance"].includes(userRole) && (
+                    <Card
+                      data-dashboard-category="administration"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
+                      <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
+                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+                          Staff Performance
+                        </CardTitle>
+                        <BarChart3 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      </CardHeader>
+                      <CardContent className="relative z-10">
+                        <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          Performance
+                        </div>
+                        <p className="text-base leading-6 text-muted-foreground">
+                          Inspect attendance scores, SLA points, and audited staff adjustments
+                        </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
+                        <DashboardLaunchButton href="/performance">View Performance</DashboardLaunchButton>
+                      </CardFooter>
+                    </Card>
+                  )}
+                  {(dashboardAccess.system || ["admin", "manager"].includes(userRole)) && (
+                    <Card
+                      data-dashboard-category="administration"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                    >
+                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
+                      <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
+                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+                          Complaints & Escalations
+                        </CardTitle>
+                        <CheckSquare className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                      </CardHeader>
+                      <CardContent className="relative z-10">
+                        <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          Complaints
+                        </div>
+                        <p className="text-base leading-6 text-muted-foreground">
+                          Review guest & staff complaints, SLA status, and resolution actions
+                        </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
+                        <DashboardLaunchButton href="/complaints">Open Complaints</DashboardLaunchButton>
                       </CardFooter>
                     </Card>
                   )}

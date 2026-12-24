@@ -883,8 +883,7 @@ export function getRecipeDeductionQuantity(
       const sameDiscreteUnit = Boolean(recipeLabel && stockLabel && recipeLabel === stockLabel);
 
       if (sameDiscreteUnit) {
-        const directBase = chefYield !== null && chefYield !== 1 ? effectiveQuantity / chefYield : effectiveQuantity;
-        return applyYieldLoss(directBase);
+        return applyYieldLoss(effectiveQuantity);
       }
 
       // Different discrete units:

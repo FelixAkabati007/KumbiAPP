@@ -77,5 +77,40 @@ export async function backfillCanonicalFinancialLedger(force = false): Promise<v
     [],
   );
 
+  // Normalize historical paid expenses logged before journalType='expense' was passed
+  await query(
+    `UPDATE canonical_financial_ledger
+     SET journal_type = 'expense', updated_at = now()
+     WHERE direction = 'debit'
+       AND LOWER(COALESCE(source, '')) = 'expense'
+       AND COALESCE(journal_type, 'operational') = 'operational'`,
+    [],
+  ).catch(() => undefined);
+
+  // Backfill historical paid payroll records from transaction_logs into canonical_financial_ledger
+  await query(
+    `INSERT INTO canonical_financial_ledger
+       (event_key, amount, currency, direction, status, source, payment_method, entity_type, entity_id, journal_type, metadata, occurred_at)
+     SELECT
+       'payroll-paid-' || COALESCE(tl.metadata->>'payrollRecordId', tl.transaction_id),
+       ABS(tl.amount),
+       COALESCE(tl.currency, 'GHS'),
+       'debit',
+       'paid',
+       'payroll',
+       'payroll',
+       'payroll_record',
+       COALESCE(tl.metadata->>'payrollRecordId', tl.transaction_id),
+       'payroll',
+       COALESCE(tl.metadata, '{}'::jsonb) || jsonb_build_object('department', 'Shared', 'businessUnit', 'Corporate'),
+       COALESCE(tl.created_at, now())
+     FROM transaction_logs tl
+     WHERE COALESCE(tl.metadata->>'source', '') = 'payroll'
+       AND LOWER(COALESCE(tl.status, '')) = 'paid'
+       AND COALESCE(tl.amount, 0) > 0
+     ON CONFLICT (event_key) DO NOTHING`,
+    [],
+  ).catch(() => undefined);
+
   backfillCompleted = true;
 }

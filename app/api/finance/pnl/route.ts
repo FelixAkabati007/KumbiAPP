@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const requestedDepartment = searchParams.get("department") as Department | null;
   const params: string[] = [];
   const filters: string[] = [
-    "LOWER(status) IN ('posted','completed','paid','succeeded','refunded','reversed','cancelled')",
+    "LOWER(status) IN ('posted','completed','paid','succeeded','refunded','reversed')",
     "COALESCE(source, '') NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')",
     "COALESCE(payment_method, '') <> 'guest-folio'",
   ];
@@ -30,11 +30,11 @@ export async function GET(request: Request) {
     const result = await query(
       `WITH posted AS (
         SELECT ${departmentSql} AS department,
-          CASE WHEN direction = 'credit' AND journal_type NOT IN ('refund','reversal','adjustment') THEN amount ELSE 0::numeric END AS gross_revenue,
+          CASE WHEN direction = 'credit' AND journal_type NOT IN ('refund','reversal','adjustment','expense','payroll') AND LOWER(COALESCE(source, '')) NOT IN ('expense','payroll') THEN amount ELSE 0::numeric END AS gross_revenue,
           CASE WHEN direction = 'debit' AND journal_type IN ('refund','reversal','adjustment') THEN amount ELSE 0::numeric END AS refund_amount,
-          CASE WHEN direction = 'credit' AND journal_type NOT IN ('refund','reversal','adjustment') THEN amount ELSE 0::numeric END
+          CASE WHEN direction = 'credit' AND journal_type NOT IN ('refund','reversal','adjustment','expense','payroll') AND LOWER(COALESCE(source, '')) NOT IN ('expense','payroll') THEN amount ELSE 0::numeric END
             - CASE WHEN direction = 'debit' AND journal_type IN ('refund','reversal','adjustment') THEN amount ELSE 0::numeric END AS revenue,
-          CASE WHEN direction = 'debit' AND journal_type IN ('expense','payroll') THEN amount ELSE 0::numeric END AS expense
+          CASE WHEN direction = 'debit' AND (journal_type IN ('expense','payroll') OR LOWER(COALESCE(source, '')) IN ('expense','payroll')) THEN amount ELSE 0::numeric END AS expense
         FROM canonical_financial_ledger
         WHERE ${filters.join(" AND ")}
       ), grouped AS (

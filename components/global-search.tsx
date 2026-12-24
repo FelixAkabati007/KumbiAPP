@@ -8,23 +8,33 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { rolePermissions, type AppSection, type UserRole } from "@/lib/roles";
 
-const destinations: Array<{ section: AppSection; label: string; description: string; href: string }> = [
+const destinations: Array<{ section: AppSection | "all"; label: string; description: string; href: string }> = [
   { section: "pos", label: "POS Terminal", description: "Create orders and manage checkout", href: "/pos" },
   { section: "kitchen", label: "Kitchen Display", description: "View active kitchen tickets", href: "/kitchen" },
   { section: "orderBoard", label: "Order Board", description: "Track order progress", href: "/order-display" },
   { section: "menu", label: "Menu Management", description: "Manage menu items and pricing", href: "/menu" },
   { section: "inventory", label: "Inventory", description: "Review stock and availability", href: "/inventory" },
   { section: "reports", label: "Reports", description: "Review operational reports", href: "/reports" },
-  { section: "finance", label: "Finance", description: "Review finance workflows", href: "/finance" },
+  { section: "finance", label: "Finance", description: "Review finance workflows and P&L", href: "/finance" },
+  { section: "finance", label: "Operating Expenses", description: "Submit and pay operational expenses", href: "/expenses" },
+  { section: "finance", label: "Payroll & Compensation", description: "Manage staff pay profiles and payroll runs", href: "/payroll" },
+  { section: "refunds", label: "Refund Management", description: "Review, confirm, and payout customer refunds", href: "/refunds" },
   { section: "payments", label: "Payments", description: "Manage payment records", href: "/payments" },
+  { section: "receipt", label: "Receipts", description: "Lookup and print transaction receipts", href: "/receipt" },
   { section: "rooms", label: "Rooms", description: "Manage hotel rooms", href: "/hotels/rooms" },
   { section: "reservations", label: "Reservations", description: "Manage guest reservations", href: "/hotels/reservations" },
+  { section: "checkIn", label: "Check-In / Check-Out & Folios", description: "Manage arrivals, folios, and VIP waivers", href: "/hotels/check-in" },
   { section: "housekeeping", label: "Housekeeping", description: "Coordinate housekeeping tasks", href: "/hotels/housekeeping" },
   { section: "maintenance", label: "Maintenance", description: "Resolve maintenance issues", href: "/operations" },
   { section: "operations", label: "Operations", description: "Coordinate operational work", href: "/operations" },
   { section: "events", label: "Event Organization", description: "Plan and coordinate events", href: "/events" },
   { section: "gym", label: "Gym & Fitness", description: "Book gym sessions, memberships, and settlements", href: "/gym" },
-  { section: "system", label: "System Controls", description: "Manage application settings", href: "/system" },
+  { section: "system", label: "System Controls", description: "Diagnostics, audit logs, and hardware monitoring", href: "/system" },
+  { section: "system", label: "Application Settings", description: "Configure staff, schedules, tax, and resets", href: "/settings" },
+  { section: "all", label: "Attendance Register", description: "Track staff check-in/out and leave requests", href: "/attendance" },
+  { section: "all", label: "Staff Performance", description: "Review and award workforce points", href: "/performance" },
+  { section: "all", label: "Complaints & Grievances", description: "Review and resolve staff or guest escalations", href: "/complaints" },
+  { section: "all", label: "Announcements", description: "Publish management notices to eligible roles", href: "/announcements" },
 ];
 
 export function GlobalSearch({ role }: { role?: string | null }) {
@@ -40,7 +50,13 @@ export function GlobalSearch({ role }: { role?: string | null }) {
       item.section === "maintenance" ? { ...item, href: maintenanceHref } : item,
     );
   }, [userRole]);
-  const permitted = useMemo(() => destinationsList.filter((item) => rolePermissions[userRole]?.[item.section]), [destinationsList, userRole]);
+  const permitted = useMemo(
+    () =>
+      destinationsList.filter(
+        (item) => item.section === "all" || Boolean(rolePermissions[userRole]?.[item.section]),
+      ),
+    [destinationsList, userRole],
+  );
   const results = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return permitted;
@@ -95,7 +111,7 @@ export function GlobalSearch({ role }: { role?: string | null }) {
             <Input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search workspaces..." className="h-11 rounded-2xl pl-9" aria-label="Search workspaces" />
           </div>
           <div className="list-scroll-container mt-3 max-h-72" role="listbox" aria-label="Search results">
-            {results.length ? results.map((item) => <button key={item.section} type="button" className="flex w-full items-center justify-between rounded-2xl px-3 py-3 text-left transition hover:bg-orange-50 focus-visible:bg-orange-50 focus-visible:outline-none dark:hover:bg-orange-950/40 dark:focus-visible:bg-orange-950/40" onClick={() => navigate(item.href)}><span><span className="block font-medium">{item.label}</span><span className="block text-sm text-muted-foreground">{item.description}</span></span><ArrowRight className="h-4 w-4 text-orange-600" aria-hidden="true" /></button>) : <p className="px-3 py-8 text-center text-sm text-muted-foreground">No permitted workspaces match your search.</p>}
+            {results.length ? results.map((item) => <button key={item.href} type="button" className="flex w-full items-center justify-between rounded-2xl px-3 py-3 text-left transition hover:bg-orange-50 focus-visible:bg-orange-50 focus-visible:outline-none dark:hover:bg-orange-950/40 dark:focus-visible:bg-orange-950/40" onClick={() => navigate(item.href)}><span><span className="block font-medium">{item.label}</span><span className="block text-sm text-muted-foreground">{item.description}</span></span><ArrowRight className="h-4 w-4 text-orange-600" aria-hidden="true" /></button>) : <p className="px-3 py-8 text-center text-sm text-muted-foreground">No permitted workspaces match your search.</p>}
           </div>
         </div>
       </DialogContent>

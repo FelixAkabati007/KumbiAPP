@@ -251,7 +251,11 @@ function MenuContent() {
 
     if (!isValidMenuItem(item)) {
       console.error("❌ [MenuPage] Cannot edit invalid item");
-      alert("Cannot edit this item - invalid data format.");
+      toast({
+        title: "Invalid Menu Item",
+        description: "Cannot edit this item - invalid data format.",
+        variant: "destructive",
+      });
       return;
     }
 

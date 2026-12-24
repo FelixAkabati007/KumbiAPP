@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { requireAdmin } from "@/lib/api-auth";
 import { hashPassword } from "@/lib/auth";
 import { buildVerificationEmail, sendEmail } from "@/lib/email";
 import { signUpWithEmail } from "@/lib/auth-neon";
@@ -10,6 +11,11 @@ import crypto from "crypto";
 
 export async function POST(req: Request) {
   try {
+    const auth = await requireAdmin();
+    if (auth.error) {
+      return auth.error;
+    }
+
     const body = await req.json();
 
     // Zod Validation

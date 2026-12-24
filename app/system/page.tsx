@@ -16,6 +16,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { SystemDashboard } from "@/components/system-dashboard";
+import {
+  AdminAuditLogsPanel,
+  AdminDiagnosticsPanel,
+} from "@/components/system/admin-observability-panels";
 import { useIntegration } from "@/components/integration-provider";
 import { useToast } from "@/hooks/use-toast";
 import { LogoDisplay } from "@/components/logo-display";
@@ -161,13 +165,27 @@ function SystemContent() {
 
           {/* Main Dashboard */}
           <Tabs defaultValue="overview" className="w-full">
-            <TabsList className="grid h-auto w-full grid-cols-3 overflow-hidden rounded-xl border border-orange-200 bg-white/70 p-1 shadow-lg dark:border-orange-700 dark:bg-gray-800/70 sm:rounded-full">
+            <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-5 overflow-hidden rounded-xl border border-orange-200 bg-white/70 p-1 shadow-lg dark:border-orange-700 dark:bg-gray-800/70 sm:rounded-full">
               <TabsTrigger
                 value="overview"
                 className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-lg"
               >
                 <Monitor className="mr-1 h-4 w-4 sm:mr-2" />
                 <span className="hidden sm:inline">Overview</span><span className="sm:hidden">View</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="diagnostics"
+                className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-lg"
+              >
+                <Database className="mr-1 h-4 w-4 sm:mr-2" />
+                Diagnostics
+              </TabsTrigger>
+              <TabsTrigger
+                value="audit"
+                className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-lg"
+              >
+                <Shield className="mr-1 h-4 w-4 sm:mr-2" />
+                Audit Logs
               </TabsTrigger>
               <TabsTrigger
                 value="hardware"
@@ -187,6 +205,14 @@ function SystemContent() {
 
             <TabsContent value="overview" className="mt-6">
               <SystemDashboard />
+            </TabsContent>
+
+            <TabsContent value="diagnostics" className="mt-6">
+              <AdminDiagnosticsPanel />
+            </TabsContent>
+
+            <TabsContent value="audit" className="mt-6">
+              <AdminAuditLogsPanel />
             </TabsContent>
 
             <TabsContent value="hardware" className="mt-6">

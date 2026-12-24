@@ -149,15 +149,20 @@ export async function deductInventorySupplyLines(
     } else if (normalizedContainer && normalizedEntered === normalizedContainer && qtyPerContainer > 0) {
       deductionInStockUnits = line.quantity * qtyPerContainer;
     } else {
-      // Check active inventory_item_uoms rule if present
+      // Check active inventory_item_uoms rule in both purchase->base and base->purchase directions
       const uomRes = await client.query<{
         conversion_factor_to_base: string | number;
+        yield_factor: string | number | null;
+        purchase_unit: string;
+        base_unit: string;
       }>(
-        `SELECT conversion_factor_to_base
+        `SELECT conversion_factor_to_base, yield_factor, purchase_unit, base_unit
          FROM public.inventory_item_uoms
          WHERE inventory_id = $1::uuid
-           AND LOWER(purchase_unit) = LOWER($2::text)
-           AND LOWER(base_unit) = LOWER($3::text)
+           AND (
+             (LOWER(purchase_unit) = LOWER($2::text) AND LOWER(base_unit) = LOWER($3::text))
+             OR (LOWER(base_unit) = LOWER($2::text) AND LOWER(purchase_unit) = LOWER($3::text))
+           )
            AND is_active = true
            AND (effective_to IS NULL OR effective_to > CURRENT_TIMESTAMP)
          ORDER BY effective_from DESC
@@ -165,8 +170,15 @@ export async function deductInventorySupplyLines(
         [item.id, enteredUnit, stockUnit],
       );
 
-      if (uomRes.rows[0]?.conversion_factor_to_base) {
-        deductionInStockUnits = line.quantity * Number(uomRes.rows[0].conversion_factor_to_base);
+      const uom = uomRes.rows[0];
+      const uomFactor = Number(uom?.conversion_factor_to_base ?? 0);
+      const uomYield = Number(uom?.yield_factor ?? 1);
+      const safeYield = uomYield > 0 && uomYield <= 1 ? uomYield : 1;
+      if (uom && uomFactor > 0) {
+        const enteredIsPurchase = uom.purchase_unit.toLowerCase() === enteredUnit.toLowerCase();
+        deductionInStockUnits = enteredIsPurchase
+          ? (line.quantity * uomFactor) / safeYield
+          : (line.quantity / uomFactor) / safeYield;
       } else {
         deductionInStockUnits = getInventoryDeductionQuantity(
           line.quantity,

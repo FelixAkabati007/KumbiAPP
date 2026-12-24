@@ -53,7 +53,7 @@ export async function GET(request: Request) {
     }
     const params: (string | number)[] = [];
     const conditions = [
-      "LOWER(status) IN ('completed','succeeded','success','paid','posted','refunded','reversed','cancelled')",
+      "LOWER(status) IN ('completed','succeeded','success','paid','posted','refunded','reversed')",
       "COALESCE(amount, 0) <> 0",
       "COALESCE(source, '') NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')",
       "COALESCE(payment_method, '') <> 'guest-folio'",

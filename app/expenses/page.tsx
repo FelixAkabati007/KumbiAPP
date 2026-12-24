@@ -107,10 +107,12 @@ const categoryLabels: Record<string, string> = {
   miscellaneous: "Miscellaneous",
 };
 
-const departments = ["hotel", "restaurant", "operations", "administration", "finance"];
+const departments = ["hotel", "restaurant", "event", "gym", "operations", "administration", "finance"];
 const departmentLabels: Record<string, string> = {
   hotel: "Hotel",
   restaurant: "Restaurant",
+  event: "Event Organization",
+  gym: "Gym & Fitness",
   operations: "Operations",
   administration: "Administration",
   finance: "Finance",

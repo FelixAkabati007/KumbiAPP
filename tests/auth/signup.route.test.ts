@@ -7,7 +7,17 @@ import {
   afterEach,
   type Mock,
 } from "vitest";
+import { NextResponse } from "next/server";
 import { POST as signupPost } from "../../app/api/auth/signup/route";
+
+const mockRequireAdmin = vi.fn(async () => ({
+  session: { id: "admin-1", role: "admin" } as { id: string; role: string } | null,
+  error: null as NextResponse | null,
+}));
+
+vi.mock("@/lib/api-auth", () => ({
+  requireAdmin: () => mockRequireAdmin(),
+}));
 
 vi.mock("@/lib/db", () => ({
   query: vi.fn(async () => ({ rows: [] })),
@@ -33,6 +43,10 @@ describe("Signup API validation", () => {
   beforeEach(() => {
     // reset mocks
     vi.clearAllMocks();
+    mockRequireAdmin.mockResolvedValue({
+      session: { id: "admin-1", role: "admin" },
+      error: null,
+    });
     process.env.NEON_AUTH_API_URL = "";
   });
 
@@ -148,5 +162,31 @@ describe("Signup API validation", () => {
     expect(res.status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.message).toContain("Please return to Sign In page");
+  });
+
+  it("rejects non-admin requests via requireAdmin", async () => {
+    mockRequireAdmin.mockResolvedValueOnce({
+      session: null,
+      error: NextResponse.json(
+        { error: "Forbidden: administrators only" },
+        { status: 403 },
+      ),
+    });
+
+    const req = new Request("http://localhost/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify({
+        email: "new@test.com",
+        password: "Password123",
+        confirmPassword: "Password123",
+        name: "New User",
+        role: "staff",
+      }),
+      headers: { "Content-Type": "application/json" },
+    });
+    const res = await signupPost(req);
+    const body = await res.json();
+    expect(res.status).toBe(403);
+    expect(body.error).toContain("Forbidden");
   });
 });

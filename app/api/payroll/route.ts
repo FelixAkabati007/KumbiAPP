@@ -3,6 +3,7 @@ import { z } from "zod"
 import { query, transaction } from "@/lib/db"
 import { requireFinanceAccess } from "@/lib/api-auth"
 import { activeFlagExpr } from "@/lib/db/user-sql"
+import { recordFinancialLedgerEntry } from "@/lib/financial-ledger"
 
 const profileSchema = z.object({
   staffProfileId: z.string().uuid(),
@@ -94,6 +95,28 @@ export async function POST(request: Request) {
         const updated = await client.query(`UPDATE payroll_records SET status = $1, paid_at = CASE WHEN $1 = 'paid' THEN now() ELSE paid_at END, updated_at = now() WHERE id = $2 RETURNING *`, [data.status, data.id])
         if (current.run_id) await client.query(`UPDATE payroll_runs SET status = $1, approved_by = CASE WHEN $1 = 'approved' THEN $2 ELSE approved_by END, processed_by = CASE WHEN $1 = 'processed' THEN $2 ELSE processed_by END, paid_by = CASE WHEN $1 = 'paid' THEN $2 ELSE paid_by END, updated_at = now() WHERE id = $3`, [data.status, auth.session.id, current.run_id])
         if (data.status === "paid") {
+          await recordFinancialLedgerEntry(client, {
+            eventKey: `payroll-paid-${data.id}`,
+            amount: Number(current.net_amount),
+            currency: "GHS",
+            direction: "debit",
+            status: "paid",
+            source: "payroll",
+            paymentMethod: "payroll",
+            entityType: "payroll_record",
+            entityId: data.id,
+            journalType: "payroll",
+            metadata: {
+              department: "Shared",
+              businessUnit: "Corporate",
+              payrollRecordId: data.id,
+              staffProfileId: current.staff_profile_id,
+              grossAmount: current.gross_amount,
+              deductions: current.deductions,
+              payPeriodEnd: current.pay_period_end,
+              paidBy: auth.session.id,
+            },
+          })
           await client.query(`INSERT INTO transaction_logs (transaction_id, amount, currency, status, payment_method, customer_id, items, metadata) VALUES ($1, $2, 'GHS', 'paid', 'payroll', $3, $4::jsonb, $5::jsonb) ON CONFLICT DO NOTHING`, [data.id, current.net_amount, current.staff_profile_id, JSON.stringify([{ description: "Payroll net payment", amount: Number(current.net_amount) }]), JSON.stringify({ source: "payroll", payrollRecordId: data.id, grossAmount: current.gross_amount, deductions: current.deductions, payPeriodEnd: current.pay_period_end, paidBy: auth.session.id })])
         }
         return updated.rows[0]

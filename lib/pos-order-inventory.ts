@@ -252,7 +252,8 @@ export async function deductSingleOrderItemInventory(
     reason: string,
     outOfStockMessage?: string,
   ) => {
-    if (!Number.isFinite(deduction) || deduction <= 0) return;
+    const roundedDeduction = Number(deduction.toFixed(4));
+    if (!Number.isFinite(roundedDeduction) || roundedDeduction <= 0) return;
 
     const updated = await client.query(
       `UPDATE inventory SET quantity = quantity - $1,
@@ -262,7 +263,7 @@ export async function deductSingleOrderItemInventory(
          END,
          last_updated = NOW()
        WHERE id = $2 AND quantity >= $1::numeric`,
-      [deduction, inventoryId],
+      [roundedDeduction, inventoryId],
     );
 
     if (updated.rowCount !== 1) {
@@ -276,7 +277,7 @@ export async function deductSingleOrderItemInventory(
                END,
                last_updated = NOW()
            WHERE id = $2`,
-          [deduction, inventoryId],
+          [roundedDeduction, inventoryId],
         );
       } else {
         throw new Error(outOfStockMessage || `${item.name} is out of stock`);
@@ -289,7 +290,7 @@ export async function deductSingleOrderItemInventory(
       [
         inventoryId,
         safeMenuUuid,
-        -deduction,
+        -roundedDeduction,
         sourceType,
         context.orderNumber,
         String(context.orderId),
@@ -319,6 +320,8 @@ export async function deductSingleOrderItemInventory(
               i.recipe_unit AS inventory_recipe_unit,
               i.conversion_ratio AS inventory_conversion_ratio,
               i.chef_yield_per_stock_unit AS inventory_chef_yield_per_stock_unit,
+              active_uom.base_unit AS inventory_active_base_unit,
+              active_uom.conversion_factor_to_base AS inventory_active_factor,
               active_uom.yield_factor AS inventory_yield_factor,
               i.container_unit AS inventory_container_unit,
               i.quantity_per_container AS inventory_quantity_per_container,
@@ -336,6 +339,7 @@ export async function deductSingleOrderItemInventory(
          LIMIT 1
        ) active_uom ON true
        WHERE r.menu_item_id = $1
+       ORDER BY r.inventory_item_id ASC
        FOR UPDATE OF i`,
       [safeMenuUuid],
     );
@@ -348,6 +352,9 @@ export async function deductSingleOrderItemInventory(
 
       for (const ingredient of ingredients.rows) {
         const requiredQuantity = Number(ingredient.quantity) * Number(item.quantity);
+        const activeFactor = parseNullableNumber(ingredient.inventory_active_factor);
+        const qtyPerContainer =
+          parseNullableNumber(ingredient.inventory_quantity_per_container) ?? activeFactor;
         const deduction = getRecipeDeductionQuantity(
           requiredQuantity,
           String(ingredient.unit || ""),
@@ -359,7 +366,7 @@ export async function deductSingleOrderItemInventory(
             containerUnit: ingredient.inventory_container_unit
               ? String(ingredient.inventory_container_unit)
               : null,
-            quantityPerContainer: parseNullableNumber(ingredient.inventory_quantity_per_container),
+            quantityPerContainer: qtyPerContainer,
             densityGPerMl: parseNullableNumber(ingredient.inventory_density),
           },
         );

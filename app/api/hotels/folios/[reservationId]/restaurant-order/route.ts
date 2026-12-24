@@ -92,7 +92,7 @@ export async function POST(
       const preparedStock = await lockAndValidateDirectPosStock(client, deductibleItems);
 
       const total = selected.reduce((sum, item) => sum + Number(item.menuItem.price) * item.quantity, 0);
-      const taxes = calculateTaxes(total, await getTaxConfiguration(), "rooms");
+      const taxes = calculateTaxes(total, await getTaxConfiguration(), "pos");
       const taxedTotal = roundMoney(taxes.total);
       const authorizationResult = await client.query(`SELECT id, status, valid_from, valid_until, folio_waived, approved_amount, COALESCE((SELECT SUM(amount_used) FROM complimentary_authorization_usage WHERE authorization_id = ca.id), 0) AS used_amount FROM complimentary_authorizations ca WHERE ca.reservation_id::text = $1::text AND ca.status = 'active' AND ca.valid_from <= NOW() AND ca.valid_until > NOW() AND ca.folio_waived = true AND ca.scope IN ('restaurant', 'both') ORDER BY ca.created_at DESC LIMIT 1 FOR UPDATE`, [params.data.reservationId]);
       const authorization = authorizationResult.rows[0];
