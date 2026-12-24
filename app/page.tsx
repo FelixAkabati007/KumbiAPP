@@ -50,6 +50,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LogoDisplay } from "@/components/logo-display";
+import { FinanceManagerOverview } from "@/components/dashboard/finance-manager-overview";
 import { GmCommandOverview } from "@/components/dashboard/gm-command-overview";
 import { HotelManagerOverview } from "@/components/dashboard/hotel-manager-overview";
 import { OperationsManagerOverview } from "@/components/dashboard/operations-manager-overview";
@@ -956,6 +957,7 @@ function DashboardContent() {
         )}
 
         {!attendanceRestricted && <GmCommandOverview userRole={userRole} />}
+        {!attendanceRestricted && <FinanceManagerOverview userRole={userRole} />}
         {!attendanceRestricted && <HotelManagerOverview userRole={userRole} />}
         {!attendanceRestricted && <OperationsManagerOverview userRole={userRole} />}
         {!attendanceRestricted && <RestaurantManagerOverview userRole={userRole} />}

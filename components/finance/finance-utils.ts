@@ -213,6 +213,35 @@ export function isRefundEntry(
   );
 }
 
+export function isExpenseOrPayrollEntry(
+  item: Pick<Transaction, "journal_type" | "source" | "metadata">,
+): boolean {
+  const journal = String(item.journal_type ?? "").toLowerCase();
+  const source = String(item.source ?? "").toLowerCase();
+  const metaSource = String(item.metadata?.source ?? "").toLowerCase();
+  return (
+    journal === "expense" ||
+    journal === "payroll" ||
+    source === "expense" ||
+    source === "payroll" ||
+    metaSource === "expense" ||
+    metaSource === "payroll"
+  );
+}
+
+export function isCreditCollectionEntry(
+  item: Pick<
+    Transaction,
+    "status" | "journal_type" | "direction" | "source" | "metadata"
+  >,
+): boolean {
+  if (isRefundEntry(item) || isExpenseOrPayrollEntry(item)) return false;
+  if (String(item.direction ?? "").toLowerCase() === "debit") return false;
+  return ["completed", "succeeded", "success", "paid", "posted"].includes(
+    String(item.status ?? "").toLowerCase(),
+  );
+}
+
 export function formatTransactionItems(
   item: Pick<Transaction, "metadata" | "source" | "transaction_id">,
 ): string {

@@ -29,6 +29,7 @@ import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock, usePropertyTime } from "@/components/property-clock";
 import type { SalesData, OrderItem } from "@/lib/types";
 import { RoleGuard } from "@/components/role-guard";
+import { isExpenseOrPayrollEntry, isRefundEntry } from "@/components/finance/finance-utils";
 import { useLoading } from "@/components/loading-provider";
 import { normalizePaymentSource } from "@/lib/payment-sources";
 
@@ -158,13 +159,29 @@ export default function PaymentsPage() {
         if (!res.ok) throw new Error("Failed to fetch transactions from the operational ledger");
         const transactions: ApiTransactionRow[] = await res.json();
 
-        // Map DB transactions to SalesData
-        const salesData: SalesData[] = transactions.map((txn) => {
+        // Map DB collections & refunds to SalesData (exclude operating expense/payroll debit payouts from payment revenue)
+        const salesData: SalesData[] = transactions
+          .filter(
+            (txn) =>
+              !isExpenseOrPayrollEntry({
+                journal_type: txn.journal_type,
+                source: txn.source,
+                metadata: txn.metadata ?? undefined,
+              }),
+          )
+          .map((txn) => {
           const metadata = txn.metadata || {};
           const normalizedSource = normalizePaymentSource({ source: txn.source, entityType: txn.entity_type, metadata });
           const items: OrderItem[] = metadata.items || [];
           const orderNumber =
             metadata.orderNumber || txn.transaction_id || "Unknown";
+          const entryIsRefund = isRefundEntry({
+            status: txn.status,
+            journal_type: txn.journal_type,
+            direction: txn.direction,
+            source: txn.source,
+            metadata,
+          });
 
           return {
             id: txn.transaction_id,
@@ -183,7 +200,7 @@ export default function PaymentsPage() {
             paymentMethod: txn.payment_method || "cash",
             source: normalizedSource,
             customerRefused: metadata.customerRefused,
-            type: ["refunded", "reversed", "cancelled"].includes(String(txn.status).toLowerCase()) ? "refund" : metadata.type || "sale",
+            type: entryIsRefund ? "refund" : metadata.type || "sale",
           };
         });
         setData(salesData);

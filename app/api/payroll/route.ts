@@ -93,7 +93,25 @@ export async function POST(request: Request) {
         if (!transitions[current.status]?.includes(data.status)) return { kind: "invalid" as const, from: current.status, to: data.status }
         if ((data.status === "approved" || data.status === "paid") && current.created_by === auth.session.id) return { kind: "self_action" as const }
         const updated = await client.query(`UPDATE payroll_records SET status = $1, paid_at = CASE WHEN $1 = 'paid' THEN now() ELSE paid_at END, updated_at = now() WHERE id = $2 RETURNING *`, [data.status, data.id])
-        if (current.run_id) await client.query(`UPDATE payroll_runs SET status = $1, approved_by = CASE WHEN $1 = 'approved' THEN $2 ELSE approved_by END, processed_by = CASE WHEN $1 = 'processed' THEN $2 ELSE processed_by END, paid_by = CASE WHEN $1 = 'paid' THEN $2 ELSE paid_by END, updated_at = now() WHERE id = $3`, [data.status, auth.session.id, current.run_id])
+        if (current.run_id) {
+          await client.query(
+            `UPDATE payroll_runs prun
+             SET status = CASE
+                   WHEN NOT EXISTS (SELECT 1 FROM payroll_records WHERE run_id = prun.id AND status <> 'paid') THEN 'paid'
+                   WHEN EXISTS (SELECT 1 FROM payroll_records WHERE run_id = prun.id AND status = 'processed') THEN 'processed'
+                   WHEN EXISTS (SELECT 1 FROM payroll_records WHERE run_id = prun.id AND status = 'approved') THEN 'approved'
+                   WHEN EXISTS (SELECT 1 FROM payroll_records WHERE run_id = prun.id AND status = 'submitted') THEN 'submitted'
+                   WHEN EXISTS (SELECT 1 FROM payroll_records WHERE run_id = prun.id AND status = 'rejected') THEN 'rejected'
+                   ELSE 'draft'
+                 END,
+                 approved_by = CASE WHEN $1 = 'approved' THEN $2 ELSE approved_by END,
+                 processed_by = CASE WHEN $1 = 'processed' THEN $2 ELSE processed_by END,
+                 paid_by = CASE WHEN $1 = 'paid' THEN $2 ELSE paid_by END,
+                 updated_at = now()
+             WHERE prun.id = $3`,
+            [data.status, auth.session.id, current.run_id],
+          );
+        }
         if (data.status === "paid") {
           await recordFinancialLedgerEntry(client, {
             eventKey: `payroll-paid-${data.id}`,
@@ -136,7 +154,8 @@ export async function POST(request: Request) {
     }
     const data = parsed.data as z.infer<typeof recordSchema>
     if (new Date(data.payPeriodEnd) < new Date(data.payPeriodStart)) return NextResponse.json({ error: "Pay period end must be on or after start" }, { status: 400 })
-    const result = await query(`INSERT INTO payroll_records (compensation_profile_id, staff_profile_id, pay_period_start, pay_period_end, gross_amount, deductions, net_amount, idempotency_key, created_by) VALUES ($1,$2,$3,$4,$5,$6,$5-$6,$7,$8) ON CONFLICT (idempotency_key) DO NOTHING RETURNING *`, [data.compensationProfileId ?? null, data.staffProfileId, data.payPeriodStart, data.payPeriodEnd, data.grossAmount, data.deductions, data.idempotencyKey, auth.session.id])
+    if (data.deductions > data.grossAmount) return NextResponse.json({ error: "Deductions cannot exceed gross amount" }, { status: 400 })
+    const result = await query(`INSERT INTO payroll_records (compensation_profile_id, staff_profile_id, pay_period_start, pay_period_end, gross_amount, deductions, net_amount, idempotency_key, created_by) VALUES ($1,$2,$3,$4,$5,$6,GREATEST($5::numeric - $6::numeric, 0),$7,$8) ON CONFLICT (idempotency_key) DO NOTHING RETURNING *`, [data.compensationProfileId ?? null, data.staffProfileId, data.payPeriodStart, data.payPeriodEnd, data.grossAmount, data.deductions, data.idempotencyKey, auth.session.id])
     if (!result.rows[0]) return NextResponse.json({ error: "Payroll record already exists" }, { status: 409 })
     if (auth.actingAuthority) {
       await query(`INSERT INTO audit_logs (user_id, action, entity_type, details) VALUES ($1, $2, $3, $4::jsonb)`, [auth.session.id, "delegated_finance_record_write", "payroll_record", JSON.stringify({ delegated: true })])

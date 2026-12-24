@@ -14,6 +14,8 @@ import {
   Wrench,
   XCircle,
 } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { hasPermission } from "@/lib/roles";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -119,6 +121,8 @@ const departmentLabels: Record<string, string> = {
 };
 
 export default function ExpensesPage() {
+  const { user } = useAuth();
+  const canOpenOperations = hasPermission(user?.role, "operations");
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [tickets, setTickets] = useState<TicketOption[]>([]);
   const [auditFlags, setAuditFlags] = useState<AuditFlag[]>([]);
@@ -296,9 +300,15 @@ export default function ExpensesPage() {
             </div>
           </div>
           <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto">
-            <Button asChild variant="outline" size="sm">
-              <Link href="/operations"><Wrench data-icon="inline-start" /> Operations</Link>
-            </Button>
+            {canOpenOperations ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/operations"><Wrench data-icon="inline-start" /> Operations</Link>
+              </Button>
+            ) : (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/finance">Finance Desk</Link>
+              </Button>
+            )}
             <Button variant="outline" onClick={() => void load()} disabled={loading}>
               <RefreshCw data-icon="inline-start" /> Refresh
             </Button>

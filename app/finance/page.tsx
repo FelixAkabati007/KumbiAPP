@@ -40,6 +40,8 @@ import {
   exportTransactionsToExcel,
   filterTransactionsBySearch,
   formatTransactionItems,
+  isCreditCollectionEntry,
+  isExpenseOrPayrollEntry,
   isRefundEntry,
   PnlResponse,
   resolveDateRange,
@@ -84,10 +86,10 @@ const FINANCE_AREAS = [
     cta: "Open payroll",
   },
   {
-    title: "Payables",
-    summary: "Supplier & service obligations",
-    href: "/inventory",
-    cta: "View procurement",
+    title: "Payments ledger",
+    summary: "Settlements, methods & trends",
+    href: "/payments",
+    cta: "Open payments",
   },
   {
     title: "Reports",
@@ -339,11 +341,7 @@ export default function FinancePage() {
       if (isRefundEntry(item)) {
         refunds += 1;
         refundValue += Math.abs(Number(item.amount || 0));
-      } else if (
-        ["completed", "succeeded", "success", "paid", "posted"].includes(
-          item.status.toLowerCase(),
-        )
-      ) {
+      } else if (isCreditCollectionEntry(item)) {
         count += 1;
         gross += Number(item.amount || 0);
       }
@@ -393,12 +391,15 @@ export default function FinancePage() {
       const itemSource =
         typeof metadata.source === "string" ? metadata.source : "unclassified";
       const isRefund = isRefundEntry(item);
+      const isOutflow = isExpenseOrPayrollEntry(item);
       return {
         item,
-        isRefund,
+        isRefund: isRefund || isOutflow,
         sourceLabel: isRefund
           ? `Refund (${transactionDestination(item)})`
-          : itemSource.replaceAll("_", " "),
+          : isOutflow
+            ? `${String(item.journal_type ?? itemSource).toUpperCase()} (${transactionDestination(item)})`
+            : itemSource.replaceAll("_", " "),
         details: formatTransactionItems(item),
         performedBy: actorName(item, "performed"),
         approvedBy: actorName(item, "approved"),

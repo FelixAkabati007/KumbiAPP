@@ -804,7 +804,7 @@ export const roleDashboardConfig: Record<UserRole, RoleDashboardConfig> = {
     focus: "Review approved performance, reconcile payments, and prepare payroll decisions.",
     primaryAction: "Open finance",
     primaryHref: "/finance",
-    categories: ["finance", "gym"],
+    categories: ["finance", "events", "gym", "administration"],
     visibilityNote: "Financial data and approved performance inputs; no operational editing.",
   },
   staff: {
@@ -988,6 +988,7 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/orders": rolesWithAnySection("pos", "kitchen", "orderBoard", "guestFolio"),
   "/api/receipts": rolesWithAnySection("receipt", "pos", "finance", "guestFolio"),
   "/api/reports": rolesWithAnySection("reports"),
+  "/api/finance/overview": ["admin", "manager", "finance"],
   "/api/finance": rolesWithAnySection("finance"),
   "/api/expenses": rolesWithAnySection("finance"),
   "/api/payroll": ["admin", "manager", "finance"],

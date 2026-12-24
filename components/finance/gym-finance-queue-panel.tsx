@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Dumbbell, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
+import { canConfirmRefund } from "@/lib/roles";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -40,6 +42,8 @@ export function GymFinanceQueuePanel({
   onUpdated?: () => void;
   refreshKey?: number;
 }) {
+  const { user } = useAuth();
+  const canConfirmGymRefund = canConfirmRefund(user?.role);
   const { toast } = useToast();
   const [payments, setPayments] = useState<PendingGymPayment[]>([]);
   const [refunds, setRefunds] = useState<PendingGymRefund[]>([]);
@@ -280,21 +284,29 @@ export function GymFinanceQueuePanel({
                   <span className="font-semibold text-destructive">
                     GHS {Number(r.amount).toFixed(2)}
                   </span>
-                  <Button
-                    size="sm"
-                    disabled={busyId === r.id}
-                    onClick={() => void handleRefundAction(r.id, "approve")}
-                  >
-                    Approve Refund
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === r.id}
-                    onClick={() => void handleRefundAction(r.id, "reject")}
-                  >
-                    Reject
-                  </Button>
+                  {canConfirmGymRefund ? (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={busyId === r.id}
+                        onClick={() => void handleRefundAction(r.id, "approve")}
+                      >
+                        Approve Refund
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === r.id}
+                        onClick={() => void handleRefundAction(r.id, "reject")}
+                      >
+                        Reject
+                      </Button>
+                    </>
+                  ) : (
+                    <Badge variant="outline" className="text-xs">
+                      Awaiting Confirming Manager
+                    </Badge>
+                  )}
                 </div>
               </div>
             ))}
