@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/select";
 import { LogoDisplay } from "@/components/logo-display";
 import type { SalesData, OrderItem, RefundRequest } from "@/lib/types";
+import { useAuth } from "@/components/auth-provider";
 import { RoleGuard } from "@/components/role-guard";
 import { useSettings } from "@/components/settings-provider";
 import { calculateTaxes } from "@/lib/tax-calc";
@@ -83,7 +84,14 @@ interface Transaction {
 }
 
 function ReportsPage() {
+  const { user } = useAuth();
   const { settings: appSettings } = useSettings();
+  const scopedSource =
+    user?.role === "hotelManager"
+      ? "hotel"
+      : user?.role === "restaurantManager"
+        ? "restaurant"
+        : null;
   const [data, setData] = useState<SalesData[]>([]);
   const [refunds, setRefunds] = useState<RefundRequest[]>([]);
   const [dateFilter, setDateFilter] = useState<string>("today");
@@ -92,8 +100,9 @@ function ReportsPage() {
 
   const loadData = useCallback(async () => {
     try {
+      const activeSource = scopedSource ?? sourceFilter;
       const [txRes, refRes] = await Promise.all([
-        fetch(`/api/reports/sales${sourceFilter !== "all" ? `?source=${sourceFilter}` : ""}`),
+        fetch(`/api/reports/sales${activeSource !== "all" ? `?source=${activeSource}` : ""}`),
         fetch("/api/refunds"),
       ]);
 
@@ -189,7 +198,13 @@ function ReportsPage() {
       console.error("Failed to load data:", error);
       setData([]);
     }
-  }, [sourceFilter]);
+  }, [scopedSource, sourceFilter]);
+
+  useEffect(() => {
+    if (scopedSource && sourceFilter !== scopedSource) {
+      setSourceFilter(scopedSource);
+    }
+  }, [scopedSource, sourceFilter]);
 
   useEffect(() => {
     void loadData();
@@ -474,10 +489,24 @@ function ReportsPage() {
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
-            <Select value={sourceFilter} onValueChange={setSourceFilter}>
-  <SelectTrigger className="w-full sm:w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50"><SelectValue placeholder="Source" /></SelectTrigger>
-  <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700"><SelectItem value="all">All Sources</SelectItem><SelectItem value="hotel">Hotel Activity</SelectItem><SelectItem value="restaurant">Restaurant Sales</SelectItem><SelectItem value="event">Event Organization</SelectItem><SelectItem value="gym">Gym &amp; Fitness</SelectItem></SelectContent>
-  </Select>
+            <div className="flex flex-col gap-1 sm:w-48">
+              <Select
+                value={scopedSource ?? sourceFilter}
+                onValueChange={(value) => {
+                  if (!scopedSource) setSourceFilter(value);
+                }}
+                disabled={Boolean(scopedSource)}
+              >
+                <SelectTrigger className="w-full rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50"><SelectValue placeholder="Source" /></SelectTrigger>
+                <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700"><SelectItem value="all">All Sources</SelectItem><SelectItem value="hotel">Hotel Activity</SelectItem><SelectItem value="restaurant">Restaurant Sales</SelectItem><SelectItem value="event">Event Organization</SelectItem><SelectItem value="gym">Gym &amp; Fitness</SelectItem></SelectContent>
+              </Select>
+              {scopedSource && (
+                <span className="inline-flex items-center gap-1 px-2 text-[11px] font-medium text-orange-700 dark:text-orange-300">
+                  <ShieldCheck className="h-3 w-3" />
+                  {scopedSource === "hotel" ? "Scoped to Hotel Activity" : "Scoped to Restaurant Sales"}
+                </span>
+              )}
+            </div>
   <Select value={dateFilter} onValueChange={setDateFilter}>
               <SelectTrigger className="w-full sm:w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">
                 <SelectValue placeholder="Date range" />

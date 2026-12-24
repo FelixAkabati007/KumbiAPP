@@ -780,7 +780,7 @@ export const roleDashboardConfig: Record<UserRole, RoleDashboardConfig> = {
     focus: "Coordinate rooms, reservations, reception, housekeeping, and hotel performance.",
     primaryAction: "Open hotel operations",
     primaryHref: "/hotels/rooms",
-    categories: ["hotel", "technical", "gym"],
+    categories: ["hotel", "finance", "technical", "gym"],
     visibilityNote: "Hotel operations and approved workforce data only.",
   },
   restaurantManager: {
@@ -980,6 +980,7 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/admin/complimentary-authorizations": rolesWithAnySection("checkIn"),
   "/api/admin": ["admin"],
   "/api/manager": ["admin", "manager"],
+  "/api/hotel/overview": ["admin", "manager", "hotelManager"],
   "/api/restaurant": ["admin", "manager", "restaurantManager"],
   "/api/inventory": rolesWithAnySection("inventory"),
   "/api/menu": rolesWithAnySection("menu", "pos", "kitchen", "orderBoard"),

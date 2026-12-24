@@ -17,7 +17,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     const result = await transaction(async (client) => {
       const reservation = await client.query(
-        `SELECT r.id, r.reservation_number, r.status, r.room_id, rt.base_price, rt.name AS room_type_name,
+        `SELECT r.id, r.reservation_number, r.status, r.room_id, r.total_price, r.stay_type, r.check_in_date, r.check_out_date,
+           rt.base_price, rt.name AS room_type_name,
            concat_ws(' ', g.first_name, g.last_name) AS guest_name,
            EXISTS (
              SELECT 1 FROM complimentary_authorizations ca
@@ -64,7 +65,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         throw new Error("VIP_AUTHORIZATION_REQUIRED");
       }
 
-      const amount = Number(effectiveVip || method === "complimentary" ? 0 : booking.base_price || 0);
+      const nights =
+        booking.check_in_date && booking.check_out_date
+          ? Math.max(
+              1,
+              Math.round(
+                (new Date(booking.check_out_date).getTime() - new Date(booking.check_in_date).getTime()) /
+                  86400000,
+              ),
+            )
+          : 1;
+      const computedStayTotal =
+        booking.total_price != null && Number.isFinite(Number(booking.total_price))
+          ? Number(booking.total_price)
+          : Number(booking.base_price || 0) * nights;
+      const amount = Number(effectiveVip || method === "complimentary" ? 0 : computedStayTotal);
       const reference = `HOTEL-PRECHECKIN-${reservationId}`;
       const existing = await client.query(
         `SELECT id FROM transactions WHERE transaction_reference = $1 FOR UPDATE`,

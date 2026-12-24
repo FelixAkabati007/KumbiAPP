@@ -28,8 +28,35 @@ export async function POST(request: NextRequest, context: { params: Promise<{ re
       await client.query(`UPDATE rooms SET status = 'occupied', current_guest_id = (SELECT guest_id FROM reservations WHERE id = $1), updated_at = $3::timestamptz WHERE id = $2`, [reservationId, next.room_id, canonicalNow]);
       await client.query(`INSERT INTO reservation_room_changes (reservation_id, previous_room_type_id, new_room_type_id, previous_room_id, new_room_id, rate_difference, adjustment_type, reason, approval_status, changed_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'not_required',$9)`, [reservationId, current.room_type_id, next.id, current.room_id, next.room_id, difference, difference === 0 ? "same_price" : difference > 0 ? "upgrade" : "downgrade", parsed.data.reason, session.id]);
       if (difference !== 0) await client.query(`INSERT INTO guest_folio_items (reservation_id, folio_id, category, description, quantity, unit_amount, total_amount, source_type, created_by) SELECT $1, id, 'room', $2, 1, $3, $3, 'room_change', $4 FROM guest_folios WHERE reservation_id = $1`, [reservationId, `Room change adjustment: ${parsed.data.reason}`, difference, session.id]);
+      const folioSync = await client.query(
+        `UPDATE guest_folios gf
+         SET room_charge = COALESCE((SELECT SUM(total_amount) FROM guest_folio_items WHERE folio_id = gf.id AND category IN ('room', 'room_extension')), 0),
+             service_charges = COALESCE((SELECT SUM(total_amount) FROM guest_folio_items WHERE folio_id = gf.id AND category = 'service'), 0),
+             food_charges = COALESCE((SELECT SUM(total_amount) FROM guest_folio_items WHERE folio_id = gf.id AND category = 'food'), 0),
+             other_charges = COALESCE((SELECT SUM(total_amount) FROM guest_folio_items WHERE folio_id = gf.id AND category NOT IN ('room', 'room_extension', 'service', 'food')), 0),
+             total_charges = COALESCE((SELECT SUM(total_amount) FROM guest_folio_items WHERE folio_id = gf.id), 0),
+             balance = GREATEST(0, COALESCE((SELECT SUM(total_amount) FROM guest_folio_items WHERE folio_id = gf.id), 0) - COALESCE(gf.paid_amount, 0)),
+             last_updated = NOW()
+         WHERE gf.reservation_id = $1
+         RETURNING id, room_charge, total_charges, paid_amount, balance`,
+        [reservationId],
+      );
       await client.query(`INSERT INTO hotel_activity_ledger (event_type, entity_type, entity_id, reservation_id, guest_id, room_id, amount, description, metadata, created_at) SELECT 'room_changed','reservation',$1,$1,guest_id,$2,$3,$4,$5::jsonb,$6::timestamptz FROM reservations WHERE id = $1`, [reservationId, next.room_id, difference, "Room changed from checkout folio", JSON.stringify({ source: "hotel", reason: parsed.data.reason, newRoomTypeId: next.id }), canonicalNow]);
-      return { roomId: next.room_id, roomTypeId: next.id, rateDifference: difference };
+      const updatedFolio = folioSync.rows[0];
+      return {
+        roomId: next.room_id,
+        roomTypeId: next.id,
+        rateDifference: difference,
+        folio: updatedFolio
+          ? {
+              id: updatedFolio.id,
+              roomCharge: Number(updatedFolio.room_charge || 0),
+              totalCharges: Number(updatedFolio.total_charges || 0),
+              paidAmount: Number(updatedFolio.paid_amount || 0),
+              balance: Number(updatedFolio.balance || 0),
+            }
+          : null,
+      };
     });
     return NextResponse.json(result);
   } catch (error) {

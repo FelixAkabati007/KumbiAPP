@@ -49,7 +49,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
-import { hasPermission, type UserRole } from "@/lib/roles";
+import { canConfirmRefund, hasPermission, type UserRole } from "@/lib/roles";
 import type { TaxConfiguration } from "@/lib/settings";
 import { calculateTaxes, defaultTaxConfiguration } from "@/lib/tax-calc";
 
@@ -199,6 +199,7 @@ function GymWorkspace() {
   const userRole = (user?.role as UserRole) || "staff";
   const canManagePlans = hasPermission(userRole, "gymPricing");
   const canApproveFinance = ["admin", "finance", "manager"].includes(userRole);
+  const canConfirmGymRefund = canConfirmRefund(userRole);
 
   const [activeTab, setActiveTab] = useState("bookings");
   const [loading, setLoading] = useState(true);
@@ -1767,7 +1768,7 @@ function GymWorkspace() {
                           <span className="font-bold text-destructive">
                             GHS {Number(r.amount).toFixed(2)}
                           </span>
-                          {canApproveFinance && r.status === "pending_finance_approval" && (
+                          {canConfirmGymRefund && r.status === "pending_finance_approval" && (
                             <>
                               <Button
                                 size="sm"

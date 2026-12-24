@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LogoDisplay } from "@/components/logo-display";
 import { GmCommandOverview } from "@/components/dashboard/gm-command-overview";
+import { HotelManagerOverview } from "@/components/dashboard/hotel-manager-overview";
 import { RestaurantManagerOverview } from "@/components/dashboard/restaurant-manager-overview";
 import { useAuth } from "@/components/auth-provider";
 import { SignInForm } from "@/components/sign-in-form";
@@ -953,6 +954,7 @@ function DashboardContent() {
         )}
 
         {!attendanceRestricted && <GmCommandOverview userRole={userRole} />}
+        {!attendanceRestricted && <HotelManagerOverview userRole={userRole} />}
         {!attendanceRestricted && <RestaurantManagerOverview userRole={userRole} />}
 
         <div className="dashboard-category-grid responsive-grid">
