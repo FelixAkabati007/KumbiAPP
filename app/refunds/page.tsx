@@ -88,10 +88,24 @@ function RefundsPageContent() {
   const [isLoading, setIsLoading] = useState(false);
 
   // Filter states
+  const isRestaurantRefundScoped =
+    user?.role === "restaurantManager" || user?.role === "staff";
+  const isHotelRefundScoped =
+    user?.role === "hotelManager" || user?.role === "frontDesk";
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("all");
-  const [sourceFilter, setSourceFilter] = useState("all");
+  const [sourceFilter, setSourceFilter] = useState(
+    isRestaurantRefundScoped ? "restaurant" : isHotelRefundScoped ? "hotel" : "all",
+  );
+
+  useEffect(() => {
+    if (isRestaurantRefundScoped && sourceFilter !== "restaurant") {
+      setSourceFilter("restaurant");
+    } else if (isHotelRefundScoped && sourceFilter !== "hotel") {
+      setSourceFilter("hotel");
+    }
+  }, [isRestaurantRefundScoped, isHotelRefundScoped, sourceFilter]);
 
   // Dialog states
   const [refundDialogOpen, setRefundDialogOpen] = useState(false);
@@ -369,9 +383,16 @@ function RefundsPageContent() {
           </label>
           <select
             id="refund-source"
-            value={sourceFilter}
+            value={
+              isRestaurantRefundScoped
+                ? "restaurant"
+                : isHotelRefundScoped
+                  ? "hotel"
+                  : sourceFilter
+            }
+            disabled={isRestaurantRefundScoped || isHotelRefundScoped}
             onChange={(event) => setSourceFilter(event.target.value)}
-            className="rounded-xl border border-orange-200 bg-white/70 px-3 py-2 text-sm text-orange-900 dark:border-orange-700 dark:bg-gray-800/70 dark:text-orange-100"
+            className="rounded-xl border border-orange-200 bg-white/70 px-3 py-2 text-sm text-orange-900 disabled:opacity-70 dark:border-orange-700 dark:bg-gray-800/70 dark:text-orange-100"
           >
             <option value="all">All activity</option>
             <option value="hotel">Hotel activity</option>

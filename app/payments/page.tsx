@@ -141,12 +141,12 @@ function getStartOfWeekAccra(now: Date): string {
 
 export default function PaymentsPage() {
   const { user } = useAuth();
-  const isRestaurantScoped = user?.role === "restaurantFrontDesk";
+  const isRestaurantScoped = user?.role === "restaurantFrontDesk" || user?.role === "staff";
   const [data, setData] = useState<SalesData[]>([]);
   const [dateFilter, setDateFilter] = useState<string>("today");
   const [paymentFilter, setPaymentFilter] = useState<string>("all");
   const [sourceFilter, setSourceFilter] = useState<string>(
-    user?.role === "restaurantFrontDesk" ? "restaurant" : "all",
+    user?.role === "restaurantFrontDesk" || user?.role === "staff" ? "restaurant" : "all",
   );
   useEffect(() => {
     if (isRestaurantScoped && sourceFilter !== "restaurant") {

@@ -2,9 +2,18 @@ import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
 
+async function requireHotelActivityAccess() {
+  for (const section of ["reservations", "checkIn", "checkOut", "guestFolio", "finance"] as const) {
+    const auth = await requirePermission(section);
+    if (!auth.error) return auth;
+    if (auth.error.status === 401) return auth;
+  }
+  return requirePermission("reservations");
+}
+
 export async function POST(request: Request) {
   try {
-    const { error } = await requirePermission("payments");
+    const { error } = await requireHotelActivityAccess();
     if (error) return error;
     const body = await request.json();
     const { eventType, entityType, entityId, reservationId, guestId, roomId, amount = 0, currency = "GHS", description, metadata = {}, occurredAt, createdBy } = body;
@@ -23,7 +32,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    const { error } = await requirePermission("payments");
+    const { error } = await requireHotelActivityAccess();
     if (error) return error;
     const { searchParams } = new URL(request.url);
     const eventType = searchParams.get("eventType");

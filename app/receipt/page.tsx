@@ -97,7 +97,7 @@ function ReceiptContent() {
   });
   const [searchOrderNumber, setSearchOrderNumber] = useState("");
   const isFrontDeskOnly = user?.role === "frontDesk";
-  const isRestaurantOnly = ["restaurantFrontDesk", "waiterWaitress"].includes(user?.role || "");
+  const isRestaurantOnly = ["restaurantFrontDesk", "waiterWaitress", "staff"].includes(user?.role || "");
   const initialUrlSource = searchParams.get("source");
   const [receiptSource, setReceiptSource] = useState<"restaurant" | "hotel" | "event" | "gym">(
     isFrontDeskOnly

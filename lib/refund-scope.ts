@@ -75,7 +75,7 @@ export function isHotelRefundAllowedForRole(
     }
     return department === "hotel";
   }
-  if (role === "restaurantManager") {
+  if (role === "restaurantManager" || role === "staff") {
     return department === "restaurant";
   }
   return true;

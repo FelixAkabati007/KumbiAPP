@@ -15,7 +15,7 @@ import { DashboardPageShell } from "@/components/layout/dashboard-page-shell";
 import { useAuth } from "@/components/auth-provider";
 import { useOptionalRealtime } from "@/components/realtime-provider";
 import { RoleGuard } from "@/components/role-guard";
-import { ALL_USER_ROLES } from "@/lib/roles";
+import { ALL_USER_ROLES, managementRoles, type UserRole } from "@/lib/roles";
 
 type Staff = { staff_id: string; staff_name: string; department: string; points: string; events: number; last_activity: string | null };
 type Event = { id: string; points: string; source_type: string; completed_at: string; metadata: { reason?: string; category?: string } | null; staff_name: string; department: string };
@@ -38,7 +38,13 @@ export default function PerformancePage() {
   const { user } = useAuth();
   const realtime = useOptionalRealtime();
   const lastEvent = realtime?.lastEvent ?? null;
-  const canRecordManualPoints = Boolean(user && user.role !== "finance");
+  const isManagerial = Boolean(
+    user?.role && managementRoles.includes(user.role as UserRole),
+  );
+  const canRecordManualPoints = Boolean(isManagerial && user?.role !== "finance");
+  const canAccessFinance = Boolean(
+    user?.role && ["admin", "manager", "finance"].includes(user.role),
+  );
 
   const [data, setData] = useState<{ summary?: { staff_count: number; total_points: string; event_count: number }; staff: Staff[]; eligibleStaff: Staff[]; events: Event[]; scope: string }>({ staff: [], eligibleStaff: [], events: [], scope: "" });
   const [loading, setLoading] = useState(true);
@@ -56,11 +62,13 @@ export default function PerformancePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      await fetch("/api/performance", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "sync", from, to }),
-      }).catch(() => undefined);
+      if (isManagerial) {
+        await fetch("/api/performance", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "sync", from, to }),
+        }).catch(() => undefined);
+      }
 
       const response = await fetch(`/api/performance?from=${from}&to=${to}`, { cache: "no-store" });
       const result = await response.json();
@@ -75,7 +83,7 @@ export default function PerformancePage() {
     } finally {
       setLoading(false);
     }
-  }, [from, to, toast]);
+  }, [from, to, isManagerial, toast]);
 
   useEffect(() => {
     void load();
@@ -120,8 +128,8 @@ export default function PerformancePage() {
       eyebrow="Operations intelligence"
       title="Staff Performance"
       description="System-scored attendance, shift completion, POS service, kitchen production, and hotel task completion with an auditable manager review trail."
-      backHref="/finance"
-      backLabel="Back to Finance"
+      backHref={canAccessFinance ? "/finance" : "/"}
+      backLabel={canAccessFinance ? "Back to Finance" : "Back to Dashboard"}
       actions={
         <>
           <Button variant="outline" onClick={() => void load()} disabled={loading}>

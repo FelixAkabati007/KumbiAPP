@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { LogoDisplay } from "@/components/logo-display";
 import { useRealtime } from "@/components/realtime-provider";
+import { useAuth } from "@/components/auth-provider";
+import { managementRoles, type UserRole } from "@/lib/roles";
 import { FeaturePermissionsModal } from "@/components/attendance/feature-permissions-modal";
 import {
   BulkFeaturePermissions,
@@ -128,7 +130,11 @@ function formatLifecycleStatus(value?: string) {
 }
 
 export default function AttendancePage() {
+  const { user } = useAuth();
   const { lastEvent } = useRealtime();
+  const canReviewTeamAttendance = Boolean(
+    user?.role && managementRoles.includes(user.role as UserRole),
+  );
   const [record, setRecord] = useState<RecordRow | null>(null);
   const [canCheckIn, setCanCheckIn] = useState(true);
   const [manager, setManager] = useState<ManagerData | null>(null);
@@ -165,8 +171,10 @@ export default function AttendancePage() {
       setRecord(status?.record ?? null);
       setCanCheckIn(status?.canCheckIn !== false);
 
-      const review = await fetch("/api/v2/attendance/manager", { cache: "no-store" });
-      if (review.ok) {
+      const review = canReviewTeamAttendance
+        ? await fetch("/api/v2/attendance/manager", { cache: "no-store" })
+        : null;
+      if (review?.ok) {
         const managerJson = await review.json();
         setManager(managerJson);
 
@@ -204,7 +212,7 @@ export default function AttendancePage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canReviewTeamAttendance]);
 
   useEffect(() => {
     void load(false);

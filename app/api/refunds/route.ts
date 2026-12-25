@@ -36,7 +36,7 @@ export async function GET(request: Request) {
 
     if (searchParams.get("statsOnly") === "true") {
       const statsScopeClause =
-        session?.role === "restaurantManager"
+        session?.role === "restaurantManager" || session?.role === "staff"
           ? `WHERE (
               COALESCE(additionalnotes, '') ILIKE '%[FolioSource:hotel_folio_restaurant]%'
               OR (
@@ -91,7 +91,7 @@ export async function GET(request: Request) {
     const orderId = searchParams.get("orderId")?.trim() || undefined;
     const statusParam = searchParams.get("status")?.trim() || undefined;
     const sourceParam =
-      session?.role === "restaurantManager"
+      session?.role === "restaurantManager" || session?.role === "staff"
         ? "restaurant"
         : session?.role === "hotelManager" || session?.role === "frontDesk"
           ? "hotel"
@@ -294,7 +294,9 @@ export async function POST(request: Request) {
           ? "Front Desk can only submit hotel reservation or guest folio refunds."
           : session.role === "hotelManager"
             ? "Hotel Manager can only submit hotel reservation or guest folio refunds."
-            : "Restaurant Manager can only submit restaurant or guest-folio F&B refunds.";
+            : session.role === "staff"
+              ? "Service Staff can only submit restaurant refunds."
+              : "Restaurant Manager can only submit restaurant or guest-folio F&B refunds.";
       return NextResponse.json({ error: `Forbidden: ${roleLabel}` }, { status: 403 });
     }
 

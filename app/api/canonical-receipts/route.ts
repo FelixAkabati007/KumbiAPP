@@ -6,7 +6,7 @@ import { upsertCanonicalReceipt } from "@/lib/server/canonical-receipts-reposito
 
 function isRoleAllowedForReceiptSource(role: UserRole, source: string): boolean {
   if (isAdmin(role) || role === "manager" || hasPermission(role, "finance")) return true;
-  if (["waiterWaitress", "restaurantFrontDesk"].includes(role)) {
+  if (["waiterWaitress", "restaurantFrontDesk", "staff"].includes(role)) {
     return source === "restaurant";
   }
   switch (source) {

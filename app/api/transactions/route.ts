@@ -61,7 +61,9 @@ export async function GET(request: Request) {
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
     const source =
-      session?.role === "restaurantManager" || session?.role === "restaurantFrontDesk"
+      session?.role === "restaurantManager" ||
+      session?.role === "restaurantFrontDesk" ||
+      session?.role === "staff"
         ? "restaurant"
         : session?.role === "hotelManager" || session?.role === "frontDesk"
           ? "hotel"

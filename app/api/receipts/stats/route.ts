@@ -35,7 +35,7 @@ export async function GET() {
     );
     const present = new Set(tablesRes.rows.map((r) => String(r.table_name)));
 
-    const isRestaurantOnlyRole = ["restaurantFrontDesk", "waiterWaitress"].includes(role);
+    const isRestaurantOnlyRole = ["restaurantFrontDesk", "waiterWaitress", "staff"].includes(role);
     const unionBranches: string[] = [];
     if (present.has("hotel_receipts") && !isRestaurantOnlyRole) {
       unionBranches.push(`

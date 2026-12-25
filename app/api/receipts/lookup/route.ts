@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const isRestaurantOnlyRole = ["restaurantFrontDesk", "waiterWaitress"].includes(role);
+  const isRestaurantOnlyRole = ["restaurantFrontDesk", "waiterWaitress", "staff"].includes(role);
   const isHotelOnlyRole = role === "frontDesk";
 
   const { searchParams } = new URL(request.url);

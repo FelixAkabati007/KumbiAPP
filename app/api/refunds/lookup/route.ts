@@ -1,12 +1,28 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
+import { isHotelRefundAllowedForRole } from "@/lib/refund-scope";
 
 export const dynamic = "force-dynamic";
 
+function filterRowsForCallerRole(
+  role: string | null | undefined,
+  rows: Array<{ transaction_id?: string; metadata?: Record<string, unknown> }>,
+) {
+  return rows.filter((row) => {
+    const meta = row.metadata ?? {};
+    return isHotelRefundAllowedForRole(role, {
+      orderNumber: typeof meta.orderNumber === "string" ? meta.orderNumber : String(row.transaction_id ?? ""),
+      transactionId: typeof row.transaction_id === "string" ? row.transaction_id : null,
+      source: typeof meta.source === "string" ? meta.source : null,
+      reservationId: typeof meta.reservationId === "string" ? meta.reservationId : null,
+    });
+  });
+}
+
 export async function GET(request: Request) {
   try {
-    const { error } = await requirePermission("refunds");
+    const { session, error } = await requirePermission("refunds");
     if (error) return error;
 
     const { searchParams } = new URL(request.url);
@@ -50,7 +66,14 @@ export async function GET(request: Request) {
     );
 
     if (ledgerRes.rows.length > 0) {
-      return NextResponse.json(ledgerRes.rows);
+      const scopedRows = filterRowsForCallerRole(session.role, ledgerRes.rows);
+      if (scopedRows.length === 0) {
+        return NextResponse.json(
+          { error: "Forbidden: your role cannot look up refunds for another department." },
+          { status: 403 },
+        );
+      }
+      return NextResponse.json(scopedRows);
     }
 
     const fallbackRes = await query(
@@ -80,7 +103,18 @@ export async function GET(request: Request) {
       [orderNumber],
     ).catch(() => ({ rows: [] }));
 
-    return NextResponse.json(fallbackRes.rows);
+    if (fallbackRes.rows.length > 0) {
+      const scopedFallback = filterRowsForCallerRole(session.role, fallbackRes.rows);
+      if (scopedFallback.length === 0) {
+        return NextResponse.json(
+          { error: "Forbidden: your role cannot look up refunds for another department." },
+          { status: 403 },
+        );
+      }
+      return NextResponse.json(scopedFallback);
+    }
+
+    return NextResponse.json([]);
   } catch (error) {
     console.error("Failed to lookup refund payment:", error);
     return NextResponse.json(

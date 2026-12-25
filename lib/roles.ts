@@ -351,6 +351,8 @@ export const roleCapabilities: Record<
   },
   staff: {
     pos: { view: true, create: true, edit: true, delete: false, manage: false },
+    orderBoard: { view: true, create: false, edit: true, delete: false, manage: false },
+    payments: { view: true, create: true, edit: false, delete: false, manage: false },
     receipt: {
       view: true,
       create: true,
