@@ -36,6 +36,32 @@ export async function PATCH(
           : undefined;
     const rawEstimatedCost = body.estimatedCost;
     const rawApprovedBudget = body.approvedBudget;
+    const canManageMaintenanceTickets = [
+      "admin",
+      "manager",
+      "operationsManager",
+      "hotelManager",
+    ].includes(session.role);
+
+    if (!canManageMaintenanceTickets) {
+      if (
+        status !== undefined ||
+        assignedTo !== undefined ||
+        severity !== undefined ||
+        verifyCompletion ||
+        completionProofUrl !== undefined ||
+        rawEstimatedCost !== undefined ||
+        rawApprovedBudget !== undefined
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "Only Operations, Hotel, General Manager, or Admin can change maintenance ticket status, assignments, budgets, or verification.",
+          },
+          { status: 403 },
+        );
+      }
+    }
 
     const txOutcome = await transaction(async (client) => {
       const existingRes = await client.query<{
@@ -51,6 +77,16 @@ export async function PATCH(
       const existing = existingRes.rows[0];
       if (!existing) {
         return { kind: "not_found" as const };
+      }
+      if (
+        !canManageMaintenanceTickets &&
+        existing.created_by !== session.id &&
+        existing.assigned_to !== session.id
+      ) {
+        return {
+          kind: "forbidden" as const,
+          error: "You can only add follow-up notes on maintenance tickets you reported or are assigned to.",
+        };
       }
 
       const expSummaryRes = await client.query<{

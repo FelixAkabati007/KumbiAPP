@@ -41,6 +41,7 @@ export type DeductSuppliesOptions = {
   reason: string;
   lines: SupplyDeductionLineInput[];
   allowedScopes?: InventoryDepartmentScope[];
+  allowedCategories?: string[];
   roomId?: string | null;
   roomNumber?: string | null;
   taskId?: string | null;
@@ -130,6 +131,18 @@ export async function deductInventorySupplyLines(
         "SCOPE_FORBIDDEN",
         `"${item.name}" is scoped to ${itemScope} and cannot be deducted from this workspace.`,
       );
+    }
+
+    if (opts.allowedCategories && opts.allowedCategories.length > 0) {
+      const itemCategory = String(item.category || "").trim().toLowerCase();
+      const allowedLower = opts.allowedCategories.map((c) => c.trim().toLowerCase());
+      if (!allowedLower.includes(itemCategory)) {
+        throw new SupplyDeductionError(
+          403,
+          "CATEGORY_FORBIDDEN",
+          `"${item.name}" (${item.category || "uncategorized"}) cannot be deducted from this workspace.`,
+        );
+      }
     }
 
     const stockUnit = String(item.unit || "unit").trim();

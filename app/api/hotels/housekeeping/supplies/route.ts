@@ -180,6 +180,7 @@ export async function POST(request: NextRequest) {
             : "Housekeeping shift supply consumption"),
         lines: data.items,
         allowedScopes: ["housekeeping", "hotel", "shared"],
+        allowedCategories: ["supply"],
         roomId: resolvedRoomId,
         roomNumber: resolvedRoomNumber,
         taskId: data.taskId ?? null,

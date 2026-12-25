@@ -91,9 +91,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const task = await transaction(async (client) => {
-      const roomResult = await client.query(
-        `SELECT id, status FROM rooms WHERE id = $1 AND is_active = true FOR UPDATE`,
+    const { roomNumber: createdRoomNumber, task } = await transaction(async (client) => {
+      const roomResult = await client.query<{ id: string; status: string; room_number: string }>(
+        `SELECT id, status, room_number FROM rooms WHERE id = $1 AND is_active = true FOR UPDATE`,
         [roomId],
       );
       if (roomResult.rows[0]?.status !== "dirty") {
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
       }
 
       const activeTaskResult = await client.query(
-        `SELECT id FROM housekeeping_tasks WHERE room_id = $1 AND task_type = 'cleaning' AND status IN ('pending', 'in_progress') LIMIT 1`,
+        `SELECT id FROM housekeeping_tasks WHERE room_id = $1 AND task_type IN ('cleaning', 'room_cleaning', 'turnover', 'deep_cleaning') AND status IN ('pending', 'in_progress') LIMIT 1`,
         [roomId],
       );
       if (activeTaskResult.rowCount) {
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
          RETURNING *`,
         [roomId, taskType, priority || "normal", assignedTo || null, notes || null],
       );
-      return result.rows[0];
+      return { roomNumber: roomResult.rows[0].room_number || String(roomId), task: result.rows[0] };
     });
     const taskDedupeKey = `housekeeping_task:${String(task?.id ?? roomId)}`;
     await query(
@@ -135,12 +135,12 @@ export async function POST(request: NextRequest) {
              AND n.metadata->>'dedupeKey' = $7::text
          )`,
       [
-        `New cleaning task for room ${roomId}`,
-        `${priority || "normal"} priority ${taskType} task assigned for housekeeping.`,
+        `New cleaning task for Room ${createdRoomNumber}`,
+        `${priority || "normal"} priority ${taskType.replace(/_/g, " ")} task assigned for Room ${createdRoomNumber}.`,
         "housekeeping",
         session.id,
         assignedTo || null,
-        JSON.stringify({ dedupeKey: taskDedupeKey, roomId, taskId: task?.id ?? null }),
+        JSON.stringify({ dedupeKey: taskDedupeKey, roomId, roomNumber: createdRoomNumber, taskId: task?.id ?? null }),
         taskDedupeKey,
       ],
     );

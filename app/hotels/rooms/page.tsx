@@ -69,6 +69,7 @@ const getStatusColor = (status: string) => {
 function RoomsPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const isHousekeeping = user?.role === "housekeeping";
   const canManageRoomCatalogue = ["admin", "manager", "hotelManager"].includes(user?.role || "");
   const canAccessReservations = Boolean(user && hasPermission(user.role as UserRole, "reservations"));
   const canAccessCheckIn = Boolean(user && hasPermission(user.role as UserRole, "checkIn"));
@@ -406,9 +407,9 @@ function RoomsPage() {
                     <th className="text-left py-2 px-4">Type</th>
                     <th className="text-left py-2 px-4">Building</th>
                     <th className="text-left py-2 px-4">Floor</th>
-                    <th className="text-left py-2 px-4">Price</th>
+                    {!isHousekeeping && <th className="text-left py-2 px-4">Price</th>}
                     <th className="text-left py-2 px-4">Status</th>
-                    <th className="text-left py-2 px-4">Guest / Stay</th>
+                    {!isHousekeeping && <th className="text-left py-2 px-4">Guest / Stay</th>}
                     <th className="text-left py-2 px-4">Housekeeper</th>
                     <th className="text-left py-2 px-4">Actions</th>
                   </tr>
@@ -439,24 +440,28 @@ function RoomsPage() {
                       <td className="py-2 px-4">{room.room_type_name}</td>
                       <td className="py-2 px-4">{room.building}</td>
                       <td className="py-2 px-4">{room.floor}</td>
-                      <td className="py-2 px-4 font-medium">GHS {parseFloat(String(room.price || room.base_price || 0)).toFixed(2)}</td>
+                      {!isHousekeeping && (
+                        <td className="py-2 px-4 font-medium">GHS {parseFloat(String(room.price || room.base_price || 0)).toFixed(2)}</td>
+                      )}
                       <td className="py-2 px-4">
                         <span className={`inline-block px-3 py-1 rounded-full text-xs font-medium ${getStatusColor(room.status)}`}>
                           {room.status.replace("_", " ")}
                         </span>
                       </td>
-                      <td className="py-2 px-4 min-w-48">
-                        <div className="font-medium">
-                          {room.guest_first_name
-                            ? `${room.guest_first_name} ${room.guest_last_name ?? ""}`
-                            : "—"}
-                        </div>
-                        {room.check_in_date && room.check_out_date && (
-                          <div className="text-xs text-muted-foreground">
-                            {room.check_in_date} → {room.check_out_date}
+                      {!isHousekeeping && (
+                        <td className="py-2 px-4 min-w-48">
+                          <div className="font-medium">
+                            {room.guest_first_name
+                              ? `${room.guest_first_name} ${room.guest_last_name ?? ""}`
+                              : "—"}
                           </div>
-                        )}
-                      </td>
+                          {room.check_in_date && room.check_out_date && (
+                            <div className="text-xs text-muted-foreground">
+                              {room.check_in_date} → {room.check_out_date}
+                            </div>
+                          )}
+                        </td>
+                      )}
                       <td className="py-2 px-4">
                         {room.assigned_housekeeper_name || "—"}
                       </td>
@@ -779,7 +784,12 @@ function RoomsPage() {
                   onChange={(e) => setFormData({ ...formData, status: e.target.value })}
                   className="w-full px-3 py-2 border-2 border-orange-200 rounded-lg dark:bg-gray-700 dark:border-orange-700 focus:border-orange-500 focus:outline-none bg-white text-gray-900 dark:text-white"
                 >
-                  <option value="available">Available</option>
+                  <option
+                    value="available"
+                    disabled={isHousekeeping && ["maintenance", "out_of_order"].includes(editingRoom?.status || "")}
+                  >
+                    Available
+                  </option>
                   <option value="dirty">Dirty</option>
                   <option value="cleaning">Cleaning</option>
                   <option value="maintenance">Maintenance</option>

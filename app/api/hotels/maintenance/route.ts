@@ -311,12 +311,18 @@ export async function POST(request: NextRequest) {
         roomNumberLabel = roomLookup.rows[0]?.room_number || null;
       }
 
+      const initialApprovedBudget = ["admin", "manager", "operationsManager", "hotelManager"].includes(
+        session.role,
+      )
+        ? estimatedCost
+        : null;
+
       const result = await client.query(
         `
         INSERT INTO maintenance_tickets (
           ticket_number, room_id, issue_description, severity, assigned_to, notes, created_by, estimated_cost, approved_budget
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING *
         `,
         [
@@ -328,6 +334,7 @@ export async function POST(request: NextRequest) {
           notes,
           session.id,
           estimatedCost,
+          initialApprovedBudget,
         ],
       );
 

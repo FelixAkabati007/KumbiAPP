@@ -8,7 +8,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { error } = await requirePermission("rooms");
+    const { session, error } = await requirePermission("rooms");
     if (error) return error;
 
     const { id } = await context.params;
@@ -37,7 +37,11 @@ export async function GET(
       return NextResponse.json({ error: "Room not found" }, { status: 404 });
     }
 
-    return NextResponse.json(result.rows[0]);
+    const row = result.rows[0];
+    if (session.role === "housekeeping") {
+      return NextResponse.json({ ...row, base_price: null, price: null });
+    }
+    return NextResponse.json(row);
   } catch (error) {
     console.error("Error fetching room:", error);
     return NextResponse.json(
@@ -73,6 +77,69 @@ export async function PATCH(
         { error: "Only Admins, General Managers, or Hotel Managers can modify room pricing or structural details." },
         { status: 403 },
       );
+    }
+
+    if (
+      currentGuestId !== undefined &&
+      !["admin", "manager", "hotelManager", "frontDesk"].includes(session.role)
+    ) {
+      return NextResponse.json(
+        { error: "Only Front Desk or Hotel Management can assign or clear room guests." },
+        { status: 403 },
+      );
+    }
+
+    if (session.role === "housekeeping" && status) {
+      const currentRoomRes = await query<{ status: string }>(
+        `SELECT status FROM rooms WHERE id = $1 AND COALESCE(is_active, true) = true LIMIT 1`,
+        [id],
+      );
+      const currentStatus = currentRoomRes.rows[0]?.status;
+      if (!currentStatus) {
+        return NextResponse.json({ error: "Room not found" }, { status: 404 });
+      }
+      if (currentStatus === "occupied" || status === "occupied") {
+        return NextResponse.json(
+          { error: "Occupied rooms can only be updated by Front Desk or Hotel Management." },
+          { status: 409 },
+        );
+      }
+      if (["maintenance", "out_of_order"].includes(currentStatus) && status === "available") {
+        return NextResponse.json(
+          { error: "Rooms under maintenance must be cleared after Maintenance/Operations resolves the ticket." },
+          { status: 403 },
+        );
+      }
+      if (status === "available" && ["dirty", "cleaning"].includes(currentStatus)) {
+        const advRes = await query<{ enabled: boolean }>(
+          `SELECT enabled FROM public.feature_toggles WHERE key = 'housekeeping_advanced' LIMIT 1`,
+        ).catch(() => ({ rows: [] as Array<{ enabled: boolean }> }));
+        if (advRes.rows[0]?.enabled === true) {
+          const activeTaskRes = await query<{ id: string; logged_cnt: number }>(
+            `SELECT ht.id, COALESCE((
+               SELECT COUNT(*)::int FROM public.inventory_movements im
+               WHERE im.source_type = 'housekeeping_usage'
+                 AND (im.source_id = ('hk-task:' || ht.id::text) OR im.metadata->>'taskId' = ht.id::text)
+             ), 0) AS logged_cnt
+             FROM public.housekeeping_tasks ht
+             WHERE ht.room_id = $1::uuid AND ht.status IN ('pending', 'in_progress')
+             ORDER BY ht.created_at DESC
+             LIMIT 1`,
+            [id],
+          );
+          const activeTask = activeTaskRes.rows[0];
+          if (!activeTask || activeTask.logged_cnt === 0) {
+            return NextResponse.json(
+              {
+                error:
+                  "Advanced Housekeeping requires deducting room supplies and completing the Housekeeping task before releasing this room as available.",
+                code: "SUPPLIES_REQUIRED",
+              },
+              { status: 409 },
+            );
+          }
+        }
+      }
     }
 
     let sql = `UPDATE rooms SET updated_at = NOW()`;

@@ -83,10 +83,24 @@ async function ensureRoomsExist() {
   }
 }
 
+function sanitizeRoomsForRole<T extends Record<string, unknown>>(rows: T[], role: string): T[] {
+  if (role !== "housekeeping") return rows;
+  return rows.map((row) => ({
+    ...row,
+    base_price: null,
+    price: null,
+    current_guest_id: null,
+    guest_first_name: null,
+    guest_last_name: null,
+    check_in_date: null,
+    check_out_date: null,
+  }));
+}
+
 // Get all rooms with optional filtering
 export async function GET(request: NextRequest) {
   try {
-    const { error } = await requirePermission("rooms");
+    const { session, error } = await requirePermission("rooms");
     if (error) return error;
 
     await ensureRoomsExist();
@@ -159,7 +173,7 @@ export async function GET(request: NextRequest) {
 
     try {
       const result = await query(sql, params);
-      return NextResponse.json(result.rows, {
+      return NextResponse.json(sanitizeRoomsForRole(result.rows, session.role), {
         headers: { "Cache-Control": "no-store, no-cache, must-revalidate" },
       });
     } catch (primaryQueryError) {
@@ -176,7 +190,7 @@ export async function GET(request: NextRequest) {
          WHERE COALESCE(r.is_active, true) = true
          ORDER BY r.floor ASC NULLS LAST, r.room_number ASC`,
       );
-      return NextResponse.json(fallbackResult.rows, {
+      return NextResponse.json(sanitizeRoomsForRole(fallbackResult.rows, session.role), {
         headers: { "Cache-Control": "no-store, no-cache, must-revalidate" },
       });
     }

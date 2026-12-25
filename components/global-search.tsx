@@ -47,7 +47,7 @@ export function GlobalSearch({ role }: { role?: string | null }) {
   const destinationsList = useMemo(() => {
     const maintenanceHref = rolePermissions[userRole]?.operations
       ? "/hotels/maintenance"
-      : "/hotels/housekeeping";
+      : "/hotels/housekeeping?tab=maintenance";
     const hasFullMenuAccess = Boolean(rolePermissions[userRole]?.menu);
     return destinations.map((item) => {
       if (item.section === "maintenance") {

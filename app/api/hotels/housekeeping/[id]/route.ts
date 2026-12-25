@@ -93,6 +93,7 @@ export async function PATCH(
                 : "Housekeeping task completion supplies",
               lines: inlineSupplies,
               allowedScopes: ["housekeeping", "hotel", "shared"],
+              allowedCategories: ["supply"],
               roomId: metaRow?.room_id ?? null,
               roomNumber: metaRow?.room_number ?? null,
               taskId: id,
@@ -142,22 +143,41 @@ export async function PATCH(
         sql += `, priority = $${values.length}`;
       }
 
-      if (status === "completed" && assignedTo === undefined && /^[0-9a-f-]{36}$/i.test(auth.session.id)) {
+      if ((status === "in_progress" || status === "completed") && assignedTo === undefined && /^[0-9a-f-]{36}$/i.test(auth.session.id)) {
         values.push(auth.session.id);
         sql += `, assigned_to = COALESCE(assigned_to, $${values.length}::uuid)`;
       }
 
       values.push(id);
-      sql += ` WHERE id = $${values.length} RETURNING *`;
+      if (isHousekeepingOnly && /^[0-9a-f-]{36}$/i.test(auth.session.id)) {
+        values.push(auth.session.id);
+        sql += ` WHERE id = $${values.length - 1} AND (assigned_to IS NULL OR assigned_to = $${values.length}::uuid) RETURNING *`;
+      } else {
+        sql += ` WHERE id = $${values.length} RETURNING *`;
+      }
 
       const result = await client.query(sql, values);
       if (result.rows.length === 0) {
+        if (isHousekeepingOnly && /^[0-9a-f-]{36}$/i.test(auth.session.id)) {
+          const ownerCheck = await client.query<{ assigned_to: string | null }>(
+            `SELECT assigned_to FROM housekeeping_tasks WHERE id = $1 LIMIT 1`,
+            [id],
+          );
+          if (ownerCheck.rows[0]?.assigned_to && ownerCheck.rows[0].assigned_to !== auth.session.id) {
+            throw new SupplyDeductionError(
+              403,
+              "TASK_ASSIGNED_TO_OTHER",
+              "This task is assigned to another housekeeper. Ask a manager to reassign it.",
+            );
+          }
+        }
         throw new SupplyDeductionError(404, "TASK_NOT_FOUND", "Housekeeping task not found");
       }
 
       const updated = result.rows[0];
+      const cleaningTypes = new Set(["cleaning", "room_cleaning", "turnover", "deep_cleaning"]);
 
-      if (status === "completed" && updated.task_type === "cleaning" && updated.room_id) {
+      if (status === "completed" && cleaningTypes.has(String(updated.task_type || "cleaning")) && updated.room_id) {
         await client.query(
           `UPDATE rooms
            SET status = 'available', current_guest_id = NULL, updated_at = NOW()

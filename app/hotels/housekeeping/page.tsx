@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -22,7 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Plus, CheckCircle2, ArrowLeft, SprayCan, PackageMinus } from "lucide-react";
+import { Plus, CheckCircle2, ArrowLeft, SprayCan, PackageMinus, Play, Wrench, Home } from "lucide-react";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
@@ -36,6 +37,7 @@ interface HousekeepingTask {
   task_type: string;
   status: string;
   priority: string;
+  assigned_to?: string | null;
   assigned_to_name?: string;
   supplies_logged_count?: number;
   notes?: string;
@@ -79,21 +81,42 @@ function readTaskNotes(notes?: string) {
 
 function HousekeepingPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const isHousekeeping = user?.role === "housekeeping";
+  const canManageMaintenanceTickets = [
+    "admin",
+    "manager",
+    "operationsManager",
+    "hotelManager",
+  ].includes(user?.role || "");
   const [tasks, setTasks] = useState<HousekeepingTask[]>([]);
+  const [taskViewFilter, setTaskViewFilter] = useState<"active" | "mine" | "completed">("active");
   const [loading, setLoading] = useState(true);
   const [rooms, setRooms] = useState<RoomOption[]>([]);
   const [staff, setStaff] = useState<HousekeepingStaff[]>([]);
   const [advancedMode, setAdvancedMode] = useState(false);
   const [selectedTaskForSupplies, setSelectedTaskForSupplies] = useState<HousekeepingTask | null>(null);
   const [completeTaskAfterDeduct, setCompleteTaskAfterDeduct] = useState(false);
-  const [activeHkTab, setActiveHkTab] = useState("cleaning");
+  const initialTabParam = searchParams.get("tab");
+  const [activeHkTab, setActiveHkTab] = useState(
+    initialTabParam === "maintenance"
+      ? "maintenance"
+      : initialTabParam === "supplies"
+        ? "supplies"
+        : "cleaning",
+  );
+  useEffect(() => {
+    const requestedTab = searchParams.get("tab");
+    if (requestedTab === "maintenance" || requestedTab === "supplies" || requestedTab === "cleaning") {
+      setActiveHkTab(requestedTab);
+    }
+  }, [searchParams]);
   const [showNewTaskDialog, setShowNewTaskDialog] = useState(false);
   const [savingTask, setSavingTask] = useState(false);
   const [formData, setFormData] = useState({
     roomNumber: "",
-    taskType: "cleaning",
+    taskType: "room_cleaning",
     priority: "normal",
     assignedTo: "",
     shiftStart: new Date().toISOString().slice(0, 10),
@@ -118,7 +141,7 @@ function HousekeepingPage() {
 
   const fetchTasks = async () => {
     try {
-      const response = await fetch("/api/hotels/housekeeping", { cache: "no-store" });
+      const response = await fetch("/api/hotels/housekeeping?includeCompleted=true", { cache: "no-store" });
       if (!response.ok) throw new Error("Failed to fetch housekeeping tasks");
       const data = await response.json();
       setTasks(data);
@@ -270,6 +293,41 @@ function HousekeepingPage() {
     resolved: tickets.filter((t) => t.status === "resolved").length,
   };
 
+  const visibleTasks = tasks.filter((t) => {
+    if (taskViewFilter === "completed") return t.status === "completed";
+    if (taskViewFilter === "mine") {
+      return t.status !== "completed" && (!t.assigned_to || t.assigned_to === user?.id);
+    }
+    return t.status !== "completed";
+  });
+
+  const isLockedToOtherHousekeeper = (task: HousekeepingTask) =>
+    isHousekeeping && Boolean(task.assigned_to && task.assigned_to !== user?.id);
+
+  const handleStartTask = async (task: HousekeepingTask) => {
+    try {
+      const response = await fetch(`/api/hotels/housekeeping/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "in_progress" }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(payload?.error || "Failed to start task");
+      }
+      toast({ title: `Started cleaning Room ${task.room_number}` });
+      window.dispatchEvent(new Event("housekeepingUpdated"));
+      window.dispatchEvent(new Event("roomStatusUpdated"));
+      await fetchTasks();
+    } catch (error) {
+      toast({
+        title: "Action failed",
+        description: error instanceof Error ? error.message : "Failed to start task",
+        variant: "destructive",
+      });
+    }
+  };
+
   const handleCreateTask = async () => {
     if (!formData.roomNumber || !formData.taskType) {
       toast({
@@ -309,7 +367,8 @@ function HousekeepingPage() {
         }),
       });
 
-      if (!response.ok) throw new Error("Failed to create task");
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || "Failed to create task");
 
       toast({
         title: "Success",
@@ -318,13 +377,13 @@ function HousekeepingPage() {
       window.dispatchEvent(new Event("housekeepingUpdated"));
       window.dispatchEvent(new Event("roomStatusUpdated"));
       setShowNewTaskDialog(false);
-      setFormData({ roomNumber: "", taskType: "cleaning", priority: "normal", assignedTo: "", shiftStart: new Date().toISOString().slice(0, 10), shiftEnd: new Date().toISOString().slice(0, 10), shiftLabel: "Day shift", notes: "" });
+      setFormData({ roomNumber: "", taskType: "room_cleaning", priority: "normal", assignedTo: "", shiftStart: new Date().toISOString().slice(0, 10), shiftEnd: new Date().toISOString().slice(0, 10), shiftLabel: "Day shift", notes: "" });
       await fetchTasks();
     } catch (error) {
       console.error("Error creating housekeeping task:", error);
       toast({
         title: "Error",
-        description: "Failed to create housekeeping task",
+        description: error instanceof Error ? error.message : "Failed to create housekeeping task",
         variant: "destructive",
       });
     } finally {
@@ -376,14 +435,15 @@ function HousekeepingPage() {
     if (!ticketForm.roomNumber || !ticketForm.issueDescription) {
       toast({
         title: "Error",
-        description: "Please fill in room number and issue description",
+        description: "Please select a room/facility area and describe the issue",
         variant: "destructive",
       });
       return;
     }
 
-    const roomId = findRoomId(ticketForm.roomNumber);
-    if (!roomId) {
+    const isSharedArea = ticketForm.roomNumber === "__SHARED__";
+    const roomId = isSharedArea ? null : findRoomId(ticketForm.roomNumber);
+    if (!isSharedArea && !roomId) {
       toast({
         title: "Room not found",
         description: `No room with number "${ticketForm.roomNumber}" exists.`,
@@ -405,11 +465,14 @@ function HousekeepingPage() {
         }),
       });
 
-      if (!response.ok) throw new Error("Failed to create ticket");
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || "Failed to create ticket");
 
       toast({
         title: "Success",
-        description: `Maintenance ticket created for Room ${ticketForm.roomNumber}`,
+        description: isSharedArea
+          ? "Shared facility maintenance ticket created"
+          : `Maintenance ticket created for Room ${ticketForm.roomNumber}`,
       });
       setShowNewTicketDialog(false);
       setTicketForm({ roomNumber: "", issueDescription: "", severity: "normal", notes: "" });
@@ -418,7 +481,7 @@ function HousekeepingPage() {
       console.error("Error creating maintenance ticket:", error);
       toast({
         title: "Error",
-        description: "Failed to create maintenance ticket",
+        description: error instanceof Error ? error.message : "Failed to create maintenance ticket",
         variant: "destructive",
       });
     } finally {
@@ -433,14 +496,15 @@ function HousekeepingPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: "resolved" }),
       });
-      if (!response.ok) throw new Error("Failed to update ticket");
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || "Failed to update ticket");
       toast({ title: "Ticket marked as resolved" });
       await fetchTickets();
     } catch (error) {
       console.error("Error updating ticket:", error);
       toast({
         title: "Error",
-        description: "Failed to update ticket",
+        description: error instanceof Error ? error.message : "Failed to update ticket",
         variant: "destructive",
       });
     }
@@ -472,6 +536,12 @@ function HousekeepingPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline" size="sm" className="rounded-full border-orange-200 dark:border-orange-700 text-xs">
+            <Link href="/hotels/rooms">
+              <Home className="mr-1.5 h-3.5 w-3.5 text-orange-600" />
+              Room Status
+            </Link>
+          </Button>
           <PropertyClock compact />
           <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
         </div>
@@ -482,7 +552,7 @@ function HousekeepingPage() {
       {!advancedMode && <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">Simplified housekeeping operations active. Staff can mark room tasks done directly without logging supplies. Switch to Advanced Housekeeping in Settings → Operations when supply deduction is required.</div>}
       {advancedMode && <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">Advanced housekeeping operations active: staff must deduct room supplies used before marking a task done.</div>}
   <Tabs value={activeHkTab} onValueChange={setActiveHkTab} className="space-y-4">
-        <TabsList className="flex w-full gap-1 overflow-x-auto sm:grid sm:grid-cols-2">
+        <TabsList className="flex w-full gap-1 overflow-x-auto sm:grid sm:grid-cols-3">
           <TabsTrigger value="cleaning">
             <SprayCan className="h-4 w-4 shrink-0 sm:mr-2" />
             <span className="sm:hidden">Cleaning</span><span className="hidden sm:inline">Cleaning Tasks</span>
@@ -493,6 +563,10 @@ function HousekeepingPage() {
               <span className="sm:hidden">Supplies</span><span className="hidden sm:inline">Room Supplies &amp; Kits</span>
             </TabsTrigger>
           )}
+          <TabsTrigger value="maintenance">
+            <Wrench className="h-4 w-4 shrink-0 sm:mr-2" />
+            <span className="sm:hidden">Repairs</span><span className="hidden sm:inline">Maintenance Reports</span>
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="cleaning" className="space-y-4">
@@ -536,9 +610,31 @@ function HousekeepingPage() {
           </div>
 
           <Card className="bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border-orange-200 dark:border-orange-700 rounded-3xl">
-            <CardHeader className="p-4 sm:p-6">
-              <CardTitle className="text-lg sm:text-xl">Housekeeping Tasks</CardTitle>
-              <CardDescription>Room cleaning tasks</CardDescription>
+            <CardHeader className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+              <div>
+                <CardTitle className="text-lg sm:text-xl">Housekeeping Tasks</CardTitle>
+                <CardDescription>Room cleaning tasks and status progression</CardDescription>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter housekeeping tasks">
+                {(
+                  [
+                    { id: "active", label: `Active (${taskStats.pending + taskStats.inProgress})` },
+                    ...(isHousekeeping ? [{ id: "mine", label: "My Tasks" }] : []),
+                    { id: "completed", label: `Completed (${taskStats.completed})` },
+                  ] as const
+                ).map((tab) => (
+                  <Button
+                    key={tab.id}
+                    type="button"
+                    size="sm"
+                    variant={taskViewFilter === tab.id ? "default" : "outline"}
+                    className="h-8 rounded-full text-xs"
+                    onClick={() => setTaskViewFilter(tab.id as "active" | "mine" | "completed")}
+                  >
+                    {tab.label}
+                  </Button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent>
               {loading ? (
@@ -547,14 +643,16 @@ function HousekeepingPage() {
                     <Skeleton key={i} className="h-12 w-full" />
                   ))}
                 </div>
-              ) : tasks.length === 0 ? (
+              ) : visibleTasks.length === 0 ? (
                 <div className="text-center py-8 text-muted-foreground">
-                  No housekeeping tasks
+                  No housekeeping tasks in this view
                 </div>
               ) : (
                 <>
                 <div className="space-y-3 md:hidden">
-                  {tasks.map((task) => (
+                  {visibleTasks.map((task) => {
+                    const locked = isLockedToOtherHousekeeper(task);
+                    return (
                     <article key={task.id} className="rounded-2xl border border-orange-200 bg-background/70 p-4 shadow-sm dark:border-orange-700">
                       <div className="flex items-start justify-between gap-3">
                         <div><p className="font-semibold">Room {task.room_number}</p><p className="mt-1 text-sm capitalize text-muted-foreground">{task.task_type.replace(/_/g, " ")}</p></div>
@@ -562,15 +660,25 @@ function HousekeepingPage() {
                       </div>
                       <div className="mt-3 flex flex-wrap gap-2 text-xs">
                         <span className={`rounded-full px-3 py-1 font-medium ${getStatusColor(task.status)}`}>{task.status.replace("_", " ")}</span>
-                        {advancedMode && <span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">{task.assigned_to_name || "Unassigned"}</span>}
+                        <span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">{task.assigned_to_name || "Unassigned"}</span>
                         {advancedMode && (
                           <span className={`rounded-full px-3 py-1 font-medium ${Number(task.supplies_logged_count ?? 0) > 0 ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>
                             {Number(task.supplies_logged_count ?? 0) > 0 ? `Supplies Logged (${task.supplies_logged_count})` : "Supplies Required"}
                           </span>
                         )}
                       </div>
-                      <div className="mt-4 flex gap-2">
-                        {advancedMode && (
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {task.status === "pending" && !locked && (
+                          <Button
+                            variant="outline"
+                            className="min-h-11 flex-1 rounded-xl"
+                            onClick={() => void handleStartTask(task)}
+                          >
+                            <Play className="mr-1.5 h-4 w-4 text-blue-600" />
+                            Start Cleaning
+                          </Button>
+                        )}
+                        {advancedMode && task.status !== "completed" && !locked && (
                           <Button
                             variant="outline"
                             className="min-h-11 flex-1 rounded-xl"
@@ -587,15 +695,20 @@ function HousekeepingPage() {
                         <Button
                           variant="outline"
                           className="min-h-11 flex-1 rounded-xl"
-                          disabled={task.status === "completed"}
+                          disabled={task.status === "completed" || locked}
                           onClick={() => handleMarkTaskDone(task)}
                         >
                           <CheckCircle2 className="mr-2 h-4 w-4" />
-                          {advancedMode && Number(task.supplies_logged_count ?? 0) === 0 ? "Log Supplies & Done" : "Mark Done"}
+                          {locked
+                            ? `Assigned (${task.assigned_to_name || "Other"})`
+                            : advancedMode && Number(task.supplies_logged_count ?? 0) === 0
+                              ? "Log Supplies & Done"
+                              : "Mark Done"}
                         </Button>
                       </div>
                     </article>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="hidden overflow-x-auto md:block">
                   <table className="w-full min-w-[720px] text-sm">
@@ -610,7 +723,9 @@ function HousekeepingPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y">
-                      {tasks.map((task) => (
+                      {visibleTasks.map((task) => {
+                        const locked = isLockedToOtherHousekeeper(task);
+                        return (
                         <tr key={task.id} className="hover:bg-orange-50/50 dark:hover:bg-orange-900/20">
                           <td className="py-2 px-4 font-medium">{task.room_number}</td>
                           <td className="py-2 px-4 capitalize">{task.task_type.replace(/_/g, " ")}</td>
@@ -639,7 +754,18 @@ function HousekeepingPage() {
                           </td>
                           <td className="py-2 px-4">
                             <div className="flex flex-wrap gap-2">
-                              {advancedMode && (
+                              {task.status === "pending" && !locked && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="rounded-lg"
+                                  onClick={() => void handleStartTask(task)}
+                                >
+                                  <Play className="h-4 w-4 mr-1 text-blue-600" />
+                                  Start
+                                </Button>
+                              )}
+                              {advancedMode && task.status !== "completed" && !locked && (
                                 <Button
                                   variant="outline"
                                   size="sm"
@@ -658,16 +784,21 @@ function HousekeepingPage() {
                                 variant="outline"
                                 size="sm"
                                 className="rounded-lg"
-                                disabled={task.status === "completed"}
+                                disabled={task.status === "completed" || locked}
                                 onClick={() => handleMarkTaskDone(task)}
                               >
                                 <CheckCircle2 className="h-4 w-4 mr-1" />
-                                {advancedMode && Number(task.supplies_logged_count ?? 0) === 0 ? "Log Supplies & Done" : "Mark Done"}
+                                {locked
+                                  ? "Assigned"
+                                  : advancedMode && Number(task.supplies_logged_count ?? 0) === 0
+                                    ? "Log Supplies & Done"
+                                    : "Mark Done"}
                               </Button>
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -697,14 +828,14 @@ function HousekeepingPage() {
           </TabsContent>
         )}
 
-        {false && <TabsContent value="maintenance" className="space-y-4">
+        <TabsContent value="maintenance" className="space-y-4">
           <div className="flex justify-stretch sm:justify-end">
             <Button
               onClick={() => setShowNewTicketDialog(true)}
               className="w-full rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg sm:w-auto"
             >
               <Plus className="h-4 w-4 mr-2" />
-              New Ticket
+              Report Maintenance Issue
             </Button>
           </div>
 
@@ -770,7 +901,9 @@ function HousekeepingPage() {
                       <div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{ticket.ticket_number}</p><p className="mt-1 text-sm text-muted-foreground">{ticket.room_number ? `Room ${ticket.room_number}` : "Shared area"}</p></div><span className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ${getPriorityColor(ticket.severity)}`}>{ticket.severity}</span></div>
                       <p className="mt-3 text-sm leading-6">{ticket.issue_description}</p>
                       <div className="mt-3 flex flex-wrap gap-2 text-xs"><span className={`rounded-full px-3 py-1 font-medium ${getStatusColor(ticket.status)}`}>{ticket.status.replace("_", " ")}</span><span className="rounded-full bg-muted px-3 py-1 text-muted-foreground">{ticket.assigned_to_name || "Unassigned"}</span></div>
-                      <Button variant="outline" className="mt-4 min-h-11 w-full rounded-xl" disabled={ticket.status === "resolved"} onClick={() => handleResolveTicket(ticket.id)}><CheckCircle2 className="mr-2 h-4 w-4" />Resolve</Button>
+                      {canManageMaintenanceTickets && (
+                        <Button variant="outline" className="mt-4 min-h-11 w-full rounded-xl" disabled={ticket.status === "resolved"} onClick={() => handleResolveTicket(ticket.id)}><CheckCircle2 className="mr-2 h-4 w-4" />Resolve</Button>
+                      )}
                     </article>
                   ))}
                 </div>
@@ -807,16 +940,20 @@ function HousekeepingPage() {
                             </span>
                           </td>
                           <td className="py-2 px-4">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="rounded-lg"
-                              disabled={ticket.status === "resolved"}
-                              onClick={() => handleResolveTicket(ticket.id)}
-                            >
-                              <CheckCircle2 className="h-4 w-4 mr-1" />
-                              Resolve
-                            </Button>
+                            {canManageMaintenanceTickets ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="rounded-lg"
+                                disabled={ticket.status === "resolved"}
+                                onClick={() => handleResolveTicket(ticket.id)}
+                              >
+                                <CheckCircle2 className="h-4 w-4 mr-1" />
+                                Resolve
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">Tracked by Operations</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -827,7 +964,7 @@ function HousekeepingPage() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>}
+        </TabsContent>
       </Tabs>
 
       {/* New Housekeeping Task Dialog */}
@@ -950,7 +1087,8 @@ function HousekeepingPage() {
                 disabled={rooms.length === 0}
                 className="flex h-10 w-full rounded-lg border border-gray-300 bg-background px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-700"
               >
-                <option value="">{rooms.length === 0 ? "No rooms available" : "Select a room"}</option>
+                <option value="">{rooms.length === 0 ? "No rooms available" : "Select a room or area"}</option>
+                <option value="__SHARED__">Shared / Facility Area (Hallway, Lobby, Laundry)</option>
                 {rooms
                   .filter((room) => room.status !== "inactive")
                   .sort((a, b) => a.room_number.localeCompare(b.room_number, undefined, { numeric: true }))
@@ -1028,7 +1166,9 @@ function HousekeepingPage() {
 export default function HousekeepingPageGuarded() {
   return (
     <RoleGuard section="housekeeping">
-      <HousekeepingPage />
+      <Suspense fallback={null}>
+        <HousekeepingPage />
+      </Suspense>
     </RoleGuard>
   );
 }
