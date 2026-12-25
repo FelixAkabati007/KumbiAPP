@@ -19,6 +19,7 @@ interface HotelOverviewMetrics {
   pendingHotelAttendance: number;
   outstandingFolioBalance: number;
   todayHotelCollections: number;
+  lowStockHotelSupplies?: number;
 }
 
 export function HotelManagerOverview({ userRole }: { userRole: string }) {
@@ -53,9 +54,10 @@ export function HotelManagerOverview({ userRole }: { userRole: string }) {
         { label: "Dirty / Cleaning Rooms", value: metrics.dirtyOrCleaningRooms, href: "/hotels/housekeeping", urgent: metrics.dirtyOrCleaningRooms > 0 },
         { label: "Upcoming Reservations", value: metrics.pendingReservations, href: "/hotels/reservations" },
         { label: "Open Housekeeping", value: metrics.pendingHousekeepingTasks, href: "/hotels/housekeeping", urgent: metrics.pendingHousekeepingTasks > 0 },
-        { label: "Maintenance Tickets", value: metrics.openMaintenanceTickets, href: "/maintenance", urgent: metrics.openMaintenanceTickets > 0 },
+        { label: "Maintenance Tickets", value: metrics.openMaintenanceTickets, href: "/hotels/maintenance", urgent: metrics.openMaintenanceTickets > 0 },
         { label: "Hotel Refunds", value: metrics.pendingHotelRefunds, href: "/refunds", urgent: metrics.pendingHotelRefunds > 0 },
         { label: "Shift Check-Ins Pending", value: metrics.pendingHotelAttendance, href: "/attendance", urgent: metrics.pendingHotelAttendance > 0 },
+        { label: "Low-Stock Hotel Supplies", value: metrics.lowStockHotelSupplies ?? 0, href: "/hotels/housekeeping", urgent: (metrics.lowStockHotelSupplies ?? 0) > 0 },
         { label: "Open Folio Balance", value: `GHS ${metrics.outstandingFolioBalance.toFixed(2)}`, href: "/hotels/check-in", urgent: metrics.outstandingFolioBalance > 0 },
         { label: "Today's Hotel Revenue", value: `GHS ${metrics.todayHotelCollections.toFixed(2)}`, href: "/reports" },
       ]

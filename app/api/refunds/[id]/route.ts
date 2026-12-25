@@ -3,6 +3,7 @@ import { query, transaction } from "@/lib/db";
 import { getServerSettings } from "@/lib/server-settings";
 import { requirePermission } from "@/lib/api-auth";
 import { canConfirmRefund } from "@/lib/roles";
+import { isHotelRefundAllowedForRole } from "@/lib/refund-scope";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 import {
   completeEventRefundLedgerAndSync,
@@ -122,6 +123,16 @@ export async function PUT(
 
       if (!current) {
         return { notFound: true as const };
+      }
+
+      if (
+        !isHotelRefundAllowedForRole(session.role, {
+          orderNumber: typeof current.ordernumber === "string" ? current.ordernumber : null,
+          transactionId: typeof current.transactionid === "string" ? current.transactionid : null,
+          additionalNotes: typeof current.additionalnotes === "string" ? current.additionalnotes : null,
+        })
+      ) {
+        return { forbiddenDepartment: true as const };
       }
 
       const currentStatus = String(current.status);
@@ -523,6 +534,12 @@ export async function PUT(
 
     if ("notFound" in updated) {
       return NextResponse.json({ error: "Refund request not found" }, { status: 404 });
+    }
+    if ("forbiddenDepartment" in updated) {
+      return NextResponse.json(
+        { error: "Forbidden: You can only confirm or reject refunds belonging to your department." },
+        { status: 403 },
+      );
     }
     if ("error" in updated) {
       return NextResponse.json({ error: updated.error }, { status: 400 });

@@ -3,6 +3,7 @@ import { query, transaction } from "@/lib/db";
 import { getServerSettings } from "@/lib/server-settings";
 import { requirePermission } from "@/lib/api-auth";
 import { evaluateHotelRefund } from "@/lib/hotel-refund-policy";
+import { isHotelRefundAllowedForRole } from "@/lib/refund-scope";
 
 const VALID_STATUSES = [
   "pending",
@@ -275,26 +276,26 @@ export async function POST(request: Request) {
       );
     }
 
-    if (session.role === "frontDesk") {
-      const normalizedSource = typeof source === "string" ? source.trim().toLowerCase() : "";
-      const normalizedOrderNumber = typeof orderNumber === "string" ? orderNumber.trim().toUpperCase() : "";
-      const isHotelSource =
-        ["hotel", "hotel_folio", "hotel_folio_restaurant"].includes(normalizedSource) ||
-        normalizedOrderNumber.startsWith("RES-") ||
-        normalizedOrderNumber.startsWith("RES") ||
-        normalizedOrderNumber.startsWith("HOTEL-") ||
-        normalizedOrderNumber.startsWith("FOLIO-") ||
-        typeof reservationId === "string";
-      const isExplicitNonHotel =
-        ["restaurant", "event", "gym"].includes(normalizedSource) ||
-        normalizedOrderNumber.startsWith("EVENT-") ||
-        normalizedOrderNumber.startsWith("GYM-");
-      if (!isHotelSource || isExplicitNonHotel) {
-        return NextResponse.json(
-          { error: "Forbidden: Front Desk can only submit hotel reservation or guest folio refunds." },
-          { status: 403 },
-        );
-      }
+    if (
+      !isHotelRefundAllowedForRole(
+        session.role,
+        {
+          orderNumber: typeof orderNumber === "string" ? orderNumber : null,
+          transactionId: typeof transactionId === "string" ? transactionId : null,
+          additionalNotes: typeof additionalNotes === "string" ? additionalNotes : null,
+          source: typeof source === "string" ? source : null,
+          reservationId: typeof reservationId === "string" ? reservationId : null,
+        },
+        { allowFolioRestaurantSubmission: true },
+      )
+    ) {
+      const roleLabel =
+        session.role === "frontDesk"
+          ? "Front Desk can only submit hotel reservation or guest folio refunds."
+          : session.role === "hotelManager"
+            ? "Hotel Manager can only submit hotel reservation or guest folio refunds."
+            : "Restaurant Manager can only submit restaurant or guest-folio F&B refunds.";
+      return NextResponse.json({ error: `Forbidden: ${roleLabel}` }, { status: 403 });
     }
 
     if (

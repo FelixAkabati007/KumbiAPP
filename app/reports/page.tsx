@@ -33,6 +33,22 @@ import { RoleGuard } from "@/components/role-guard";
 import { useSettings } from "@/components/settings-provider";
 import { calculateTaxes } from "@/lib/tax-calc";
 import { downloadExcelWorkbook } from "@/lib/excel-export";
+import { classifyRefundDepartment } from "@/lib/refund-scope";
+
+function getPropertyDateBoundaries() {
+  const todayIso = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Accra",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const startOfToday = new Date(`${todayIso}T00:00:00.000Z`);
+  const dayOfWeek = startOfToday.getUTCDay();
+  const startOfWeek = new Date(startOfToday.getTime() - dayOfWeek * 86_400_000);
+  const [year, month] = todayIso.split("-");
+  const startOfMonth = new Date(`${year}-${month}-01T00:00:00.000Z`);
+  return { startOfToday, startOfWeek, startOfMonth };
+}
 
 const SalesCharts = dynamic(() => import("@/components/reports/sales-charts"), {
   loading: () => (
@@ -213,19 +229,7 @@ function ReportsPage() {
   const filteredData = useMemo(() => {
     let filtered = [...data];
 
-    // Apply date filter
-    const today = new Date();
-    const startOfToday = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate()
-    );
-    const startOfWeek = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate() - today.getDay()
-    );
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const { startOfToday, startOfWeek, startOfMonth } = getPropertyDateBoundaries();
 
     filtered = filtered.filter((item) => {
       const itemDate = new Date(item.date);
@@ -266,18 +270,7 @@ function ReportsPage() {
     const averageOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
 
     // Refund analytics filtered by the same date, source, and search criteria
-    const today = new Date();
-    const startOfToday = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate()
-    );
-    const startOfWeek = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate() - today.getDay()
-    );
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const { startOfToday, startOfWeek, startOfMonth } = getPropertyDateBoundaries();
     const queryLower = searchQuery.trim().toLowerCase();
 
     const approvedRefunds = refunds.filter((r) => {
@@ -297,14 +290,11 @@ function ReportsPage() {
           break;
       }
       if (sourceFilter !== "all") {
-        const refTag = `${r.orderNumber || ""} ${r.additionalNotes || ""} ${r.transactionId || ""}`.toLowerCase();
-        const inferredSource = refTag.includes("gym")
-          ? "gym"
-          : refTag.includes("evt") || refTag.includes("event")
-            ? "event"
-            : refTag.includes("folio") || refTag.includes("hotel") || refTag.includes("res")
-              ? "hotel"
-              : "restaurant";
+        const inferredSource = classifyRefundDepartment({
+          orderNumber: r.orderNumber,
+          transactionId: r.transactionId,
+          additionalNotes: r.additionalNotes,
+        });
         if (inferredSource !== sourceFilter) return false;
       }
       if (queryLower) {
@@ -319,12 +309,23 @@ function ReportsPage() {
     );
     const refundCount = approvedRefunds.length;
 
-    // Category breakdown
+    // Category breakdown (with payment/channel fallback for non-itemized hotel/event/gym settlements)
     const categoryBreakdown: Record<
       string,
       { count: number; revenue: number }
     > = {};
     filteredData.forEach((order) => {
+      if (order.items.length === 0) {
+        const channelKey = order.paymentMethod
+          ? `${order.orderType || "service"} · ${order.paymentMethod}`
+          : order.orderType || "hotel";
+        if (!categoryBreakdown[channelKey]) {
+          categoryBreakdown[channelKey] = { count: 0, revenue: 0 };
+        }
+        categoryBreakdown[channelKey].count += 1;
+        categoryBreakdown[channelKey].revenue += order.total;
+        return;
+      }
       order.items.forEach((item) => {
         if (!categoryBreakdown[item.category]) {
           categoryBreakdown[item.category] = { count: 0, revenue: 0 };
@@ -334,12 +335,24 @@ function ReportsPage() {
       });
     });
 
-    // Top selling items
+    // Top selling items (falls back to top hotel/service settlements when no line items exist)
     const itemSales: Record<
       string,
       { name: string; quantity: number; revenue: number; isRental: boolean }
     > = {};
     filteredData.forEach((order) => {
+      if (order.items.length === 0) {
+        const label = order.customerName
+          ? `${order.orderNumber} (${order.customerName})`
+          : order.orderNumber;
+        itemSales[order.id] = {
+          name: label,
+          quantity: 1,
+          revenue: order.total,
+          isRental: order.orderType === "hotel" || order.orderType === "event",
+        };
+        return;
+      }
       order.items.forEach((item) => {
         const isRental =
           order.orderType === "event" ||
@@ -354,7 +367,7 @@ function ReportsPage() {
     });
 
     const topItems = Object.values(itemSales)
-      .sort((a, b) => b.quantity - a.quantity)
+      .sort((a, b) => b.revenue - a.revenue || b.quantity - a.quantity)
       .slice(0, 5);
 
     // Payment method breakdown
@@ -833,8 +846,11 @@ function ReportsPage() {
                         {order.paymentMethod}
                       </div>
                       <div className="text-xs text-gray-500 dark:text-gray-500 mt-1">
-                        {order.items.length} items:{" "}
-                        {order.items.map((item) => item.name).join(", ")}
+                        {order.items.length > 0
+                          ? `${order.items.length} items: ${order.items.map((item) => item.name).join(", ")}`
+                          : order.orderType === "hotel"
+                            ? "Room stay / guest folio settlement"
+                            : "Direct service payment"}
                       </div>
                     </div>
                   ))}

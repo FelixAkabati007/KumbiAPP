@@ -3,8 +3,11 @@ import { NextRequest } from "next/server";
 import {
   canAccessApiRoute,
   canConfirmRefund,
+  canPerformAction,
+  roleCapabilities,
   roleDashboardConfig,
 } from "@/lib/roles";
+import { classifyRefundDepartment } from "@/lib/refund-scope";
 
 const mockGetSession = vi.fn();
 const mockQuery = vi.fn();
@@ -26,14 +29,46 @@ vi.mock("@/lib/financial-ledger", () => ({
     mockRecordFinancialLedgerEntry(...args),
 }));
 
-vi.mock("@/lib/property-time", () => ({
-  getPropertyTimeZone: vi.fn(() => "Africa/Accra"),
-  getCanonicalTransactionTimestamp: vi.fn(async () => "2026-12-24T10:00:00.000Z"),
-}));
+vi.mock("@/lib/property-time", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/property-time")>();
+  return {
+    ...actual,
+    getPropertyTimeZone: vi.fn(() => "Africa/Accra"),
+    getCanonicalTransactionTimestamp: vi.fn(async () => "2026-12-24T10:00:00.000Z"),
+  };
+});
 
 import { POST as reservationPaymentPost } from "@/app/api/hotels/reservations/[id]/payment/route";
 import { POST as roomChangePost } from "@/app/api/hotels/folios/[reservationId]/room-change/route";
 import { GET as hotelOverviewGet } from "@/app/api/hotel/overview/route";
+import { GET as operationsOverviewGet } from "@/app/api/operations/overview/route";
+import { POST as refundsPost } from "@/app/api/refunds/route";
+import { PUT as refundByIdPut } from "@/app/api/refunds/[id]/route";
+import {
+  GET as attendanceManagerGet,
+  PATCH as attendanceManagerPatch,
+} from "@/app/api/attendance/manager/route";
+
+vi.mock("@/lib/server-settings", () => ({
+  getServerSettings: vi.fn(async () => ({
+    system: {
+      refunds: {
+        enabled: true,
+        requireApproval: true,
+        autoApproveSmallAmounts: false,
+        smallAmountThreshold: 0,
+        approvalThreshold: 500,
+        maxManagerRefund: 1000,
+        allowedPaymentMethods: ["cash", "card", "mobile-money"],
+      },
+      hotels: {},
+    },
+  })),
+}));
+
+vi.mock("@/lib/realtime", () => ({
+  publishRealtime: vi.fn(async () => undefined),
+}));
 
 describe("Hotel Manager (hotelManager) Audit Fixes", () => {
   beforeEach(() => {
@@ -204,12 +239,34 @@ describe("Hotel Manager (hotelManager) Audit Fixes", () => {
     expect(guestFolioUpdates).toHaveLength(1);
   });
 
-  it("enforces hotelManager / manager / admin on /api/hotel/overview and keeps finance category + refund permission consistent", async () => {
+  it("enforces hotelManager / manager / admin on /api/hotel/overview, uses valid Neon tables, and aligns capabilities + operations access", async () => {
     expect(canAccessApiRoute("hotelManager", "/api/hotel/overview")).toBe(true);
+    expect(canAccessApiRoute("hotelManager", "/api/operations/overview")).toBe(true);
     expect(canAccessApiRoute("kitchen", "/api/hotel/overview")).toBe(false);
     expect(roleDashboardConfig.hotelManager.categories).toContain("finance");
     expect(canConfirmRefund("hotelManager")).toBe(true);
     expect(canConfirmRefund("finance")).toBe(false);
+
+    // Capabilities parity with rolePermissions.hotelManager
+    expect(Object.keys(roleCapabilities.hotelManager ?? {})).toEqual(
+      expect.arrayContaining([
+        "rooms",
+        "reservations",
+        "housekeeping",
+        "maintenance",
+        "operations",
+        "checkIn",
+        "checkOut",
+        "guestFolio",
+        "refunds",
+        "reports",
+        "gym",
+        "gymPricing",
+      ]),
+    );
+    expect(canPerformAction("hotelManager", "operations", "view")).toBe(true);
+    expect(canPerformAction("hotelManager", "refunds", "manage")).toBe(true);
+    expect(canPerformAction("hotelManager", "gymPricing", "edit")).toBe(true);
 
     mockGetSession.mockResolvedValue({
       id: "w-1",
@@ -235,6 +292,168 @@ describe("Hotel Manager (hotelManager) Audit Fixes", () => {
       occupiedRooms: 5,
       pendingHousekeepingTasks: 5,
       pendingHotelRefunds: 5,
+      pendingHotelAttendance: 5,
+      todayHotelCollections: 5,
+      lowStockHotelSupplies: 5,
     });
+
+    const executedSql = mockQuery.mock.calls.map(([sql]) => String(sql)).join("\n");
+    expect(executedSql).toContain("attendance_records");
+    expect(executedSql).toContain("canonical_financial_ledger");
+    expect(executedSql).not.toContain("attendance_logs");
+    expect(executedSql).not.toContain("financial_ledger_entries");
+    expect(executedSql).not.toContain("'reception'");
+    expect(executedSql).not.toContain("'technician'");
+
+    const opsAllowed = await operationsOverviewGet();
+    expect(opsAllowed.status).toBe(200);
+  });
+
+  it("blocks hotelManager from submitting or confirming non-hotel refunds and classifies folio tags accurately", async () => {
+    expect(
+      classifyRefundDepartment({
+        orderNumber: "RES-101",
+        additionalNotes: "[FolioSource:hotel_folio_restaurant]",
+      }),
+    ).toBe("restaurant");
+    expect(
+      classifyRefundDepartment({
+        orderNumber: "TXN-101",
+        additionalNotes: "[FolioSource:hotel_folio]",
+      }),
+    ).toBe("hotel");
+    expect(classifyRefundDepartment({ orderNumber: "EVENT-900" })).toBe("event");
+    expect(classifyRefundDepartment({ orderNumber: "GYM-404" })).toBe("gym");
+
+    // POST /api/refunds rejects explicit restaurant/event refund by hotelManager
+    const deniedPost = await refundsPost(
+      new NextRequest("http://localhost/api/refunds", {
+        method: "POST",
+        body: JSON.stringify({
+          orderId: "ord-rest-1",
+          orderNumber: "ORD-1234",
+          customerName: "Walk-in",
+          originalAmount: 100,
+          refundAmount: 50,
+          paymentMethod: "cash",
+          reason: "Wrong dish",
+          source: "restaurant",
+        }),
+      }),
+    );
+    expect(deniedPost.status).toBe(403);
+
+    // PUT /api/refunds/[id] blocks hotelManager from confirming restaurant or event refund
+    mockQuery.mockResolvedValueOnce({
+      rowCount: 1,
+      rows: [
+        {
+          id: "ref-rest-1",
+          orderid: "ord-rest-1",
+          ordernumber: "ORD-778",
+          transactionid: null,
+          additionalnotes: "[FolioSource:hotel_folio_restaurant]",
+          status: "pending",
+          refundamount: "50.00",
+        },
+      ],
+    });
+    const deniedPut = await refundByIdPut(
+      new NextRequest("http://localhost/api/refunds/ref-rest-1", {
+        method: "PUT",
+        body: JSON.stringify({ status: "approved" }),
+      }),
+      { params: Promise.resolve({ id: "ref-rest-1" }) },
+    );
+    expect(deniedPut.status).toBe(403);
+
+    // PUT /api/refunds/[id] allows hotelManager to approve hotel reservation refund
+    mockQuery
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [
+          {
+            id: "ref-hotel-1",
+            orderid: "res-1",
+            ordernumber: "RES-505",
+            transactionid: null,
+            additionalnotes: "[FolioSource:hotel_folio]",
+            status: "pending",
+            refundamount: "120.00",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rowCount: 1,
+        rows: [{ id: "ref-hotel-1", ordernumber: "RES-505", status: "approved" }],
+      })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+    const allowedPut = await refundByIdPut(
+      new NextRequest("http://localhost/api/refunds/ref-hotel-1", {
+        method: "PUT",
+        body: JSON.stringify({ status: "approved" }),
+      }),
+      { params: Promise.resolve({ id: "ref-hotel-1" }) },
+    );
+    expect(allowedPut.status).toBe(200);
+  });
+
+  it("scopes managerial attendance queue and decision PATCH for hotelManager to hotel staff only", async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM attendance_records ar")) {
+        if (sql.includes("WHERE ar.id = $1::uuid")) {
+          return {
+            rowCount: 1,
+            rows: [{ staff_role: "kitchen", department: "Kitchen", job_classification: "Chef" }],
+          };
+        }
+        return {
+          rowCount: 2,
+          rows: [
+            {
+              id: "att-fd-1",
+              staff_id: "s-1",
+              user_id: "u-1",
+              staff_name: "Ama Reception",
+              staff_role: "frontDesk",
+              department: "Hotel",
+              job_classification: "Reception",
+              check_in_at: "2026-12-24T06:00:00.000Z",
+              check_out_at: null,
+              status: "pending",
+              verification_status: "pending",
+            },
+            {
+              id: "att-kit-1",
+              staff_id: "s-2",
+              user_id: "u-2",
+              staff_name: "Kojo Chef",
+              staff_role: "kitchen",
+              department: "Restaurant",
+              job_classification: "Chef",
+              check_in_at: "2026-12-24T06:00:00.000Z",
+              check_out_at: null,
+              status: "pending",
+              verification_status: "pending",
+            },
+          ],
+        };
+      }
+      return { rowCount: 0, rows: [] };
+    });
+
+    const getRes = await attendanceManagerGet();
+    expect(getRes.status).toBe(200);
+    const getBody = await getRes.json();
+    expect(getBody.pending).toHaveLength(1);
+    expect(getBody.pending[0].id).toBe("att-fd-1");
+
+    const deniedPatch = await attendanceManagerPatch(
+      new NextRequest("http://localhost/api/attendance/manager", {
+        method: "PATCH",
+        body: JSON.stringify({ id: "att-kit-1", status: "verified" }),
+      }),
+    );
+    expect(deniedPatch.status).toBe(403);
   });
 });

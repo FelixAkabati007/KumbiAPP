@@ -64,8 +64,22 @@ interface ManagerRecordQueryRow {
   created_at: string | null;
 }
 
+function isHotelDepartmentAttendanceStaff(row: {
+  staff_role?: string | null;
+  role?: string | null;
+  department?: string | null;
+  job_classification?: string | null;
+}): boolean {
+  const role = String(row.staff_role ?? row.role ?? "").trim();
+  if (["frontDesk", "housekeeping", "hotelManager"].includes(role)) {
+    return true;
+  }
+  const combined = `${row.department ?? ""} ${row.job_classification ?? ""}`.toLowerCase();
+  return /\b(hotel|housekeeping|front\s*desk|reception)\b/.test(combined);
+}
+
 export async function GET() {
-  const { error } = await requireRole(...managementRoles);
+  const { session, error } = await requireRole(...managementRoles);
   if (error) return error;
   try {
     await ensureAttendanceSchema();
@@ -189,7 +203,21 @@ export async function GET() {
       }),
     );
 
-    const pending = enrichedRecords
+    const isHotelScoped = session?.role === "hotelManager";
+    const scopedRecords = isHotelScoped
+      ? enrichedRecords.filter((row) => isHotelDepartmentAttendanceStaff(row))
+      : enrichedRecords;
+    const scopedActiveSchedules = isHotelScoped
+      ? activeSchedules.filter((staff) =>
+          isHotelDepartmentAttendanceStaff({
+            role: staff.role,
+            department: staff.schedule.department,
+            job_classification: staff.schedule.job_classification,
+          }),
+        )
+      : activeSchedules;
+
+    const pending = scopedRecords
       .filter((row) => row.verification_status === "pending")
       .sort((a, b) => {
         const ta = a.check_in_at ? new Date(a.check_in_at).getTime() : 0;
@@ -202,7 +230,7 @@ export async function GET() {
     let checkedOutCount = 0;
     let explicitAbsentCount = 0;
 
-    for (const row of enrichedRecords) {
+    for (const row of scopedRecords) {
       if (row.check_in_at && row.verification_status !== "rejected") {
         presentCount += 1;
         if (row.staff_id) presentIdentities.add(String(row.staff_id));
@@ -226,7 +254,7 @@ export async function GET() {
     }
 
     let unrecordedScheduledCount = 0;
-    for (const staff of activeSchedules) {
+    for (const staff of scopedActiveSchedules) {
       const checkedInOrRecorded =
         (staff.staffId && presentIdentities.has(staff.staffId)) ||
         (staff.userId && presentIdentities.has(staff.userId));
@@ -242,7 +270,7 @@ export async function GET() {
 
     return NextResponse.json({
       pending,
-      todayRecords: enrichedRecords,
+      todayRecords: scopedRecords,
       summary: {
         present: String(presentCount),
         pending: String(pending.length),
@@ -266,6 +294,34 @@ export async function PATCH(request: Request) {
     if (!body.id || !["verified", "rejected", "late"].includes(body.status)) {
       return NextResponse.json({ error: "Invalid attendance decision" }, { status: 400 });
     }
+    if (session.role === "hotelManager") {
+      const targetStaffRes = await query<{
+        staff_role: string | null;
+        department: string | null;
+        job_classification: string | null;
+      }>(
+        `SELECT u.role::text AS staff_role, sp.department, sp.job_classification
+         FROM attendance_records ar
+         LEFT JOIN LATERAL (
+           SELECT sp_inner.department, sp_inner.job_classification, sp_inner.user_id
+           FROM staff_profiles sp_inner
+           WHERE sp_inner.id = ar.staff_id OR sp_inner.user_id = COALESCE(ar.user_id, ar.staff_id)
+           ORDER BY (sp_inner.id = ar.staff_id) DESC
+           LIMIT 1
+         ) sp ON true
+         LEFT JOIN users u ON u.id = COALESCE(ar.user_id, sp.user_id, ar.staff_id)
+         WHERE ar.id = $1::uuid
+         LIMIT 1`,
+        [body.id],
+      );
+      if (targetStaffRes.rows[0] && !isHotelDepartmentAttendanceStaff(targetStaffRes.rows[0])) {
+        return NextResponse.json(
+          { error: "Forbidden: Hotel Manager can only review hotel, front desk, and housekeeping attendance." },
+          { status: 403 },
+        );
+      }
+    }
+
     const verifiedBy = UUID_REGEX.test(String(session.id ?? "")) ? session.id : null;
     const result = await query(
       `UPDATE attendance_records

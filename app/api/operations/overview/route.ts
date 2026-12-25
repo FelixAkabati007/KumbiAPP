@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { requireRole } from "@/lib/api-auth";
+import { requirePermission } from "@/lib/api-auth";
 import { getAccraDateIso } from "@/lib/gym/service";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ async function safeNumber(sql: string, params: unknown[] = []): Promise<number> 
 }
 
 export async function GET() {
-  const { session, error } = await requireRole("admin", "manager", "operationsManager");
+  const { session, error } = await requirePermission("operations");
   if (error) return error;
 
   const todayIso = getAccraDateIso();
