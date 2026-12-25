@@ -417,7 +417,7 @@ export async function POST(req: Request) {
           tableNumber: tableNumber || null,
           customerName: customerName || null,
           kitchenOrderId: orderId,
-          items,
+          items: pricedItems,
           performedBy: {
             id: activeSession.id,
             accountName: activeSession.name,

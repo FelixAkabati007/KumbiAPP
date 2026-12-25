@@ -30,6 +30,7 @@ export interface KitchenOrder {
   estimatedTime?: number; // in minutes
   notes?: string;
   chefNotes?: string;
+  performedBy?: { id?: string; name?: string | null; email?: string; role?: string };
 }
 
 interface OrderContextType {

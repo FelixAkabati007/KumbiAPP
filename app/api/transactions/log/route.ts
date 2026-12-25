@@ -4,12 +4,22 @@ import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 import { updateSystemState } from "@/lib/system-sync";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { requirePermission } from "@/lib/api-auth";
+import { hasPermission, type UserRole } from "@/lib/roles";
 import { CANONICAL_PAYMENT_METHODS } from "@/lib/types/payment";
 
 export async function POST(req: Request) {
   try {
-    const { error } = await requirePermission("payments");
-    if (error) return error;
+    let auth = await requirePermission("payments");
+    if (auth.error && auth.error.status !== 401) {
+      const posAuth = await requirePermission("pos");
+      if (!posAuth.error) {
+        auth = posAuth;
+      }
+    }
+    if (auth.error) return auth.error;
+    const callerRole = auth.session.role as UserRole;
+    const canPostLedger =
+      hasPermission(callerRole, "payments") || hasPermission(callerRole, "finance");
 
     const body = await req.json();
     const {
@@ -66,7 +76,7 @@ export async function POST(req: Request) {
         ? `pos-order:${finalMetadata.orderNumber}`
         : `pos-payment:${transactionId}`;
 
-      if (!body.skipFinancialLedger && !finalMetadata.skipFinancialLedger) {
+      if (canPostLedger && !body.skipFinancialLedger && !finalMetadata.skipFinancialLedger) {
         await recordFinancialLedgerEntry(client, {
           eventKey: ledgerEventKey,
           amount: Number(amount),

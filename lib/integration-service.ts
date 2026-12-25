@@ -306,11 +306,13 @@ class IntegrationService {
     customerRefused?: boolean;
     orderType?: string;
     tableNumber?: string;
+    canOpenCashDrawer?: boolean;
   }): Promise<boolean> {
     try {
       // Log transaction attempt for all payment methods
-      // Open cash drawer if cash payment and enabled
+      // Open cash drawer only if cash payment, drawer enabled, and caller has cashier payment permission
       if (
+        paymentData.canOpenCashDrawer !== false &&
         paymentData.method === "cash" &&
         this.settings.system.cashDrawer.enabled
       ) {
@@ -707,6 +709,7 @@ export async function processPaymentWithIntegration(paymentData: {
   customerRefused?: boolean;
   orderType?: string;
   tableNumber?: string;
+  canOpenCashDrawer?: boolean;
 }): Promise<boolean> {
   const service = getIntegrationService();
   return await service.processPayment(paymentData);

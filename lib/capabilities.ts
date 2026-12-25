@@ -9,8 +9,8 @@ export type Capability =
   | "system.manage";
 
 const capabilityMatrix: Record<Capability, readonly UserRole[]> = {
-  "attendance.read": ["admin", "manager", "hotelManager", "restaurantManager", "operationsManager", "finance", "staff", "kitchen", "frontDesk", "housekeeping"],
-  "attendance.register": ["manager", "hotelManager", "restaurantManager", "operationsManager", "finance", "staff", "kitchen", "frontDesk", "housekeeping"],
+  "attendance.read": ["admin", "manager", "hotelManager", "restaurantManager", "operationsManager", "finance", "staff", "kitchen", "frontDesk", "restaurantFrontDesk", "waiterWaitress", "housekeeping"],
+  "attendance.register": ["manager", "hotelManager", "restaurantManager", "operationsManager", "finance", "staff", "kitchen", "frontDesk", "restaurantFrontDesk", "waiterWaitress", "housekeeping"],
   "attendance.approve": ["admin", "manager", "hotelManager", "restaurantManager", "operationsManager"],
   "reports.read": ["admin", "manager", "hotelManager", "restaurantManager", "finance"],
   "reports.reconcile": ["admin", "manager", "finance"],

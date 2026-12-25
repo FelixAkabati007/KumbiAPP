@@ -53,6 +53,7 @@ function OrderDisplayContent() {
   const { lastEvent } = useRealtime();
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "preparing" | "ready">("all");
+  const [myOrdersOnly, setMyOrdersOnly] = useState(false);
   const [servingOrderId, setServingOrderId] = useState<string | null>(null);
 
   const canPos = Boolean(user?.role && hasPermission(user.role, "pos"));
@@ -128,15 +129,18 @@ function OrderDisplayContent() {
   }, [activeOrders]);
 
   const filteredOrders = useMemo(() => {
-    if (statusFilter === "all") return activeOrders;
-    return activeOrders.filter((order) => {
+    const scopeList = myOrdersOnly && user?.id
+      ? activeOrders.filter((order) => order.performedBy?.id === user.id)
+      : activeOrders;
+    if (statusFilter === "all") return scopeList;
+    return scopeList.filter((order) => {
       const normalized = (order.status || "pending").toLowerCase();
       if (statusFilter === "preparing") {
         return normalized === "preparing" || normalized === "in-progress";
       }
       return normalized === statusFilter;
     });
-  }, [activeOrders, statusFilter]);
+  }, [activeOrders, statusFilter, myOrdersOnly, user?.id]);
 
   const handleMarkOrderServed = async (order: KitchenOrder) => {
     setServingOrderId(order.id);
@@ -290,6 +294,15 @@ function OrderDisplayContent() {
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter order board by status">
+            <Button
+              type="button"
+              size="sm"
+              variant={myOrdersOnly ? "default" : "outline"}
+              onClick={() => setMyOrdersOnly((prev) => !prev)}
+              className="h-8 rounded-full text-xs"
+            >
+              My Orders
+            </Button>
             {(
               [
                 { key: "all", label: `All (${statusCounts.all})` },

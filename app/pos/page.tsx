@@ -176,8 +176,52 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
     myCount: number;
     byMethod: { cash: number; card: number; mobile: number; other: number };
   } | null>(null);
+  const [myTablesOpen, setMyTablesOpen] = useState(false);
+  const [myTablesLoading, setMyTablesLoading] = useState(false);
+  const [myTablesOrders, setMyTablesOrders] = useState<
+    Array<{
+      id: string;
+      orderNumber: string;
+      tableNumber?: string | null;
+      orderType?: string;
+      status: string;
+      total: number;
+      createdAt: string;
+      performedBy?: { id?: string; email?: string; name?: string };
+    }>
+  >([]);
   const { formattedDate: propertyDate, formattedTime: propertyTime } = usePropertyTime();
   const paymentConfirmation = usePaymentCompletionConfirmation();
+
+  const loadMyTables = useCallback(async () => {
+    setMyTablesLoading(true);
+    try {
+      const res = await fetch("/api/orders", { cache: "no-store" });
+      if (!res.ok) throw new Error("Unable to load active table orders");
+      const allOrders = (await res.json()) as Array<{
+        id: string;
+        orderNumber: string;
+        tableNumber?: string | null;
+        orderType?: string;
+        status: string;
+        total: number;
+        createdAt: string;
+        performedBy?: { id?: string; email?: string; name?: string };
+      }>;
+      const active = allOrders.filter(
+        (o) => !["completed", "cancelled", "served"].includes(String(o.status || "").toLowerCase()),
+      );
+      setMyTablesOrders(active);
+    } catch (err) {
+      toast({
+        title: "Floor Tables Error",
+        description: err instanceof Error ? err.message : "Could not load active orders",
+        variant: "destructive",
+      });
+    } finally {
+      setMyTablesLoading(false);
+    }
+  }, [toast]);
 
   const loadShiftSummary = useCallback(async () => {
     setShiftSummaryLoading(true);
@@ -646,6 +690,14 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
   // Process payment
   const processPayment = async () => {
     try {
+      if (orderType === "dine-in" && !tableNumber.trim()) {
+        toast({
+          title: "Table Number Required",
+          description: "Enter the table number before submitting a dine-in order.",
+          variant: "destructive",
+        });
+        return;
+      }
       // Validate optional customer name before processing
       const ok = validateCustomerName(customerName, customerNameRefused);
       if (!ok) {
@@ -748,6 +800,7 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
         customerRefused: customerNameRefused,
         orderType,
         tableNumber,
+        canOpenCashDrawer: Boolean(user && hasPermission(user.role as UserRole, "payments")),
       };
 
       const success = await processPaymentWithIntegration(paymentData);
@@ -1104,6 +1157,21 @@ ${levyRowsHtml(levyResult.breakdown, appSettings.system.taxConfiguration, subtot
           </h1>
         </Link>
         <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
+          {hasPermission(user.role as UserRole, "orderBoard") && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setMyTablesOpen(true);
+                void loadMyTables();
+              }}
+              className="h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 bg-transparent"
+            >
+              <Utensils className="h-3.5 w-3.5 sm:mr-1" />
+              <span className="hidden sm:inline">My Tables</span>
+            </Button>
+          )}
           {hasPermission(user.role as UserRole, "orderBoard") && (
             <Button
               asChild
@@ -2205,6 +2273,61 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
                 </div>
               </div>
             ) : null}
+          </DialogContent>
+        </Dialog>
+        <Dialog open={myTablesOpen} onOpenChange={setMyTablesOpen}>
+          <DialogContent className="sm:max-w-lg rounded-3xl border-orange-200 dark:border-orange-800 max-h-[85dvh] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-orange-900 dark:text-orange-100">
+                <Utensils className="h-5 w-5 text-orange-600" />
+                Active Floor &amp; Table Orders
+              </DialogTitle>
+              <DialogDescription>
+                Live kitchen queue status for your active tables and floor service.
+              </DialogDescription>
+            </DialogHeader>
+            {myTablesLoading ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Loading active table orders…
+              </p>
+            ) : myTablesOrders.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                No active orders in kitchen queue right now.
+              </p>
+            ) : (
+              <div className="space-y-2.5 text-sm">
+                {myTablesOrders.slice(0, 20).map((ord) => {
+                  const isMine = Boolean(user?.id && ord.performedBy?.id === user.id);
+                  return (
+                    <div
+                      key={ord.id}
+                      className="flex items-center justify-between gap-2 rounded-2xl border border-orange-200/80 bg-orange-50/50 px-3 py-2 dark:border-orange-800 dark:bg-orange-950/30"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold truncate">
+                          {ord.orderNumber}
+                          {ord.tableNumber ? ` · Table ${ord.tableNumber}` : ord.orderType ? ` · ${ord.orderType}` : ""}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {isMine ? "My Order" : ord.performedBy?.name || "Floor Staff"} · ₵{Number(ord.total || 0).toFixed(2)}
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="capitalize shrink-0 text-xs">
+                        {ord.status.replace("-", " ")}
+                      </Badge>
+                    </div>
+                  );
+                })}
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button variant="outline" size="sm" onClick={() => void loadMyTables()} className="rounded-xl">
+                    Refresh
+                  </Button>
+                  <Button asChild size="sm" className="rounded-xl">
+                    <Link href="/order-display">Open Live Order Board</Link>
+                  </Button>
+                </div>
+              </div>
+            )}
           </DialogContent>
         </Dialog>
       </main>
