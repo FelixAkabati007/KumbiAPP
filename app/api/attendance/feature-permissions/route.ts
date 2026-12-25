@@ -3,6 +3,10 @@ import { getClient, query } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { managementRoles, type UserRole } from "@/lib/roles";
 import { activeFlagExpr } from "@/lib/db/user-sql";
+import {
+  canReviewOperationalAttendance,
+  isAttendanceSubjectVisibleToManager,
+} from "@/lib/attendance-scope";
 
 const STAFF_DEPARTMENT_SQL = `COALESCE(
   NULLIF(TRIM(to_jsonb(sp)->>'department'), ''),
@@ -116,7 +120,9 @@ export async function GET(request: Request) {
      ORDER BY staff_name`,
   );
 
-  let filtered = result.rows;
+  let filtered = result.rows.filter((row: { role?: string; department?: string; job_classification?: string }) =>
+    isAttendanceSubjectVisibleToManager(session.role, row),
+  );
   if (department && department !== "all") {
     const norm = department.toLowerCase();
     if (norm === "hotel_restaurant") {
@@ -148,7 +154,9 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!isManager(session.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!isManager(session.role) || !canReviewOperationalAttendance(session.role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
 
   const body = (await request.json().catch(() => null)) as {
     staffId?: string;
@@ -262,11 +270,54 @@ export async function PATCH(request: Request) {
           [dept],
         );
       }
+      if (target.rows.length > 0) {
+        const scopedMeta = await client.query<{
+          id: string;
+          staff_role: string | null;
+          department: string | null;
+          job_classification: string | null;
+        }>(
+          `SELECT u.id::text AS id, u.role::text AS staff_role, sp.department, sp.job_classification
+           FROM users u
+           LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+           WHERE u.id = ANY($1::uuid[])`,
+          [target.rows.map((r) => r.id)],
+        );
+        target = {
+          rows: scopedMeta.rows.filter((r) =>
+            isAttendanceSubjectVisibleToManager(session.role, r),
+          ),
+          rowCount: 0,
+        };
+        target.rowCount = target.rows.length;
+      }
     } else {
-      target = await client.query<{ id: string }>(
-        `SELECT u.id FROM users u WHERE u.id = ANY($1::uuid[]) AND ${activeFlagExpr("u")}`,
+      const candidateMeta = await client.query<{
+        id: string;
+        staff_role: string | null;
+        department: string | null;
+        job_classification: string | null;
+      }>(
+        `SELECT u.id::text AS id, u.role::text AS staff_role, sp.department, sp.job_classification
+         FROM users u
+         LEFT JOIN staff_profiles sp ON sp.user_id::text = u.id::text
+         WHERE u.id = ANY($1::uuid[]) AND ${activeFlagExpr("u")}`,
         [requestedIds],
       );
+      const unauthorized = candidateMeta.rows.some(
+        (r) => !isAttendanceSubjectVisibleToManager(session.role, r),
+      );
+      if (unauthorized) {
+        await client.query("ROLLBACK");
+        return NextResponse.json(
+          { error: "Forbidden: You can only update attendance feature permissions within your department." },
+          { status: 403 },
+        );
+      }
+      target = {
+        rows: candidateMeta.rows.map((r) => ({ id: r.id })),
+        rowCount: candidateMeta.rows.length,
+      };
     }
 
     if (!target.rowCount) {

@@ -3,6 +3,7 @@ import { query } from "@/lib/db";
 import { requireRole } from "@/lib/api-auth";
 import { managementRoles } from "@/lib/roles";
 import { ensureAttendanceSchema } from "@/lib/attendance-service";
+import { isAttendanceSubjectVisibleToManager } from "@/lib/attendance-scope";
 import { resolveWorkforceSchedule } from "@/lib/workforce-schedule";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ interface ReportRecordQueryRow {
 }
 
 export async function GET(request: Request) {
-  const { error } = await requireRole(...managementRoles);
+  const { session, error } = await requireRole(...managementRoles);
   if (error) return error;
 
   const { searchParams } = new URL(request.url);
@@ -98,9 +99,12 @@ export async function GET(request: Request) {
       [days],
     );
 
+    const scopedRows = result.rows.filter((row) =>
+      isAttendanceSubjectVisibleToManager(session.role, row),
+    );
     const scheduleCache = new Map<string, Promise<Awaited<ReturnType<typeof resolveWorkforceSchedule>> | null>>();
     const records = await Promise.all(
-      result.rows.map(async (row) => {
+      scopedRows.map(async (row) => {
         const targetId = String(row.user_id || row.staff_id || "");
         const refIso = row.shift_date ? `${String(row.shift_date)}T12:00:00.000Z` : new Date().toISOString();
         const cacheKey = `${targetId}:${row.shift_date ?? ""}`;

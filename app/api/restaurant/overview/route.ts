@@ -45,7 +45,17 @@ export async function GET() {
       `SELECT COUNT(*)::int AS count FROM refundrequests WHERE LOWER(COALESCE(status, '')) = 'pending' AND (COALESCE(additionalnotes, '') ILIKE '%[FolioSource:hotel_folio_restaurant]%' OR (UPPER(COALESCE(ordernumber, '')) NOT LIKE 'EVENT-%' AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'GYM-%' AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'RES-%' AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'HOTEL-%' AND UPPER(COALESCE(ordernumber, '')) NOT LIKE 'FOLIO-%'))`,
     ),
     safeNumber(
-      `SELECT COUNT(*)::int AS count FROM attendance_logs a JOIN users u ON u.id = a.staff_id WHERE COALESCE(a.verification_status, 'pending') = 'pending' AND a.check_in_at IS NOT NULL AND u.role::text IN ('kitchen', 'restaurantFrontDesk', 'waiterWaitress', 'staff')`,
+      `SELECT COUNT(*)::int AS count
+       FROM attendance_records ar
+       LEFT JOIN staff_profiles sp ON sp.id = ar.staff_id
+       LEFT JOIN users u ON u.id = COALESCE(ar.user_id, sp.user_id, ar.staff_id)
+       WHERE COALESCE(ar.verification_status, 'pending') = 'pending'
+         AND ar.check_in_at IS NOT NULL
+         AND (${propertyDayExpression("COALESCE(ar.check_in_at, ar.created_at)")} = ${dayExpr} OR ar.check_in_at >= NOW() - INTERVAL '24 hours')
+         AND (
+           u.role::text IN ('kitchen', 'restaurantFrontDesk', 'waiterWaitress', 'staff', 'restaurantManager')
+           OR LOWER(COALESCE(to_jsonb(sp)->>'department', '')) LIKE '%restaurant%'
+         )`,
     ),
     safeNumber(
       `SELECT COUNT(*)::int AS count FROM public.kitchenorders WHERE created_at >= ${dayExpr} AND LOWER(COALESCE(status, '')) <> 'cancelled'`,

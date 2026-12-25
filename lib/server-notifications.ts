@@ -65,14 +65,17 @@ export async function ensureNotificationsSchema(
 
 export async function getAdminAndGeneralManagerUserIds(
   executor: PushQueryExecutor = query as unknown as PushQueryExecutor,
+  extraRoles: string[] = [],
 ): Promise<string[]> {
   await ensureNotificationsSchema(executor);
 
+  const targetRoles = Array.from(new Set(["admin", "manager", ...extraRoles.filter(Boolean)]));
   const res = await executor<{ id: string; role: string }>(
     `SELECT u.id::text AS id, u.role::text AS role
      FROM users u
-     WHERE u.role::text IN ('admin', 'manager')
+     WHERE u.role::text = ANY($1::text[])
        AND ${activeFlagExpr("u")}`,
+    [targetRoles],
   ).catch(() => ({ rows: [] as Array<{ id: string; role: string }> }));
 
   const ids = new Set<string>();
@@ -284,12 +287,13 @@ export interface AdminGmAlertInput {
   dedupeKey?: string;
   metadata?: Record<string, unknown>;
   excludeUserIds?: string[];
+  extraRecipientRoles?: string[];
   fetchImpl?: typeof fetch;
 }
 
 /**
- * Inserts a persistent notification for every active Admin (`admin`) and General Manager (`manager`)
- * and immediately dispatches SSE + Web Push + App Icon Badge updates across all of their devices.
+ * Inserts a persistent notification for every active Admin (`admin`), General Manager (`manager`),
+ * plus any optional supervising roles, and immediately dispatches SSE + Web Push updates.
  */
 export async function notifyAdminsAndGeneralManagers(
   input: AdminGmAlertInput,
@@ -298,9 +302,9 @@ export async function notifyAdminsAndGeneralManagers(
   await ensureNotificationsSchema(executor);
 
   const excluded = new Set((input.excludeUserIds ?? []).filter(Boolean));
-  const recipients = (await getAdminAndGeneralManagerUserIds(executor)).filter(
-    (id) => !excluded.has(id),
-  );
+  const recipients = (
+    await getAdminAndGeneralManagerUserIds(executor, input.extraRecipientRoles ?? [])
+  ).filter((id) => !excluded.has(id));
 
   const metadataPayload = {
     ...(input.metadata ?? {}),

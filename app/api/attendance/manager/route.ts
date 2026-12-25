@@ -4,6 +4,11 @@ import { requireRole } from "@/lib/api-auth";
 import { propertyDayExpression } from "@/lib/operational-day";
 import { managementRoles } from "@/lib/roles";
 import { ensureAttendanceSchema } from "@/lib/attendance-service";
+import {
+  canReviewOperationalAttendance,
+  getManagerAttendanceDepartmentScope,
+  isAttendanceSubjectVisibleToManager,
+} from "@/lib/attendance-scope";
 import { publishRealtime } from "@/lib/realtime";
 import {
   getAccraDateKey,
@@ -62,20 +67,6 @@ interface ManagerRecordQueryRow {
   verified_at: string | null;
   notes: string | null;
   created_at: string | null;
-}
-
-function isHotelDepartmentAttendanceStaff(row: {
-  staff_role?: string | null;
-  role?: string | null;
-  department?: string | null;
-  job_classification?: string | null;
-}): boolean {
-  const role = String(row.staff_role ?? row.role ?? "").trim();
-  if (["frontDesk", "housekeeping", "hotelManager"].includes(role)) {
-    return true;
-  }
-  const combined = `${row.department ?? ""} ${row.job_classification ?? ""}`.toLowerCase();
-  return /\b(hotel|housekeeping|front\s*desk|reception)\b/.test(combined);
 }
 
 export async function GET() {
@@ -203,13 +194,13 @@ export async function GET() {
       }),
     );
 
-    const isHotelScoped = session?.role === "hotelManager";
-    const scopedRecords = isHotelScoped
-      ? enrichedRecords.filter((row) => isHotelDepartmentAttendanceStaff(row))
+    const deptScope = getManagerAttendanceDepartmentScope(session?.role);
+    const scopedRecords = deptScope
+      ? enrichedRecords.filter((row) => isAttendanceSubjectVisibleToManager(session?.role, row))
       : enrichedRecords;
-    const scopedActiveSchedules = isHotelScoped
+    const scopedActiveSchedules = deptScope
       ? activeSchedules.filter((staff) =>
-          isHotelDepartmentAttendanceStaff({
+          isAttendanceSubjectVisibleToManager(session?.role, {
             role: staff.role,
             department: staff.schedule.department,
             job_classification: staff.schedule.job_classification,
@@ -288,13 +279,19 @@ export async function GET() {
 export async function PATCH(request: Request) {
   const { session, error } = await requireRole(...managementRoles);
   if (error) return error;
+  if (!canReviewOperationalAttendance(session.role)) {
+    return NextResponse.json(
+      { error: "Only operational managers and administrators may decide attendance." },
+      { status: 403 },
+    );
+  }
   try {
     await ensureAttendanceSchema();
     const body = await request.json();
     if (!body.id || !["verified", "rejected", "late"].includes(body.status)) {
       return NextResponse.json({ error: "Invalid attendance decision" }, { status: 400 });
     }
-    if (session.role === "hotelManager") {
+    if (getManagerAttendanceDepartmentScope(session.role)) {
       const targetStaffRes = await query<{
         staff_role: string | null;
         department: string | null;
@@ -314,9 +311,12 @@ export async function PATCH(request: Request) {
          LIMIT 1`,
         [body.id],
       );
-      if (targetStaffRes.rows[0] && !isHotelDepartmentAttendanceStaff(targetStaffRes.rows[0])) {
+      if (
+        targetStaffRes.rows[0] &&
+        !isAttendanceSubjectVisibleToManager(session.role, targetStaffRes.rows[0])
+      ) {
         return NextResponse.json(
-          { error: "Forbidden: Hotel Manager can only review hotel, front desk, and housekeeping attendance." },
+          { error: "Forbidden: You can only review attendance for staff in your department." },
           { status: 403 },
         );
       }

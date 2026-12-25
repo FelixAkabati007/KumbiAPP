@@ -5,6 +5,10 @@ import { propertyDayExpression } from "@/lib/operational-day";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { ensureNotificationsSchema, notifyAdminsAndGeneralManagers } from "@/lib/server-notifications";
 import {
+  resolveAttendanceDepartment,
+  supervisingManagerRolesForDepartment,
+} from "@/lib/attendance-scope";
+import {
   getPropertySecondsOfDay,
   normalizeScheduleClassification,
   parseTimeToSeconds,
@@ -632,6 +636,13 @@ export async function registerAttendance(
       .format(new Date(canonicalNow))
       .toUpperCase();
 
+    const staffDept = resolveAttendanceDepartment({
+      role: session.role,
+      department: schedule?.department,
+      job_classification: schedule?.job_classification,
+    });
+    const extraRecipientRoles = supervisingManagerRolesForDepartment(staffDept);
+
     const row = txResult.record;
     if (action === "check_in") {
       const lateMins = Number(row.late_minutes ?? 0);
@@ -644,6 +655,7 @@ export async function registerAttendance(
           url: "/attendance",
           dedupeKey: `attendance_check_in:${row.id}`,
           excludeUserIds: [userId],
+          extraRecipientRoles,
           metadata: {
             attendanceId: row.id,
             staffId: row.staff_id,
@@ -670,6 +682,7 @@ export async function registerAttendance(
           url: "/attendance",
           dedupeKey: `attendance_check_out:${row.id}`,
           excludeUserIds: [userId],
+          extraRecipientRoles,
           metadata: {
             attendanceId: row.id,
             staffId: row.staff_id,

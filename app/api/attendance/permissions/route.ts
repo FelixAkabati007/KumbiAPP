@@ -3,6 +3,12 @@ import { query } from "@/lib/db";
 import { activeFlagExpr } from "@/lib/db/user-sql";
 import { getSession } from "@/lib/auth";
 import { managementRoles, type UserRole } from "@/lib/roles";
+import {
+  canReviewOperationalAttendance,
+  isAttendanceSubjectVisibleToManager,
+  resolveAttendanceDepartment,
+  supervisingManagerRolesForDepartment,
+} from "@/lib/attendance-scope";
 
 function isManager(role?: string): boolean {
   return Boolean(role && managementRoles.includes(role as UserRole));
@@ -12,15 +18,40 @@ export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const manager = isManager(session.role);
-  const result = await query(
-    `SELECT apr.*, CONCAT_WS(' ', sp.first_name, sp.last_name) AS staff_name, sp.department
+  const result = await query<{
+    id: string;
+    staff_id: string;
+    start_date: string;
+    end_date: string;
+    reason: string;
+    handover_notes?: string | null;
+    status: string;
+    reviewer_message?: string | null;
+    staff_name?: string | null;
+    department?: string | null;
+    job_classification?: string | null;
+    staff_role?: string | null;
+  }>(
+    `SELECT apr.*,
+       COALESCE(
+         NULLIF(CONCAT_WS(' ', sp.first_name, sp.last_name), ''),
+         NULLIF(TRIM(u.name), ''),
+         u.email
+       ) AS staff_name,
+       sp.department,
+       sp.job_classification,
+       u.role::text AS staff_role
      FROM attendance_permission_requests apr
-     LEFT JOIN staff_profiles sp ON sp.user_id = apr.staff_id
+     LEFT JOIN staff_profiles sp ON sp.user_id::text = apr.staff_id::text
+     LEFT JOIN users u ON u.id::text = apr.staff_id::text
      WHERE ${manager ? "true" : "apr.staff_id = $1"}
      ORDER BY apr.created_at DESC LIMIT 100`,
     manager ? [] : [session.id],
   );
-  return NextResponse.json({ requests: result.rows });
+  const requests = manager
+    ? result.rows.filter((row) => isAttendanceSubjectVisibleToManager(session.role, row))
+    : result.rows;
+  return NextResponse.json({ requests });
 }
 
 export async function POST(request: Request) {
@@ -65,6 +96,8 @@ export async function POST(request: Request) {
       body.handoverNotes?.trim().slice(0, 2000) || "",
     ],
   );
+  const dept = resolveAttendanceDepartment({ role: session.role });
+  const supervisorRoles = supervisingManagerRolesForDepartment(dept);
   const permId = String(result.rows[0]?.id ?? "");
   const dedupeKey = `permission_request:${permId}`;
   await query(
@@ -82,7 +115,7 @@ export async function POST(request: Request) {
        )`,
     [
       `A staff member requested permission from ${body.startDate} to ${body.endDate}.`,
-      managementRoles,
+      supervisorRoles,
       session.id,
       JSON.stringify({ dedupeKey, permissionRequestId: permId }),
       dedupeKey,
@@ -95,10 +128,31 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const session = await getSession();
-  if (!session || !isManager(session.role)) return NextResponse.json({ error: "Manager access required" }, { status: 403 });
+  if (!session || !isManager(session.role) || !canReviewOperationalAttendance(session.role)) {
+    return NextResponse.json({ error: "Manager access required" }, { status: 403 });
+  }
   const body = (await request.json().catch(() => null)) as { id?: string; status?: string; message?: string } | null;
   if (!body?.id || !["approved", "denied"].includes(body.status || "")) {
     return NextResponse.json({ error: "Choose approved or denied" }, { status: 400 });
+  }
+  const targetRes = await query<{
+    staff_role: string | null;
+    department: string | null;
+    job_classification: string | null;
+  }>(
+    `SELECT u.role::text AS staff_role, sp.department, sp.job_classification
+     FROM attendance_permission_requests apr
+     LEFT JOIN staff_profiles sp ON sp.user_id::text = apr.staff_id::text
+     LEFT JOIN users u ON u.id::text = apr.staff_id::text
+     WHERE apr.id = $1::uuid
+     LIMIT 1`,
+    [body.id],
+  );
+  if (targetRes.rows[0] && !isAttendanceSubjectVisibleToManager(session.role, targetRes.rows[0])) {
+    return NextResponse.json(
+      { error: "Forbidden: You can only review planned absence requests within your department." },
+      { status: 403 },
+    );
   }
   const result = await query(
     `UPDATE attendance_permission_requests SET status = $2, reviewer_message = NULLIF($3, ''), reviewed_by = $4, reviewed_at = now(), updated_at = now()

@@ -18,6 +18,7 @@ import { LogoDisplay } from "@/components/logo-display";
 import { useRealtime } from "@/components/realtime-provider";
 import { useAuth } from "@/components/auth-provider";
 import { managementRoles, type UserRole } from "@/lib/roles";
+import { canReviewOperationalAttendance } from "@/lib/attendance-scope";
 import { FeaturePermissionsModal } from "@/components/attendance/feature-permissions-modal";
 import {
   BulkFeaturePermissions,
@@ -135,6 +136,8 @@ export default function AttendancePage() {
   const canReviewTeamAttendance = Boolean(
     user?.role && managementRoles.includes(user.role as UserRole),
   );
+  const canOperateAttendanceDecisions = canReviewOperationalAttendance(user?.role);
+  const [reconciling, setReconciling] = useState(false);
   const [record, setRecord] = useState<RecordRow | null>(null);
   const [canCheckIn, setCanCheckIn] = useState(true);
   const [manager, setManager] = useState<ManagerData | null>(null);
@@ -294,49 +297,73 @@ export default function AttendancePage() {
     }
   }
 
+  async function runActionFeedback(
+    url: string,
+    payload: Record<string, unknown>,
+    successText: string,
+  ) {
+    try {
+      const response = await fetch(url, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setMessage(data.error ?? "Action failed. Please verify your permissions and try again.");
+        return;
+      }
+      setMessage(successText);
+      void load(true);
+    } catch {
+      setMessage("Network error while saving attendance decision.");
+    }
+  }
+
   async function decide(id: string, status: "verified" | "late" | "rejected") {
-    await fetch("/api/v2/attendance/manager", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    void load(true);
+    await runActionFeedback("/api/v2/attendance/manager", { id, status }, `Attendance marked ${status}.`);
   }
 
   async function markCheckedOut(attendanceId: string) {
-    await fetch("/api/v2/attendance/manager/override", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ attendanceId, action: "correct_checkout" }),
-    });
-    void load(true);
+    await runActionFeedback(
+      "/api/v2/attendance/manager/override",
+      { attendanceId, action: "correct_checkout" },
+      "Staff member checked out cleanly.",
+    );
   }
 
   async function decideLeave(id: string, status: "approved" | "denied") {
-    await fetch("/api/attendance/leave", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    void load(true);
+    await runActionFeedback("/api/attendance/leave", { id, status }, `Leave request ${status}.`);
   }
 
   async function decidePermission(id: string, status: "approved" | "denied") {
-    await fetch("/api/attendance/permissions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    void load(true);
+    await runActionFeedback("/api/attendance/permissions", { id, status }, `Planned absence request ${status}.`);
   }
 
   async function decideException(id: string, status: "approved" | "denied" | "resumed") {
-    await fetch("/api/attendance/exceptions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
-    void load(true);
+    await runActionFeedback("/api/attendance/exceptions", { id, status }, `Attendance exception marked ${status}.`);
+  }
+
+  async function reconcileAbsences() {
+    setReconciling(true);
+    try {
+      const response = await fetch("/api/v2/attendance/reconcile", { method: "POST" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setMessage(data.error ?? "Unable to reconcile missed check-ins.");
+        return;
+      }
+      setMessage(
+        data.created > 0
+          ? `Reconciled ${data.created} missed check-in(s) for ${data.reconciledDate}.`
+          : `All scheduled staff accounted for (${data.reconciledDate}).`,
+      );
+      void load(true);
+    } catch {
+      setMessage("Unable to run missed check-in reconciliation.");
+    } finally {
+      setReconciling(false);
+    }
   }
 
   async function toggleSingleFeature(
@@ -574,12 +601,25 @@ export default function AttendancePage() {
                 <Users className="h-5 w-5 text-primary" />
                 <h2 className="text-2xl font-semibold">Attendance control center</h2>
               </div>
-              <Link
-                href="/attendance/reports"
-                className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold transition hover:bg-muted"
-              >
-                <CheckCircle2 className="h-4 w-4 text-primary" /> Open approved report
-              </Link>
+              <div className="flex flex-wrap items-center gap-2">
+                {canOperateAttendanceDecisions && (
+                  <button
+                    type="button"
+                    disabled={reconciling}
+                    onClick={() => void reconcileAbsences()}
+                    className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-sm font-semibold text-orange-900 transition hover:bg-orange-100 disabled:opacity-50 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-200"
+                  >
+                    <Clock3 className="h-4 w-4" />
+                    {reconciling ? "Reconciling..." : "Reconcile missed check-ins"}
+                  </button>
+                )}
+                <Link
+                  href="/attendance/reports"
+                  className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm font-semibold transition hover:bg-muted"
+                >
+                  <CheckCircle2 className="h-4 w-4 text-primary" /> Open approved report
+                </Link>
+              </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <Metric label="Present today" value={manager.summary?.present ?? "0"} icon={<CheckCircle2 />} />
