@@ -120,7 +120,7 @@ describe("Finance P&L Integrity, Hotel Folio Instant Pay/Refund & 4-Role Refund 
     const clientQuery = vi
       .fn()
       .mockResolvedValueOnce({
-        rows: [{ id: "folio-1", reservation_number: "RES-101", guest_name: "John Mensah", room_number: "5" }],
+        rows: [{ id: "folio-1", reservation_status: "checked_in", reservation_number: "RES-101", guest_name: "John Mensah", room_number: "5" }],
       })
       .mockResolvedValueOnce({ rows: [] }) // insert guest_folio_items
       .mockResolvedValueOnce({ rows: [] }) // insert transactions

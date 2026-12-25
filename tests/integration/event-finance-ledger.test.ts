@@ -15,6 +15,7 @@ describe.skipIf(!databaseUrl)("authenticated event finance workflow", () => {
     try {
       const result = await pool.query(`
         SELECT e.id,
+               e.status,
                e.total_invoiced,
                e.total_paid,
                e.balance_due,
@@ -23,17 +24,21 @@ describe.skipIf(!databaseUrl)("authenticated event finance workflow", () => {
         FROM events e
         LEFT JOIN canonical_financial_ledger l ON l.entity_type = 'event' AND l.entity_id = e.id::text
         WHERE e.deleted_at IS NULL
-        GROUP BY e.id, e.total_invoiced, e.total_paid, e.balance_due
+        GROUP BY e.id, e.status, e.total_invoiced, e.total_paid, e.balance_due
       `);
 
       for (const row of result.rows) {
         const ledgerBalance = Number(row.ledger_balance);
+        const expectedBalanceDue =
+          String(row.status ?? "").toLowerCase() === "cancelled"
+            ? 0
+            : Math.max(Number(row.total_invoiced) - ledgerBalance, 0);
         expect(Number(row.total_paid)).toBeCloseTo(
           Math.max(ledgerBalance, 0),
           2,
         );
         expect(Number(row.balance_due)).toBeCloseTo(
-          Math.max(Number(row.total_invoiced) - ledgerBalance, 0),
+          expectedBalanceDue,
           2,
         );
       }

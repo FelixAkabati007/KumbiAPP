@@ -8,7 +8,7 @@ describe("hotel checkout constraint and parameter type resilience contract", () 
     expect(source).not.toContain("ON CONFLICT (transaction_reference)");
     expect(source).toContain("WHERE NOT EXISTS");
     expect(source).toContain("SELECT 1 FROM transactions WHERE transaction_reference = $1::text");
-    expect(source).toContain("SELECT NULL, $1::text, $2::numeric, 'GHS', 'cash', 'completed', $3::jsonb, $4::uuid");
+    expect(source).toContain("SELECT NULL, $1::text, $2::numeric, 'GHS', $3::payment_method_enum, 'completed', $4::jsonb, $5::uuid");
   });
 
   it("does not rely on ON CONFLICT for operational_outbox table and casts parameter $2 explicitly", () => {
