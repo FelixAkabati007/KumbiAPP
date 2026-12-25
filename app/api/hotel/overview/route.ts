@@ -34,6 +34,7 @@ export async function GET() {
     outstandingFolioBalance,
     todayHotelCollections,
     lowStockHotelSupplies,
+    pendingHotelExpenses,
   ] = await Promise.all([
     safeNumber(
       `SELECT COUNT(*)::int AS count FROM rooms WHERE COALESCE(is_active, true) = true AND LOWER(COALESCE(status, '')) = 'available'`,
@@ -90,6 +91,12 @@ export async function GET() {
          AND COALESCE(department_scope, 'shared') IN ('housekeeping', 'hotel', 'shared')
          AND COALESCE(quantity, 0) <= COALESCE(reorder_level, 0)`,
     ),
+    safeNumber(
+      `SELECT COUNT(*)::int AS count
+       FROM public.expenses
+       WHERE status IN ('submitted', 'approved')
+         AND department IN ('hotel', 'operations')`,
+    ),
   ]);
 
   return NextResponse.json({
@@ -108,6 +115,7 @@ export async function GET() {
       outstandingFolioBalance: Number(outstandingFolioBalance.toFixed(2)),
       todayHotelCollections: Number(todayHotelCollections.toFixed(2)),
       lowStockHotelSupplies,
+      pendingHotelExpenses,
     },
   });
 }

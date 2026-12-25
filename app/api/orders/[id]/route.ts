@@ -4,6 +4,7 @@ import { requirePermission } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
 import { publishRealtime } from "@/lib/realtime";
 import { toSafeUuid } from "@/lib/pos-order-inventory";
+import { buildInventoryCostPriceSql } from "@/lib/inventory-cost";
 
 const VALID_ORDER_STATUSES = new Set([
   "pending",
@@ -117,6 +118,7 @@ export async function PATCH(
                      WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND((quantity + $1::numeric) / quantity_per_container, 4)
                      ELSE container_count
                    END,
+                   cost_price = ${buildInventoryCostPriceSql("(quantity + $1::numeric)")},
                    last_updated = NOW()
                WHERE id = $2`,
               [restoreQty, mov.inventory_id],

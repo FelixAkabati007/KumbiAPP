@@ -70,8 +70,36 @@ export async function GET(request: Request) {
     OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'f0-%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'vip-authorization%' OR LOWER(COALESCE(metadata->>'businessUnit', '')) LIKE 'event-payment:%'
   ) ORDER BY occurred_at DESC LIMIT 25`);
     const complimentaryResult = await query(`SELECT COALESCE(SUM(amount_used), 0) waived_amount, COUNT(*)::int usage_count FROM complimentary_authorization_usage WHERE ($1::date IS NULL OR applied_at >= $1::date) AND ($2::date IS NULL OR applied_at < ($2::date + INTERVAL '1 day'))`, [startDate, endDate]);
+    const unpaidLiabilitiesResult = departmentScope
+      ? { rows: [{ submitted_total: 0, approved_total: 0, unpaid_count: 0 }] }
+      : await query(
+          `SELECT
+             COALESCE(SUM(amount) FILTER (WHERE status = 'submitted'), 0) AS submitted_total,
+             COALESCE(SUM(amount) FILTER (WHERE status = 'approved'), 0) AS approved_total,
+             COUNT(*) FILTER (WHERE status IN ('submitted', 'approved'))::int AS unpaid_count
+           FROM public.expenses
+           WHERE status IN ('submitted', 'approved')`,
+        ).catch(() => ({ rows: [{ submitted_total: 0, approved_total: 0, unpaid_count: 0 }] }));
     const scopedExceptions = departmentScope ? [] : exceptionResult.rows.map((row) => { const metadata = row.metadata ?? {}; const performedBy = metadata.performedBy ?? metadata.initiatedBy ?? null; const approvedBy = metadata.approvedBy ?? null; return { transactionId: row.event_key, amount: Number(row.amount || 0), status: row.status, createdAt: row.occurred_at, source: row.source, paymentMethod: row.payment_method, classification: metadata.classificationRule ?? null, initiatedBy: performedBy, approvedBy }; });
-    return NextResponse.json({ departments: byDepartment, totals: { ...totals, margin: totals.revenue ? Number(((totals.profit / totals.revenue) * 100).toFixed(2)) : 0 }, complimentary: departmentScope ? { waivedAmount: 0, usageCount: 0 } : { waivedAmount: Number(complimentaryResult.rows[0]?.waived_amount || 0), usageCount: Number(complimentaryResult.rows[0]?.usage_count || 0) }, accountingBasis: { revenue: "Canonical posted credit journal entries", refunds: "Linked canonical debit reversals", expenses: "Canonical approved expense/payroll debit entries" }, exceptions: scopedExceptions, actingAuthority: Boolean(auth.actingAuthority), readOnlyOversight: Boolean(auth.readOnlyOversight), departmentScope });
+    return NextResponse.json({
+      departments: byDepartment,
+      totals: { ...totals, margin: totals.revenue ? Number(((totals.profit / totals.revenue) * 100).toFixed(2)) : 0 },
+      complimentary: departmentScope ? { waivedAmount: 0, usageCount: 0 } : { waivedAmount: Number(complimentaryResult.rows[0]?.waived_amount || 0), usageCount: Number(complimentaryResult.rows[0]?.usage_count || 0) },
+      pendingLiabilities: {
+        submittedExpenses: Number(unpaidLiabilitiesResult.rows[0]?.submitted_total || 0),
+        approvedUnpaidExpenses: Number(unpaidLiabilitiesResult.rows[0]?.approved_total || 0),
+        unpaidCount: Number(unpaidLiabilitiesResult.rows[0]?.unpaid_count || 0),
+      },
+      accountingBasis: {
+        revenue: "Canonical posted credit journal entries",
+        refunds: "Linked canonical debit reversals",
+        expenses: "Paid operating expense and paid payroll debit entries",
+      },
+      exceptions: scopedExceptions,
+      actingAuthority: Boolean(auth.actingAuthority),
+      readOnlyOversight: Boolean(auth.readOnlyOversight),
+      departmentScope,
+    });
   } catch (error) {
     console.error("Failed to build finance P&L:", error);
     return NextResponse.json({ error: "Failed to build finance report" }, { status: 500 });

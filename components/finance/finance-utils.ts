@@ -52,6 +52,11 @@ export type PnlResponse = {
     margin: number;
   };
   complimentary: { waivedAmount: number; usageCount: number };
+  pendingLiabilities?: {
+    submittedExpenses: number;
+    approvedUnpaidExpenses: number;
+    unpaidCount: number;
+  };
   exceptions: Array<{
     transactionId?: string;
     amount: number;

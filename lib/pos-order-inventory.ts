@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { getInventoryUnitSqlExpression, getRecipeDeductionQuantity } from "@/lib/inventory-units";
+import { buildInventoryCostPriceSql } from "@/lib/inventory-cost";
 
 const inventoryUnitSql = `COALESCE(${getInventoryUnitSqlExpression("i.container_unit")}, ${getInventoryUnitSqlExpression("i.unit")})`;
 
@@ -255,12 +256,14 @@ export async function deductSingleOrderItemInventory(
     const roundedDeduction = Number(deduction.toFixed(4));
     if (!Number.isFinite(roundedDeduction) || roundedDeduction <= 0) return;
 
+    const costPriceSql = buildInventoryCostPriceSql("GREATEST(0, quantity - $1::numeric)");
     const updated = await client.query(
       `UPDATE inventory SET quantity = quantity - $1,
          container_count = CASE
            WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, quantity - $1::numeric) / quantity_per_container, 4)
            ELSE container_count
          END,
+         cost_price = ${costPriceSql},
          last_updated = NOW()
        WHERE id = $2 AND quantity >= $1::numeric`,
       [roundedDeduction, inventoryId],
@@ -275,6 +278,7 @@ export async function deductSingleOrderItemInventory(
                  WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, quantity - $1::numeric) / quantity_per_container, 4)
                  ELSE container_count
                END,
+               cost_price = ${costPriceSql},
                last_updated = NOW()
            WHERE id = $2`,
           [roundedDeduction, inventoryId],

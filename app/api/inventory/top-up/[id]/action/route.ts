@@ -313,13 +313,20 @@ export async function POST(
         const priceBefore = Number(reqMeta.purchasePackagingPriceBefore ?? audit.current_packaging_price ?? 0);
         const costPerItemBefore = qtyPerContainer > 0 ? priceBefore / qtyPerContainer : Number(audit.current_cost_per_item ?? 0);
 
-        // Revert stock balance and packaging price
+        // Revert stock balance, packaging price, and stock value
         await client.query(
           `UPDATE inventory
            SET quantity = $1,
-               container_count = CASE WHEN quantity_per_container > 0 THEN CEIL($1 / quantity_per_container) ELSE container_count END,
+               container_count = CASE WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(($1::numeric / quantity_per_container), 4) ELSE container_count END,
                cost_per_container = $2,
                cost_per_item = $3,
+               cost_price = CASE
+                 WHEN COALESCE($2::numeric, 0) > 0 AND COALESCE(quantity_per_container, 0) > 0
+                   THEN ROUND($2::numeric * (GREATEST(0, $1::numeric) / quantity_per_container), 2)
+                 WHEN COALESCE($3::numeric, 0) > 0
+                   THEN ROUND(GREATEST(0, $1::numeric) * $3::numeric, 2)
+                 ELSE cost_price
+               END,
                last_updated = NOW()
            WHERE id = $4`,
           [newQty, priceBefore, costPerItemBefore, audit.inventory_item_id]

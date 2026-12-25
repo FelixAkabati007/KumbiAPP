@@ -4,12 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Ban,
   CheckCircle2,
   CircleDollarSign,
   Clock3,
+  Download,
+  History,
   Paperclip,
   Plus,
   RefreshCw,
+  Search,
   ShieldAlert,
   Wrench,
   XCircle,
@@ -22,26 +26,48 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { useToast } from "@/hooks/use-toast";
+
+type ApprovalHistoryEntry = {
+  id: string;
+  action: string;
+  note?: string | null;
+  actorName?: string | null;
+  actorRole?: string | null;
+  createdAt: string;
+};
 
 type Expense = {
   id: string;
   title: string;
   category: string;
   department: string;
-  vendor?: string;
-  description?: string;
+  vendor?: string | null;
+  description?: string | null;
   amount: number | string;
   currency: string;
   expense_date: string;
-  payment_method?: string;
+  payment_method?: string | null;
   status: string;
-  requester_name?: string;
-  approver_name?: string;
-  payer_name?: string;
+  requested_by?: string | null;
+  requester_name?: string | null;
+  approver_name?: string | null;
+  payer_name?: string | null;
+  approved_at?: string | null;
+  paid_at?: string | null;
+  rejection_reason?: string | null;
   maintenance_ticket_id?: string | null;
   ticket_number?: string | null;
   ticket_status?: string | null;
@@ -49,6 +75,7 @@ type Expense = {
   quote_url?: string | null;
   receipt_url?: string | null;
   repair_stage?: string | null;
+  approval_history?: ApprovalHistoryEntry[];
 };
 
 type TicketOption = {
@@ -120,8 +147,57 @@ const departmentLabels: Record<string, string> = {
   finance: "Finance",
 };
 
+function exportExpensesCsv(rows: Expense[]) {
+  const header = [
+    "Title",
+    "Category",
+    "Department",
+    "Vendor",
+    "Amount",
+    "Currency",
+    "Method",
+    "Date",
+    "Status",
+    "Requester",
+    "Approver",
+    "Payer",
+    "Ticket",
+    "Rejection / Cancellation Note",
+  ];
+  const csvRows = [
+    header,
+    ...rows.map((e) => [
+      e.title,
+      categoryLabels[e.category] || e.category,
+      departmentLabels[e.department] || e.department,
+      e.vendor || "",
+      Number(e.amount || 0).toFixed(2),
+      e.currency || "GHS",
+      e.payment_method || "",
+      e.expense_date || "",
+      e.status,
+      e.requester_name || "",
+      e.approver_name || "",
+      e.payer_name || "",
+      e.ticket_number || "",
+      e.rejection_reason || "",
+    ]),
+  ];
+  const content = csvRows
+    .map((line) => line.map((cell) => `"${String(cell).replaceAll('"', '""')}"`).join(","))
+    .join("\n");
+  const blob = new Blob([content], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `operating-expenses-${new Date().toISOString().slice(0, 10)}.csv`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function ExpensesPage() {
   const { user } = useAuth();
+  const { toast } = useToast();
   const canOpenOperations = hasPermission(user?.role, "operations");
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [tickets, setTickets] = useState<TicketOption[]>([]);
@@ -130,8 +206,22 @@ export default function ExpensesPage() {
   const [readOnlyOversight, setReadOnlyOversight] = useState(false);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [processingId, setProcessingId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+
+  const [decisionDialog, setDecisionDialog] = useState<{
+    expense: Expense;
+    action: "rejected" | "cancelled";
+  } | null>(null);
+  const [decisionNote, setDecisionNote] = useState("");
+  const [historyExpense, setHistoryExpense] = useState<Expense | null>(null);
+
   const [form, setForm] = useState({
     title: "",
     category: "utilities",
@@ -175,9 +265,37 @@ export default function ExpensesPage() {
       submitted: expenses.filter((e) => e.status === "submitted").reduce((s, e) => s + Number(e.amount), 0),
       approved: expenses.filter((e) => e.status === "approved").reduce((s, e) => s + Number(e.amount), 0),
       paid: expenses.filter((e) => e.status === "paid").reduce((s, e) => s + Number(e.amount), 0),
+      rejected: expenses
+        .filter((e) => e.status === "rejected" || e.status === "cancelled")
+        .reduce((s, e) => s + Number(e.amount), 0),
     }),
     [expenses],
   );
+
+  const filteredExpenses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return expenses.filter((expense) => {
+      if (statusFilter !== "all" && expense.status !== statusFilter) return false;
+      if (departmentFilter !== "all" && expense.department !== departmentFilter) return false;
+      if (categoryFilter !== "all" && expense.category !== categoryFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        expense.title,
+        expense.vendor || "",
+        expense.description || "",
+        expense.category,
+        expense.department,
+        expense.requester_name || "",
+        expense.approver_name || "",
+        expense.payer_name || "",
+        expense.ticket_number || "",
+        expense.rejection_reason || "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [expenses, searchQuery, statusFilter, departmentFilter, categoryFilter]);
 
   const openTickets = useMemo(
     () => tickets.filter((t) => !["resolved", "closed", "completed"].includes(t.status)),
@@ -193,10 +311,13 @@ export default function ExpensesPage() {
       const res = await fetch("/api/maintenance/evidence", { method: "POST", body: fd });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setMessage(data?.error || "Attachment upload failed");
+        const errMsg = data?.error || "Attachment upload failed";
+        setMessage(errMsg);
+        toast({ title: errMsg, variant: "destructive" });
         return;
       }
       setForm((prev) => ({ ...prev, [target]: data.url }));
+      toast({ title: target === "receiptUrl" ? "Receipt attached" : "Quote attached" });
     } finally {
       setUploading(false);
     }
@@ -217,7 +338,9 @@ export default function ExpensesPage() {
       body: JSON.stringify(payload),
     });
     const data = await response.json();
-    setMessage(response.ok ? "Expense submitted for approval." : data.error || "Unable to submit expense");
+    const statusText = response.ok ? "Expense submitted for approval." : data.error || "Unable to submit expense";
+    setMessage(statusText);
+    toast({ title: statusText, variant: response.ok ? "default" : "destructive" });
     if (response.ok) {
       setFormOpen(false);
       setForm({
@@ -234,32 +357,47 @@ export default function ExpensesPage() {
     }
   };
 
-  const updateStatus = async (expense: Expense, status: string) => {
-    const note = status === "rejected" ? window.prompt("Reason for rejection") || "Rejected by finance" : "";
-    let receiptUrl: string | undefined;
+  const updateStatus = async (expense: Expense, status: "approved" | "rejected" | "paid" | "cancelled", note = "") => {
     if (
       status === "paid" &&
       expense.category === "maintenance" &&
       Number(expense.amount) > 100 &&
       !expense.receipt_url
     ) {
-      setMessage(
-        `Expense "${expense.title}" requires a final receipt before paying. Use the receipt upload button on the row or submit with a receipt.`,
-      );
+      const receiptErr = `Expense "${expense.title}" requires a final receipt before paying. Use Upload Receipt & Pay on the row.`;
+      setMessage(receiptErr);
+      toast({ title: receiptErr, variant: "destructive" });
       return;
     }
-    const response = await fetch("/api/expenses", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: expense.id, status, note, receiptUrl }),
-    });
-    const data = await response.json();
-    setMessage(response.ok ? `Expense ${status}.` : data.error || "Unable to update expense");
-    if (response.ok) await load();
+
+    setProcessingId(expense.id);
+    try {
+      const response = await fetch("/api/expenses", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: expense.id, status, note }),
+      });
+      const data = await response.json().catch(() => null);
+      const outcomeMsg = response.ok
+        ? status === "cancelled"
+          ? `Expense "${expense.title}" withdrawn.`
+          : `Expense "${expense.title}" ${status}.`
+        : data?.error || "Unable to update expense";
+      setMessage(outcomeMsg);
+      toast({ title: outcomeMsg, variant: response.ok ? "default" : "destructive" });
+      if (response.ok) {
+        setDecisionDialog(null);
+        setDecisionNote("");
+        await load();
+      }
+    } finally {
+      setProcessingId(null);
+    }
   };
 
   const uploadAndPayWithReceipt = async (expense: Expense, file: File) => {
     setUploading(true);
+    setProcessingId(expense.id);
     try {
       const fd = new FormData();
       fd.append("file", file);
@@ -267,7 +405,9 @@ export default function ExpensesPage() {
       const up = await fetch("/api/maintenance/evidence", { method: "POST", body: fd });
       const upData = await up.json().catch(() => null);
       if (!up.ok) {
-        setMessage(upData?.error || "Receipt upload failed");
+        const err = upData?.error || "Receipt upload failed";
+        setMessage(err);
+        toast({ title: err, variant: "destructive" });
         return;
       }
       const response = await fetch("/api/expenses", {
@@ -275,11 +415,14 @@ export default function ExpensesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: expense.id, status: "paid", receiptUrl: upData.url }),
       });
-      const data = await response.json();
-      setMessage(response.ok ? "Receipt attached and expense marked paid." : data.error || "Unable to pay expense");
+      const data = await response.json().catch(() => null);
+      const msg = response.ok ? "Receipt attached and expense marked paid." : data?.error || "Unable to pay expense";
+      setMessage(msg);
+      toast({ title: msg, variant: response.ok ? "default" : "destructive" });
       if (response.ok) await load();
     } finally {
       setUploading(false);
+      setProcessingId(null);
     }
   };
 
@@ -321,9 +464,9 @@ export default function ExpensesPage() {
         <div className="mx-auto flex max-w-7xl flex-col gap-6 p-4 sm:p-6 lg:p-8">
           {readOnlyOversight && (
             <Alert className="border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
-              <AlertTitle>General Manager Read-Only Oversight</AlertTitle>
+              <AlertTitle>Read-Only Oversight</AlertTitle>
               <AlertDescription>
-                An active Finance Manager handles expense approvals and payouts. You can inspect all expense entries, maintenance fraud alerts, and receipts here.
+                Expense approvals and payouts remain restricted to active Finance / Acting GM / Admin reviewers. You can inspect all scoped entries, rejection reasons, audit flags, and receipts here.
               </AlertDescription>
             </Alert>
           )}
@@ -353,10 +496,11 @@ export default function ExpensesPage() {
             </Card>
           )}
 
-          <section className="grid gap-4 sm:grid-cols-3">
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Card><CardHeader><CardTitle className="text-sm">Awaiting approval</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold">GHS {totals.submitted.toFixed(2)}</p></CardContent></Card>
             <Card><CardHeader><CardTitle className="text-sm">Approved to pay</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold">GHS {totals.approved.toFixed(2)}</p></CardContent></Card>
             <Card><CardHeader><CardTitle className="text-sm">Paid expenses</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold">GHS {totals.paid.toFixed(2)}</p></CardContent></Card>
+            <Card><CardHeader><CardTitle className="text-sm">Denied / Withdrawn</CardTitle></CardHeader><CardContent><p className="text-2xl font-bold text-muted-foreground">GHS {totals.rejected.toFixed(2)}</p></CardContent></Card>
           </section>
 
           {formOpen && (
@@ -364,7 +508,7 @@ export default function ExpensesPage() {
               <CardHeader>
                 <CardTitle>Submit an expenditure</CardTitle>
                 <p className="text-sm leading-relaxed text-muted-foreground">
-                  Record a hotel, restaurant, or shared business cost. Maintenance &amp; repair expenses require an open Maintenance Ticket, vendor payee, and proof over GHS 100.
+                  Record a hotel, restaurant, or shared business cost. Maintenance &amp; repair expenses require an open Maintenance Ticket, vendor payee, and proof over GHS 100. Four-eyes separation requires a different reviewer to approve &amp; pay.
                 </p>
               </CardHeader>
               <CardContent>
@@ -429,7 +573,21 @@ export default function ExpensesPage() {
                     <Input id="expense-date" required type="date" value={form.expenseDate} onChange={(e) => setForm({ ...form, expenseDate: e.target.value })} />
                   </div>
                   <div className="grid gap-2">
-                    <Label htmlFor="expense-receipt">Quote / Receipt Attachment (JPG, PNG, PDF)</Label>
+                    <Label htmlFor="expense-quote">Quote Attachment (Optional, JPG/PNG/PDF)</Label>
+                    <Input
+                      id="expense-quote"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,application/pdf"
+                      disabled={uploading}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void uploadAttachment(file, "quoteUrl");
+                      }}
+                    />
+                    {form.quoteUrl && <span className="text-xs text-orange-700">Quote attached cleanly.</span>}
+                  </div>
+                  <div className="grid gap-2 md:col-span-2">
+                    <Label htmlFor="expense-receipt">Receipt Attachment (JPG, PNG, WebP, PDF)</Label>
                     <Input
                       id="expense-receipt"
                       type="file"
@@ -456,109 +614,261 @@ export default function ExpensesPage() {
           )}
 
           <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2"><CircleDollarSign className="text-primary" /> Expense register</CardTitle>
+            <CardHeader className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2">
+                  <CircleDollarSign className="text-primary" />
+                  Expense register
+                  <span className="text-xs font-normal text-muted-foreground">
+                    ({filteredExpenses.length} of {expenses.length})
+                  </span>
+                </CardTitle>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => exportExpensesCsv(filteredExpenses)}
+                  disabled={filteredExpenses.length === 0}
+                >
+                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                  Export CSV
+                </Button>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    aria-label="Search expenses"
+                    placeholder="Search title, vendor, ticket, staff..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-8"
+                  />
+                </div>
+                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                  <SelectTrigger aria-label="Filter status">
+                    <SelectValue placeholder="All statuses" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All statuses</SelectItem>
+                    <SelectItem value="submitted">Awaiting approval (Submitted)</SelectItem>
+                    <SelectItem value="approved">Approved to pay</SelectItem>
+                    <SelectItem value="paid">Paid</SelectItem>
+                    <SelectItem value="rejected">Denied / Rejected</SelectItem>
+                    <SelectItem value="cancelled">Withdrawn / Cancelled</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={departmentFilter} onValueChange={setDepartmentFilter}>
+                  <SelectTrigger aria-label="Filter department">
+                    <SelectValue placeholder="All departments" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All departments</SelectItem>
+                    {departments.map((dept) => (
+                      <SelectItem key={dept} value={dept}>
+                        {departmentLabels[dept]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <SelectTrigger aria-label="Filter category">
+                    <SelectValue placeholder="All categories" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All categories</SelectItem>
+                    {categories.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {categoryLabels[cat]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </CardHeader>
             <CardContent>
               {loading ? (
                 <p className="text-sm text-muted-foreground">Loading expenses...</p>
-              ) : expenses.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No operating expenses recorded.</p>
+              ) : filteredExpenses.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  {expenses.length === 0 ? "No operating expenses recorded." : "No operating expenses match the selected filters."}
+                </p>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[950px] text-sm">
-                    <thead>
+                <div className="max-h-[28rem] overflow-auto rounded-md border">
+                  <table className="w-full min-w-[980px] text-sm">
+                    <thead className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                       <tr className="border-b text-left">
                         <th className="p-3">Expense &amp; Ticket</th>
                         <th className="p-3">Category / Method</th>
                         <th className="p-3">Department</th>
                         <th className="p-3">Amount</th>
                         <th className="p-3">Proof</th>
-                        <th className="p-3">Status</th>
+                        <th className="p-3">Status &amp; Audit</th>
                         <th className="p-3">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {expenses.map((expense) => (
-                        <tr className="border-b last:border-0" key={expense.id}>
-                          <td className="p-3">
-                            <p className="font-medium">{expense.title}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {expense.vendor || "No vendor"} · {expense.expense_date}
-                              {expense.requester_name ? ` · Req: ${expense.requester_name}` : ""}
-                            </p>
-                            {expense.ticket_number && (
-                              <Badge variant="outline" className="mt-1 text-[11px]">
-                                {expense.ticket_number}
-                                {expense.ticket_verifier_name ? ` · Verified by ${expense.ticket_verifier_name}` : ""}
-                              </Badge>
-                            )}
-                          </td>
-                          <td className="p-3 capitalize">
-                            <p>{expense.category}</p>
-                            <p className="text-xs text-muted-foreground">{(expense.payment_method || "cash").replace("_", " ")}</p>
-                          </td>
-                          <td className="p-3 capitalize">{expense.department}</td>
-                          <td className="p-3 font-medium">GHS {Number(expense.amount).toFixed(2)}</td>
-                          <td className="p-3 text-xs">
-                            {expense.receipt_url ? (
-                              <a href={expense.receipt_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-700 underline">
-                                <Paperclip className="h-3 w-3" /> Receipt
-                              </a>
-                            ) : expense.quote_url ? (
-                              <a href={expense.quote_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-orange-700 underline">
-                                <Paperclip className="h-3 w-3" /> Quote
-                              </a>
-                            ) : (
-                              <span className="text-muted-foreground">None</span>
-                            )}
-                          </td>
-                          <td className="p-3">
-                            <Badge variant={expense.status === "paid" ? "default" : expense.status === "rejected" ? "destructive" : "secondary"}>
-                              {expense.status}
-                            </Badge>
-                          </td>
-                          <td className="p-3">
-                            <div className="flex flex-wrap gap-2">
-                              {!readOnlyOversight && expense.status === "submitted" && (
-                                <>
-                                  <Button size="sm" onClick={() => void updateStatus(expense, "approved")}>
-                                    <CheckCircle2 data-icon="inline-start" /> Approve
-                                  </Button>
-                                  <Button size="sm" variant="outline" onClick={() => void updateStatus(expense, "rejected")}>
-                                    <XCircle data-icon="inline-start" /> Reject
-                                  </Button>
-                                </>
+                      {filteredExpenses.map((expense) => {
+                        const isSelfRequested = Boolean(user?.id && expense.requested_by === user.id);
+                        const isBusy = processingId === expense.id;
+                        const canWithdraw =
+                          expense.status === "submitted" &&
+                          !readOnlyOversight &&
+                          (isSelfRequested || user?.role === "admin");
+
+                        return (
+                          <tr className="border-b last:border-0" key={expense.id}>
+                            <td className="p-3 align-top">
+                              <p className="font-medium">{expense.title}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {expense.vendor || "No vendor"} · {expense.expense_date}
+                                {expense.requester_name ? ` · Req: ${expense.requester_name}` : ""}
+                              </p>
+                              {expense.description && (
+                                <p className="mt-0.5 max-w-xs truncate text-xs text-muted-foreground" title={expense.description}>
+                                  {expense.description}
+                                </p>
                               )}
-                              {!readOnlyOversight && expense.status === "approved" && (
-                                <>
-                                  {expense.category === "maintenance" && Number(expense.amount) > 100 && !expense.receipt_url ? (
-                                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-orange-300 bg-orange-50 px-2.5 py-1.5 text-xs font-medium text-orange-900 hover:bg-orange-100">
-                                      <Paperclip className="h-3.5 w-3.5" />
-                                      Upload Receipt &amp; Pay
-                                      <input
-                                        type="file"
-                                        accept="image/jpeg,image/png,image/webp,application/pdf"
-                                        className="hidden"
-                                        disabled={uploading}
-                                        onChange={(e) => {
-                                          const f = e.target.files?.[0];
-                                          if (f) void uploadAndPayWithReceipt(expense, f);
-                                        }}
-                                      />
-                                    </label>
-                                  ) : (
-                                    <Button size="sm" onClick={() => void updateStatus(expense, "paid")}>
-                                      <CheckCircle2 data-icon="inline-start" /> Mark paid
+                              {expense.ticket_number && (
+                                <Badge variant="outline" className="mt-1 text-[11px]">
+                                  {expense.ticket_number}
+                                  {expense.ticket_verifier_name ? ` · Verified by ${expense.ticket_verifier_name}` : ""}
+                                </Badge>
+                              )}
+                            </td>
+                            <td className="p-3 align-top capitalize">
+                              <p>{categoryLabels[expense.category] || expense.category}</p>
+                              <p className="text-xs text-muted-foreground">{(expense.payment_method || "cash").replace("_", " ")}</p>
+                            </td>
+                            <td className="p-3 align-top capitalize">{departmentLabels[expense.department] || expense.department}</td>
+                            <td className="p-3 align-top font-medium whitespace-nowrap">GHS {Number(expense.amount).toFixed(2)}</td>
+                            <td className="p-3 align-top text-xs">
+                              <div className="flex flex-col gap-1">
+                                {expense.receipt_url && (
+                                  <a href={expense.receipt_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-700 underline">
+                                    <Paperclip className="h-3 w-3" /> Receipt
+                                  </a>
+                                )}
+                                {expense.quote_url && (
+                                  <a href={expense.quote_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-orange-700 underline">
+                                    <Paperclip className="h-3 w-3" /> Quote
+                                  </a>
+                                )}
+                                {!expense.receipt_url && !expense.quote_url && (
+                                  <span className="text-muted-foreground">None</span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-3 align-top">
+                              <div className="space-y-1">
+                                <Badge
+                                  variant={
+                                    expense.status === "paid"
+                                      ? "default"
+                                      : expense.status === "rejected" || expense.status === "cancelled"
+                                        ? "destructive"
+                                        : "secondary"
+                                  }
+                                >
+                                  {expense.status === "rejected" ? "denied" : expense.status}
+                                </Badge>
+                                {expense.approver_name && (
+                                  <p className="text-[11px] text-muted-foreground">
+                                    {expense.status === "rejected" ? "Denied" : "Approved"} by {expense.approver_name}
+                                  </p>
+                                )}
+                                {expense.payer_name && (
+                                  <p className="text-[11px] text-muted-foreground">Paid by {expense.payer_name}</p>
+                                )}
+                                {expense.rejection_reason && (
+                                  <p className="max-w-xs text-[11px] text-red-700 dark:text-red-300">
+                                    Note: {expense.rejection_reason}
+                                  </p>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-3 align-top">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {!readOnlyOversight && expense.status === "submitted" && (
+                                  <>
+                                    {isSelfRequested ? (
+                                      <Badge variant="outline" className="text-[11px]">
+                                        2nd reviewer needed to Approve
+                                      </Badge>
+                                    ) : (
+                                      <Button size="sm" disabled={isBusy} onClick={() => void updateStatus(expense, "approved")}>
+                                        <CheckCircle2 data-icon="inline-start" /> Approve
+                                      </Button>
+                                    )}
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={isBusy}
+                                      onClick={() => {
+                                        setDecisionNote("");
+                                        setDecisionDialog({ expense, action: "rejected" });
+                                      }}
+                                    >
+                                      <XCircle data-icon="inline-start" /> Deny
                                     </Button>
-                                  )}
-                                </>
-                              )}
-                              {expense.status === "paid" && <span className="text-xs text-muted-foreground">Payment recorded</span>}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                                    {canWithdraw && (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={isBusy}
+                                        onClick={() => {
+                                          setDecisionNote("");
+                                          setDecisionDialog({ expense, action: "cancelled" });
+                                        }}
+                                      >
+                                        <Ban data-icon="inline-start" /> Withdraw
+                                      </Button>
+                                    )}
+                                  </>
+                                )}
+                                {!readOnlyOversight && expense.status === "approved" && (
+                                  <>
+                                    {isSelfRequested ? (
+                                      <Badge variant="outline" className="text-[11px]">
+                                        2nd reviewer needed to Pay
+                                      </Badge>
+                                    ) : expense.category === "maintenance" && Number(expense.amount) > 100 && !expense.receipt_url ? (
+                                      <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-orange-300 bg-orange-50 px-2.5 py-1.5 text-xs font-medium text-orange-900 hover:bg-orange-100">
+                                        <Paperclip className="h-3.5 w-3.5" />
+                                        Upload Receipt &amp; Pay
+                                        <input
+                                          type="file"
+                                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                                          className="hidden"
+                                          disabled={uploading || isBusy}
+                                          onChange={(e) => {
+                                            const f = e.target.files?.[0];
+                                            if (f) void uploadAndPayWithReceipt(expense, f);
+                                          }}
+                                        />
+                                      </label>
+                                    ) : (
+                                      <Button size="sm" disabled={isBusy} onClick={() => void updateStatus(expense, "paid")}>
+                                        <CheckCircle2 data-icon="inline-start" /> Mark paid
+                                      </Button>
+                                    )}
+                                  </>
+                                )}
+                                {(expense.approval_history?.length ?? 0) > 0 && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setHistoryExpense(expense)}
+                                    title="View approval audit log"
+                                  >
+                                    <History className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -566,9 +876,89 @@ export default function ExpensesPage() {
             </CardContent>
           </Card>
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Clock3 className="size-4" /> Every submission, approval, rejection, and payment is recorded in the audit history.
+            <Clock3 className="size-4" /> Every submission, approval, denial, withdrawal, and payment is recorded in the audit history.
           </p>
         </div>
+
+        <Dialog open={Boolean(decisionDialog)} onOpenChange={(open) => { if (!open) setDecisionDialog(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {decisionDialog?.action === "rejected" ? "Deny Operating Expense" : "Withdraw Submitted Expense"}
+              </DialogTitle>
+              <DialogDescription>
+                {decisionDialog
+                  ? `${decisionDialog.expense.title} — GHS ${Number(decisionDialog.expense.amount).toFixed(2)}`
+                  : ""}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 py-2">
+              <Label htmlFor="decision-note">
+                {decisionDialog?.action === "rejected" ? "Reason for denial *" : "Reason for withdrawal (optional)"}
+              </Label>
+              <Textarea
+                id="decision-note"
+                value={decisionNote}
+                onChange={(e) => setDecisionNote(e.target.value)}
+                placeholder={
+                  decisionDialog?.action === "rejected"
+                    ? "Explain why this expense is denied (e.g. duplicate claim, missing authorization, over budget)"
+                    : "e.g. Duplicate submission or entered incorrect amount"
+                }
+                rows={3}
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDecisionDialog(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={
+                  !decisionDialog ||
+                  processingId === decisionDialog.expense.id ||
+                  (decisionDialog.action === "rejected" && decisionNote.trim().length < 3)
+                }
+                onClick={() => {
+                  if (decisionDialog) {
+                    void updateStatus(decisionDialog.expense, decisionDialog.action, decisionNote.trim());
+                  }
+                }}
+              >
+                {decisionDialog?.action === "rejected" ? "Confirm Denial" : "Confirm Withdrawal"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={Boolean(historyExpense)} onOpenChange={(open) => { if (!open) setHistoryExpense(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Expense Approval Timeline</DialogTitle>
+              <DialogDescription>{historyExpense?.title}</DialogDescription>
+            </DialogHeader>
+            <div className="max-h-72 space-y-2 overflow-y-auto py-2 text-sm">
+              {(historyExpense?.approval_history ?? []).map((entry) => (
+                <div key={entry.id} className="rounded-lg border p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="outline" className="capitalize">{entry.action}</Badge>
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(entry.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs font-medium">
+                    Actor: {entry.actorName || "Staff"} {entry.actorRole ? `(${entry.actorRole})` : ""}
+                  </p>
+                  {entry.note && <p className="mt-0.5 text-xs text-muted-foreground">{entry.note}</p>}
+                </div>
+              ))}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setHistoryExpense(null)}>Close</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </main>
     </RoleGuard>
   );

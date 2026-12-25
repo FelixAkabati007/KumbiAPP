@@ -1,5 +1,6 @@
 import { transaction, type DatabaseClient } from "@/lib/db";
 import { getInventoryUnitSqlExpression, getRecipeDeductionQuantity } from "@/lib/inventory-units";
+import { buildInventoryCostPriceSql } from "@/lib/inventory-cost";
 
 const inventoryUnitSql = `COALESCE(${getInventoryUnitSqlExpression("i.container_unit")}, ${getInventoryUnitSqlExpression("i.unit")})`;
 
@@ -32,6 +33,7 @@ export class InventoryManager {
           if (mode?.inventory_mode === "direct") {
             if (!mode.direct_inventory_id) throw new Error(`Direct inventory is not configured for ${item.item_name}`);
             const deduction = Number(mode.direct_units_per_sale || 1) * item.quantity;
+            const costPriceSql = buildInventoryCostPriceSql("GREATEST(0, quantity - $1::numeric)");
             const updated = await client.query(
               `UPDATE inventory
                SET quantity = quantity - $1,
@@ -39,6 +41,7 @@ export class InventoryManager {
                      WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, quantity - $1::numeric) / quantity_per_container, 4)
                      ELSE container_count
                    END,
+                   cost_price = ${costPriceSql},
                    last_updated = NOW()
                WHERE id = $2 AND quantity >= $1
                RETURNING quantity`,
@@ -101,6 +104,7 @@ export class InventoryManager {
                 }
               );
               if (deduction === null) throw new Error(`${ingredient.name} uses incompatible units (${ingredient.unit} and ${ingredient.stock_unit})`);
+              const costPriceSql = buildInventoryCostPriceSql("GREATEST(0, quantity - $1::numeric)");
               const updated = await client.query(
                 `UPDATE inventory
                  SET quantity = quantity - $1,
@@ -108,6 +112,7 @@ export class InventoryManager {
                        WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, quantity - $1::numeric) / quantity_per_container, 4)
                        ELSE container_count
                      END,
+                     cost_price = ${costPriceSql},
                      last_updated = NOW()
                  WHERE id = $2 AND quantity >= $1
                  RETURNING quantity`,
@@ -127,8 +132,18 @@ export class InventoryManager {
         if (!recipeFound && !directStockHandled) {
           const inventory = (await client.query(`SELECT id, quantity, unit FROM inventory WHERE name = $1 LIMIT 1`, [item.item_name])).rows[0];
           if (inventory) {
+            const costPriceSql = buildInventoryCostPriceSql("GREATEST(0, quantity - $1::numeric)");
             const updated = await client.query(
-              `UPDATE inventory SET quantity = quantity - $1, last_updated = NOW() WHERE id = $2 AND quantity >= $1 RETURNING quantity`,
+              `UPDATE inventory
+               SET quantity = quantity - $1,
+                   container_count = CASE
+                     WHEN COALESCE(quantity_per_container, 0) > 0 THEN ROUND(GREATEST(0, quantity - $1::numeric) / quantity_per_container, 4)
+                     ELSE container_count
+                   END,
+                   cost_price = ${costPriceSql},
+                   last_updated = NOW()
+               WHERE id = $2 AND quantity >= $1
+               RETURNING quantity`,
               [item.quantity, inventory.id]
             );
             if (updated.rowCount !== 1) throw new Error(`${item.item_name} is out of stock`);

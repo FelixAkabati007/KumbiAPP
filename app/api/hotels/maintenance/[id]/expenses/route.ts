@@ -156,6 +156,103 @@ export async function POST(
   }
 
   publishRealtime("maintenance.updated", ticketId);
+  publishRealtime("expenses.updated", String(txResult.expense.id));
   publishRealtime("notifications.updated", String(txResult.expense.id));
   return NextResponse.json({ expense: txResult.expense }, { status: 201 });
+}
+
+const withdrawRepairExpenseSchema = z.object({
+  expenseId: z.string().uuid(),
+  reason: z.string().trim().max(500).optional(),
+});
+
+/**
+ * Allows the requester (or Admin) to withdraw a still-submitted repair expense
+ * on a maintenance ticket so accidental/duplicate claims do not block ticket completion.
+ */
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  let auth = await requirePermission("maintenance");
+  if (auth.error) {
+    auth = await requirePermission("operations");
+    if (auth.error) return auth.error;
+  }
+
+  if (!["admin", "manager", "operationsManager", "hotelManager"].includes(auth.session.role)) {
+    return NextResponse.json(
+      { error: "Only Operations, Hotel, General Manager, or Admin can withdraw repair expenses" },
+      { status: 403 },
+    );
+  }
+
+  const { id: ticketId } = await context.params;
+  const rawBody = await request.json().catch(() => null);
+  const parsed = withdrawRepairExpenseSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message || "Invalid expense withdrawal payload" },
+      { status: 400 },
+    );
+  }
+
+  const note = parsed.data.reason?.trim() || "Withdrawn by requester";
+  const txResult = await transaction(async (client) => {
+    const existingRes = await client.query<{
+      id: string;
+      status: string;
+      requested_by: string;
+      title: string;
+      amount: string;
+    }>(
+      `SELECT id, status, requested_by, title, amount
+       FROM public.expenses
+       WHERE id = $1::uuid AND maintenance_ticket_id = $2::uuid
+       FOR UPDATE`,
+      [parsed.data.expenseId, ticketId],
+    );
+    const expense = existingRes.rows[0];
+    if (!expense) return { kind: "missing" as const };
+    if (expense.status !== "submitted") return { kind: "not_submitted" as const };
+    if (expense.requested_by !== auth.session.id && auth.session.role !== "admin") {
+      return { kind: "forbidden" as const };
+    }
+
+    const updated = await client.query(
+      `UPDATE public.expenses
+       SET status = 'cancelled',
+           rejection_reason = $2,
+           updated_at = NOW()
+       WHERE id = $1::uuid AND status = 'submitted'
+       RETURNING *`,
+      [expense.id, note],
+    );
+    await client.query(
+      `INSERT INTO public.expense_approvals (expense_id, action, actor_id, note)
+       VALUES ($1, 'cancelled', $2, $3)`,
+      [expense.id, auth.session.id, note],
+    );
+    await client.query(
+      `INSERT INTO public.audit_logs (user_id, action, entity_type, entity_id, details)
+       VALUES ($1, 'maintenance_expense_withdrawn', 'expense', $2, $3::jsonb)`,
+      [auth.session.id, expense.id, JSON.stringify({ ticketId, note, amount: Number(expense.amount) })],
+    );
+
+    return { kind: "ok" as const, expense: updated.rows[0] };
+  });
+
+  if (txResult.kind === "missing") {
+    return NextResponse.json({ error: "Linked repair expense was not found" }, { status: 404 });
+  }
+  if (txResult.kind === "not_submitted") {
+    return NextResponse.json({ error: "Only awaiting-approval expenses can be withdrawn" }, { status: 409 });
+  }
+  if (txResult.kind === "forbidden") {
+    return NextResponse.json({ error: "Only the requester or Admin can withdraw this expense" }, { status: 403 });
+  }
+
+  publishRealtime("maintenance.updated", ticketId);
+  publishRealtime("expenses.updated", String(txResult.expense.id));
+  return NextResponse.json({ expense: txResult.expense });
 }

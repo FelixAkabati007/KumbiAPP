@@ -76,5 +76,22 @@ export function getInventoryCostValidationError(costPerContainer: unknown, quant
   return null;
 }
 
+/**
+ * Builds the canonical SQL assignment expression for recomputing `inventory.cost_price`
+ * whenever stock `quantity` changes to `nextQuantitySqlExpr` inside an UPDATE statement.
+ * In PostgreSQL UPDATE statements, RHS column references evaluate against the pre-update row.
+ */
+export function buildInventoryCostPriceSql(nextQuantitySqlExpr: string): string {
+  return `CASE
+    WHEN COALESCE(cost_per_container, 0) > 0 AND COALESCE(quantity_per_container, 0) > 0
+      THEN ROUND(cost_per_container * (${nextQuantitySqlExpr} / quantity_per_container), 2)
+    WHEN COALESCE(cost_per_item, 0) > 0
+      THEN ROUND(${nextQuantitySqlExpr} * cost_per_item, 2)
+    WHEN COALESCE(quantity, 0) > 0 AND COALESCE(cost_price, 0) > 0
+      THEN ROUND(cost_price * (${nextQuantitySqlExpr} / quantity), 2)
+    ELSE cost_price
+  END`;
+}
+
 // Shared server/client calculation contract; the trailing export keeps this module tree-shakeable.
 export const INVENTORY_COST_VERSION = "1";

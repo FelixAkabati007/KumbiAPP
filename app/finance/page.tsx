@@ -637,7 +637,20 @@ export default function FinancePage() {
                 </h2>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                <span>Revenue minus approved expenses and processed payroll.</span>
+                <span>Net collected revenue minus paid operating expenses and paid payroll.</span>
+                {(pnl?.pendingLiabilities?.unpaidCount ?? 0) > 0 && (
+                  <Link
+                    href="/expenses"
+                    className="rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  >
+                    Unpaid claims: GHS{" "}
+                    {(
+                      (pnl?.pendingLiabilities?.submittedExpenses ?? 0) +
+                      (pnl?.pendingLiabilities?.approvedUnpaidExpenses ?? 0)
+                    ).toFixed(2)}{" "}
+                    ({pnl?.pendingLiabilities?.unpaidCount})
+                  </Link>
+                )}
                 {lastSyncedAt && (
                   <span className="rounded-md bg-background/80 px-2 py-0.5 font-medium">
                     Synced {lastSyncedAt.toLocaleTimeString()}

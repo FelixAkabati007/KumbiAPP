@@ -6,6 +6,7 @@ import {
   normalizeCountLabel,
   normalizeInventoryUnit,
 } from "@/lib/inventory-units";
+import { buildInventoryCostPriceSql } from "@/lib/inventory-cost";
 import type { ApiSession } from "@/lib/api-auth";
 
 export const INVENTORY_DEPARTMENT_SCOPES = [
@@ -276,6 +277,7 @@ export async function deductInventorySupplyLines(
                THEN ROUND(($2::numeric / quantity_per_container), 4)
              ELSE container_count
            END,
+           cost_price = ${buildInventoryCostPriceSql("$2::numeric")},
            last_updated = NOW()
        WHERE id = $1::uuid`,
       [item.id, nextQty],

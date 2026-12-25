@@ -528,6 +528,27 @@ export function OperationsWorkspace() {
     }
   };
 
+  const withdrawRepairExpense = async (ticketId: string, expenseId: string) => {
+    try {
+      const response = await fetch(`/api/hotels/maintenance/${ticketId}/expenses`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expenseId, reason: "Withdrawn by requester from Operations" }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(data?.error || "Could not withdraw repair expense");
+      }
+      toast({ title: "Repair expense withdrawn" });
+      await loadTickets(status);
+    } catch (error) {
+      toast({
+        title: error instanceof Error ? error.message : "Could not withdraw repair expense",
+        variant: "destructive",
+      });
+    }
+  };
+
   const submitCompletionVerification = async () => {
     if (!verifyTicket) return;
     setVerifyingTicket(true);
@@ -1049,9 +1070,19 @@ export function OperationsWorkspace() {
                                       {exp.receipt_url ? "Receipt" : "Quote"}
                                     </a>
                                   )}
-                                  <Badge variant={exp.status === "paid" ? "default" : exp.status === "rejected" ? "destructive" : "secondary"}>
+                                  <Badge variant={exp.status === "paid" ? "default" : exp.status === "rejected" || exp.status === "cancelled" ? "destructive" : "secondary"}>
                                     {exp.status}
                                   </Badge>
+                                  {exp.status === "submitted" && (exp.requested_by === currentUserId || meta?.currentUser?.role === "admin") && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-6 px-2 text-[11px]"
+                                      onClick={() => void withdrawRepairExpense(ticket.id, exp.id)}
+                                    >
+                                      Withdraw
+                                    </Button>
+                                  )}
                                 </span>
                                 {exp.status === "rejected" && exp.rejection_reason && (
                                   <p className="w-full text-[11px] font-medium text-red-700 dark:text-red-300">

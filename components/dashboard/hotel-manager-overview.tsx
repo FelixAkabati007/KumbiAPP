@@ -20,6 +20,7 @@ interface HotelOverviewMetrics {
   outstandingFolioBalance: number;
   todayHotelCollections: number;
   lowStockHotelSupplies?: number;
+  pendingHotelExpenses?: number;
 }
 
 export function HotelManagerOverview({ userRole }: { userRole: string }) {
@@ -58,6 +59,7 @@ export function HotelManagerOverview({ userRole }: { userRole: string }) {
         { label: "Hotel Refunds", value: metrics.pendingHotelRefunds, href: "/refunds", urgent: metrics.pendingHotelRefunds > 0 },
         { label: "Shift Check-Ins Pending", value: metrics.pendingHotelAttendance, href: "/attendance", urgent: metrics.pendingHotelAttendance > 0 },
         { label: "Low-Stock Hotel Supplies", value: metrics.lowStockHotelSupplies ?? 0, href: "/hotels/housekeeping", urgent: (metrics.lowStockHotelSupplies ?? 0) > 0 },
+        { label: "Hotel / Repair Claims", value: metrics.pendingHotelExpenses ?? 0, href: "/operations", urgent: (metrics.pendingHotelExpenses ?? 0) > 0 },
         { label: "Open Folio Balance", value: `GHS ${metrics.outstandingFolioBalance.toFixed(2)}`, href: "/hotels/check-in", urgent: metrics.outstandingFolioBalance > 0 },
         { label: "Today's Hotel Revenue", value: `GHS ${metrics.todayHotelCollections.toFixed(2)}`, href: "/reports" },
       ]
