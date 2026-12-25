@@ -421,6 +421,7 @@ export const roleCapabilities: Record<
     orderBoard: { view: true, create: false, edit: true, delete: false, manage: false },
     payments: { view: true, create: true, edit: false, delete: false, manage: false },
     receipt: { view: true, create: true, edit: false, delete: false, manage: false },
+    events: { view: true, create: false, edit: false, delete: false, manage: false },
   },
   waiterWaitress: {
     pos: { view: true, create: true, edit: true, delete: false, manage: false },
@@ -899,6 +900,16 @@ export function canManageFeatureToggles(
   role: string | null | undefined,
 ): boolean {
   return isAdmin(role);
+}
+
+/**
+ * Restaurant Front Desk and Waiter/Waitress have read-only coordination visibility
+ * into scheduled events; creating, securing, cancelling, or collecting event funds
+ * stays restricted to hotel/event/finance managers and hotel front desk.
+ */
+export function canManageEvents(role: string | null | undefined): boolean {
+  if (!hasPermission(role, "events")) return false;
+  return !["restaurantFrontDesk", "waiterWaitress"].includes(String(role));
 }
 
 export const ALL_USER_ROLES: readonly UserRole[] = [

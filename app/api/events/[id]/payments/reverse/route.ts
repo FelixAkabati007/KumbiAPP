@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api-auth";
+import { canManageEvents } from "@/lib/roles";
 import { transaction } from "@/lib/db";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 
@@ -9,6 +10,12 @@ export async function POST(
 ) {
   const { session, error } = await requirePermission("events");
   if (error) return error;
+  if (!canManageEvents(session.role)) {
+    return NextResponse.json(
+      { error: "Your role cannot reverse event payments." },
+      { status: 403 },
+    );
+  }
   const { id: eventId } = await params;
   const body = await request.json().catch(() => ({}));
   const paymentId = String(body.paymentId ?? "").trim();

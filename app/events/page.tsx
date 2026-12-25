@@ -21,7 +21,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/auth-provider";
-import { hasPermission } from "@/lib/roles";
+import { canManageEvents, hasPermission } from "@/lib/roles";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +88,7 @@ function EventsWorkspace() {
   const router = useRouter();
   const { user } = useAuth();
   const canPrice = Boolean(user?.role && hasPermission(user.role, "eventPricing"));
+  const canMutateEvents = Boolean(user?.role && canManageEvents(user.role));
 
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -462,14 +463,16 @@ function EventsWorkspace() {
               {showQuote ? "Close Quote Builder" : "Quick Quote"}
             </Button>
           )}
-          <Button
-            size="sm"
-            className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
-            onClick={() => setShowForm((open) => !open)}
-          >
-            <Plus data-icon="inline-start" />
-            {showForm ? "Close Form" : "New Event Booking"}
-          </Button>
+          {canMutateEvents && (
+            <Button
+              size="sm"
+              className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              onClick={() => setShowForm((open) => !open)}
+            >
+              <Plus data-icon="inline-start" />
+              {showForm ? "Close Form" : "New Event Booking"}
+            </Button>
+          )}
         </div>
       </header>
 
@@ -533,7 +536,12 @@ function EventsWorkspace() {
         </section>
 
         {/* Step 1: Streamlined New Event Form */}
-        {showForm && (
+        {!canMutateEvents && (
+          <div className="rounded-2xl border border-orange-200 bg-orange-50/70 px-4 py-2.5 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950/30 dark:text-orange-200">
+            Read-only coordination view: you can inspect scheduled events, guest counts, and service timings. Creating, pricing, cancelling, or refunding events is managed by Hotel Front Desk, Finance, or Management.
+          </div>
+        )}
+        {canMutateEvents && showForm && (
           <Card className="rounded-3xl border-orange-200 bg-white/95 shadow-md dark:border-orange-800 dark:bg-gray-900/95">
             <CardHeader>
               <div className="flex flex-wrap items-center gap-2">
@@ -1110,7 +1118,7 @@ function EventsWorkspace() {
                         className="flex flex-wrap items-center gap-2"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {nextStatuses[item.status]?.length > 0 && (
+                        {canMutateEvents && nextStatuses[item.status]?.length > 0 && (
                           <select
                             aria-label={`Update status for ${item.name}`}
                             value=""

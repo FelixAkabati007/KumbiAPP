@@ -33,6 +33,7 @@ export interface DiscountConfig {
   value: number;
   reason: string;
   approvedBy?: string;
+  approvalToken?: string;
   isComplimentary?: boolean;
 }
 
@@ -66,7 +67,9 @@ export function DiscountModal({
   currentUserName = "Staff",
 }: DiscountModalProps) {
   const { toast } = useToast();
-  const isManagerOrAdmin = ["admin", "manager"].includes(currentUserRole);
+  const isManagerOrAdmin = ["admin", "manager", "generalManager", "restaurantManager"].includes(
+    currentUserRole,
+  );
 
   const [discountType, setDiscountType] = useState<"percent" | "fixed">(
     currentDiscount?.type || "percent"
@@ -85,6 +88,9 @@ export function DiscountModal({
   const [supervisorApprovedBy, setSupervisorApprovedBy] = useState<string | null>(
     currentDiscount?.approvedBy || (isManagerOrAdmin ? currentUserName : null)
   );
+  const [supervisorApprovalToken, setSupervisorApprovalToken] = useState<string | undefined>(
+    currentDiscount?.approvalToken
+  );
 
   // Reset or initialize when opened
   useEffect(() => {
@@ -94,11 +100,13 @@ export function DiscountModal({
         setDiscountValue(currentDiscount.value);
         setReason(currentDiscount.reason);
         setSupervisorApprovedBy(currentDiscount.approvedBy || (isManagerOrAdmin ? currentUserName : null));
+        setSupervisorApprovalToken(currentDiscount.approvalToken);
       } else {
         setDiscountType("percent");
         setDiscountValue(10);
         setReason("Customer concession (10%)");
         setSupervisorApprovedBy(isManagerOrAdmin ? currentUserName : null);
+        setSupervisorApprovalToken(undefined);
       }
       setManagerCredential("");
       setManagerSecret("");
@@ -156,6 +164,9 @@ export function DiscountModal({
       }
 
       setSupervisorApprovedBy(data.manager?.name || "Manager");
+      setSupervisorApprovalToken(
+        typeof data.approvalToken === "string" ? data.approvalToken : undefined,
+      );
       toast({
         title: "Manager Authorized",
         description: `Concession verified by ${data.manager?.name || "Manager"}.`,
@@ -192,6 +203,7 @@ export function DiscountModal({
       value: discountType === "percent" ? Math.min(100, numericValue) : numericValue,
       reason: reason.trim() || "Discount concession",
       approvedBy: supervisorApprovedBy || currentUserName,
+      approvalToken: supervisorApprovalToken,
       isComplimentary: discountType === "percent" && numericValue >= 100,
     });
     onClose();

@@ -29,6 +29,7 @@ import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock, usePropertyTime } from "@/components/property-clock";
 import type { SalesData, OrderItem } from "@/lib/types";
 import { RoleGuard } from "@/components/role-guard";
+import { useAuth } from "@/components/auth-provider";
 import { isExpenseOrPayrollEntry, isRefundEntry } from "@/components/finance/finance-utils";
 import { useLoading } from "@/components/loading-provider";
 import { normalizePaymentSource } from "@/lib/payment-sources";
@@ -139,10 +140,19 @@ function getStartOfWeekAccra(now: Date): string {
 }
 
 export default function PaymentsPage() {
+  const { user } = useAuth();
+  const isRestaurantScoped = user?.role === "restaurantFrontDesk";
   const [data, setData] = useState<SalesData[]>([]);
   const [dateFilter, setDateFilter] = useState<string>("today");
   const [paymentFilter, setPaymentFilter] = useState<string>("all");
-  const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [sourceFilter, setSourceFilter] = useState<string>(
+    user?.role === "restaurantFrontDesk" ? "restaurant" : "all",
+  );
+  useEffect(() => {
+    if (isRestaurantScoped && sourceFilter !== "restaurant") {
+      setSourceFilter("restaurant");
+    }
+  }, [isRestaurantScoped, sourceFilter]);
   const [searchQuery, setSearchQuery] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const { showLoading, hideLoading } = useLoading();
@@ -416,9 +426,23 @@ export default function PaymentsPage() {
                 <SelectItem value="all">All Time</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={sourceFilter} onValueChange={setSourceFilter}>
+            <Select value={sourceFilter} onValueChange={setSourceFilter} disabled={isRestaurantScoped}>
               <SelectTrigger className="w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50"><SelectValue placeholder="Source" /></SelectTrigger>
-              <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700"><SelectItem value="all">All Sources</SelectItem><SelectItem value="hotel">Hotel Activity</SelectItem><SelectItem value="restaurant">Restaurant Sales</SelectItem><SelectItem value="event">Event</SelectItem><SelectItem value="gym">Gym &amp; Fitness</SelectItem><SelectItem value="shared_event">Shared Event</SelectItem><SelectItem value="shared">Shared Operations</SelectItem></SelectContent>
+              <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
+                {isRestaurantScoped ? (
+                  <SelectItem value="restaurant">Restaurant Sales</SelectItem>
+                ) : (
+                  <>
+                    <SelectItem value="all">All Sources</SelectItem>
+                    <SelectItem value="hotel">Hotel Activity</SelectItem>
+                    <SelectItem value="restaurant">Restaurant Sales</SelectItem>
+                    <SelectItem value="event">Event</SelectItem>
+                    <SelectItem value="gym">Gym &amp; Fitness</SelectItem>
+                    <SelectItem value="shared_event">Shared Event</SelectItem>
+                    <SelectItem value="shared">Shared Operations</SelectItem>
+                  </>
+                )}
+              </SelectContent>
             </Select>
             <Select value={paymentFilter} onValueChange={setPaymentFilter}>
               <SelectTrigger className="w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">

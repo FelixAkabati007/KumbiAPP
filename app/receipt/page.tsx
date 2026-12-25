@@ -96,14 +96,27 @@ function ReceiptContent() {
     orderType: "dine-in",
   });
   const [searchOrderNumber, setSearchOrderNumber] = useState("");
+  const isFrontDeskOnly = user?.role === "frontDesk";
+  const isRestaurantOnly = ["restaurantFrontDesk", "waiterWaitress"].includes(user?.role || "");
   const initialUrlSource = searchParams.get("source");
   const [receiptSource, setReceiptSource] = useState<"restaurant" | "hotel" | "event" | "gym">(
-    user?.role === "frontDesk"
+    isFrontDeskOnly
       ? "hotel"
-      : initialUrlSource === "gym" || initialUrlSource === "event" || initialUrlSource === "hotel"
-        ? initialUrlSource
-        : "restaurant",
+      : isRestaurantOnly
+        ? "restaurant"
+        : initialUrlSource === "gym" || initialUrlSource === "event" || initialUrlSource === "hotel"
+          ? initialUrlSource
+          : "restaurant",
   );
+  useEffect(() => {
+    if (isFrontDeskOnly && receiptSource !== "hotel") {
+      setReceiptSource("hotel");
+      setFoundSale(null);
+    } else if (isRestaurantOnly && receiptSource !== "restaurant") {
+      setReceiptSource("restaurant");
+      setFoundSale(null);
+    }
+  }, [isFrontDeskOnly, isRestaurantOnly, receiptSource]);
   const [foundSale, setFoundSale] = useState<SalesData | null>(null);
   const [searchTouched, setSearchTouched] = useState(false);
   const [recentLookupIds, setRecentLookupIds] = useState<
@@ -539,27 +552,40 @@ function ReceiptContent() {
             <CardContent className="relative z-10 space-y-4 print:p-0 print:m-0 print:static print:space-y-0">
               {/* Search Field */}
               <div className="flex flex-wrap items-center gap-2 mb-2 print:hidden">
-  {user?.role === "frontDesk" && (
-  <p className="w-full text-sm text-orange-800 dark:text-orange-200">
-  Front Desk view: hotel payment receipts and guest folios only.
-  </p>
-  )}
-              <select
-                value={receiptSource}
-                disabled={user?.role === "frontDesk"}
-                onChange={(event) => {
-                  const newSource = event.target.value as "restaurant" | "hotel" | "event" | "gym";
-                  setReceiptSource(newSource);
-                  setFoundSale(null);
-                }}
-                className="rounded-2xl border border-orange-200 bg-white/50 px-3 py-2 text-sm text-orange-900 dark:border-orange-700 dark:bg-gray-800/50 dark:text-orange-100"
-                aria-label="Receipt source"
-              >
-                <option value="restaurant">Restaurant order</option>
-                <option value="hotel">Hotel reservation &amp; Guest folio</option>
-                <option value="event">Event booking</option>
-                <option value="gym">Gym &amp; Fitness</option>
-              </select>
+                {isFrontDeskOnly && (
+                  <p className="w-full text-sm text-orange-800 dark:text-orange-200">
+                    Front Desk view: hotel payment receipts and guest folios only.
+                  </p>
+                )}
+                {isRestaurantOnly && (
+                  <p className="w-full text-sm text-orange-800 dark:text-orange-200">
+                    Restaurant POS view: restaurant order receipts only.
+                  </p>
+                )}
+                <select
+                  value={receiptSource}
+                  disabled={isFrontDeskOnly || isRestaurantOnly}
+                  onChange={(event) => {
+                    const newSource = event.target.value as "restaurant" | "hotel" | "event" | "gym";
+                    setReceiptSource(newSource);
+                    setFoundSale(null);
+                  }}
+                  className="rounded-2xl border border-orange-200 bg-white/50 px-3 py-2 text-sm text-orange-900 dark:border-orange-700 dark:bg-gray-800/50 dark:text-orange-100"
+                  aria-label="Receipt source"
+                >
+                  {isRestaurantOnly ? (
+                    <option value="restaurant">Restaurant order</option>
+                  ) : isFrontDeskOnly ? (
+                    <option value="hotel">Hotel reservation &amp; Guest folio</option>
+                  ) : (
+                    <>
+                      <option value="restaurant">Restaurant order</option>
+                      <option value="hotel">Hotel reservation &amp; Guest folio</option>
+                      <option value="event">Event booking</option>
+                      <option value="gym">Gym &amp; Fitness</option>
+                    </>
+                  )}
+                </select>
               <Input
                 placeholder={
                   receiptSource === "hotel"

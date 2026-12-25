@@ -3,7 +3,11 @@ import { query, transaction } from "@/lib/db";
 import { requirePermission, type ApiSession } from "@/lib/api-auth";
 import { publishRealtime } from "@/lib/realtime";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
-import { calculateTaxes, getTaxConfiguration } from "@/lib/tax";
+import {
+  validateAndResolvePosOrderPricing,
+  type PosOrderDiscount,
+  type PosPricingOrderItem,
+} from "@/lib/pos-pricing";
 import {
   deductSingleOrderItemInventory,
   ensurePosOrderSchema,
@@ -15,27 +19,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type OrderItem = {
-  id?: string;
-  name: string;
-  price: number;
-  barcode?: string;
-  category?: string;
-  quantity: number;
-  notes?: string;
-  prepTime?: number;
-  discountPercent?: number;
-  discountAmount?: number;
-  discountReason?: string;
-  approvedBy?: string;
-};
-
-type OrderDiscount = {
-  type: "percent" | "fixed";
-  value: number;
-  reason: string;
-  approvedBy?: string;
-};
+type OrderItem = PosPricingOrderItem;
+type OrderDiscount = PosOrderDiscount;
 
 export async function POST(req: Request) {
   try {
@@ -83,6 +68,7 @@ export async function POST(req: Request) {
       priority = "normal",
       estimatedTime,
       orderDiscount,
+      discountApprovalToken,
       idempotencyKey: bodyIdempotencyKey,
       offlineSync,
     } = body as {
@@ -97,6 +83,7 @@ export async function POST(req: Request) {
       priority?: string;
       estimatedTime?: number;
       orderDiscount?: OrderDiscount;
+      discountApprovalToken?: string;
       idempotencyKey?: string;
       offlineSync?: boolean;
     };
@@ -115,92 +102,25 @@ export async function POST(req: Request) {
       );
     }
 
-    for (const item of items) {
-      if (
-        !Number.isFinite(Number(item.price)) ||
-        Number(item.price) < 0 ||
-        !Number.isInteger(Number(item.quantity)) ||
-        Number(item.quantity) <= 0
-      ) {
-        return NextResponse.json(
-          { error: "Invalid order item pricing or quantity" },
-          { status: 400 },
-        );
-      }
-      if (
-        !Number.isFinite(Number(item.discountPercent ?? 0)) ||
-        Number(item.discountPercent ?? 0) < 0 ||
-        Number(item.discountPercent ?? 0) > 100
-      ) {
-        return NextResponse.json(
-          { error: "Discount must be between 0 and 100 percent" },
-          { status: 400 },
-        );
-      }
-    }
-
-    const hasPerItemDiscounts = items.some((item) => Number(item.discountPercent ?? 0) > 0);
-    const pricedItems = items.map((item) => {
-      const itemDiscount = Number(item.discountPercent ?? 0);
-      const effectivePct =
-        itemDiscount > 0
-          ? itemDiscount
-          : orderDiscount?.type === "percent" && Number(orderDiscount.value) > 0
-            ? Math.min(100, Math.max(0, Number(orderDiscount.value)))
-            : 0;
-      return {
-        ...item,
-        discountPercent: effectivePct,
-        price: Number(item.price) * (1 - effectivePct / 100),
-      };
-    });
-    const pricedItemsSubtotal = pricedItems.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0,
-    );
-    let rawSubtotal = pricedItemsSubtotal;
-    if (orderDiscount && orderDiscount.type === "fixed" && Number(orderDiscount.value) > 0) {
-      rawSubtotal = Math.max(0, rawSubtotal - Number(orderDiscount.value));
-    } else if (!hasPerItemDiscounts && orderDiscount && orderDiscount.type === "percent" && Number(orderDiscount.value) > 0) {
-      // Already applied via effectivePct per item above
-    }
-    const computedSubtotal = rawSubtotal;
-
-    // Support both tax-exclusive totals, tax-inclusive POS totals, and offline-queued historical tax rates
-    const numericTotal = Number(total);
-    const roundingTolerance = Math.max(0.05, items.length * 0.01);
-    const explicitTax = Number.isFinite(Number(tax)) && Number(tax) >= 0 ? Number(tax) : 0;
-    const matchesSubtotal = Math.abs(computedSubtotal - numericTotal) <= roundingTolerance;
-    const matchesExplicitTax =
-      explicitTax > 0 && Math.abs(computedSubtotal + explicitTax - numericTotal) <= roundingTolerance;
-
-    let matchesConfiguredTax = false;
-    if (!matchesSubtotal && !matchesExplicitTax) {
-      try {
-        const taxConfig = await getTaxConfiguration();
-        const taxResult = calculateTaxes(computedSubtotal, taxConfig, "pos");
-        matchesConfiguredTax = Math.abs(taxResult.total - numericTotal) <= roundingTolerance;
-      } catch {
-        matchesConfiguredTax = false;
-      }
-    }
-
-    const matchesOfflineHistoricalTax =
-      isOfflineSync &&
-      numericTotal >= computedSubtotal - roundingTolerance &&
-      numericTotal <= computedSubtotal * 1.5 + 1;
-
-    if (!matchesSubtotal && !matchesExplicitTax && !matchesConfiguredTax && !matchesOfflineHistoricalTax) {
-      return NextResponse.json(
-        { error: "Order total does not match discounted line items" },
-        { status: 400 },
-      );
-    }
-
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const activeSession: ApiSession = session;
+
+    const pricingResult = await validateAndResolvePosOrderPricing({
+      sessionRole: activeSession.role,
+      items,
+      total,
+      tax,
+      orderDiscount,
+      discountApprovalToken,
+      isOfflineSync: Boolean(offlineSyncHeader || offlineSync),
+    });
+    if (!pricingResult.ok) {
+      return NextResponse.json({ error: pricingResult.error }, { status: pricingResult.status });
+    }
+    const { pricedItems, pricedItemsSubtotal } = pricingResult;
+    const numericTotal = Number(total);
     const safePerformedByUuid = toSafeUuid(activeSession.id);
     const normalizedPaymentMethod = normalizePosPaymentMethod(paymentMethod);
 

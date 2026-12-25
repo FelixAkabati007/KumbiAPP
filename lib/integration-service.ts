@@ -8,7 +8,6 @@ import { addSaleData, getMenuItems } from "./data";
 import { transactionLogger } from "./services/transaction-logger";
 import type { OrderItem, MenuItem } from "./types";
 import type { AppSettings } from "./settings";
-import { calculateTaxes } from "./tax-calc";
 
 export interface SystemStatus {
   cashDrawer: {
@@ -297,6 +296,8 @@ class IntegrationService {
   // Process payment with integrated hardware
   async processPayment(paymentData: {
     amount: number;
+    subtotal?: number;
+    tax?: number;
     method: string;
     orderNumber: string;
     orderId?: string;
@@ -326,6 +327,14 @@ class IntegrationService {
         // However, this.settings is initialized in constructor.
 
         const printerService = getThermalPrinterService();
+        const subtotalAmount =
+          typeof paymentData.subtotal === "number" && Number.isFinite(paymentData.subtotal)
+            ? paymentData.subtotal
+            : paymentData.amount;
+        const taxAmount =
+          typeof paymentData.tax === "number" && Number.isFinite(paymentData.tax)
+            ? paymentData.tax
+            : Math.max(0, Number((paymentData.amount - subtotalAmount).toFixed(2)));
         await printerService.printReceipt({
           orderNumber: paymentData.orderNumber,
           // include sale-level id for traceability
@@ -346,16 +355,16 @@ class IntegrationService {
               barcode: item.barcode,
             };
           }),
-          subtotal: paymentData.amount,
-          tax: calculateTaxes(paymentData.amount, this.settings.system.taxConfiguration, "pos").tax,
+          subtotal: Number(subtotalAmount.toFixed(2)),
+          tax: Number(taxAmount.toFixed(2)),
           total: paymentData.amount,
           paymentMethod: paymentData.method,
           customerName: paymentData.customerRefused
             ? ""
             : paymentData.customerName || "",
           customerRefused: !!paymentData.customerRefused,
-          orderType: "dine-in",
-          tableNumber: "",
+          orderType: paymentData.orderType || "dine-in",
+          tableNumber: paymentData.tableNumber || "",
           businessName:
             this.settings.account.restaurantName ||
             this.settings.businessName ||
@@ -688,6 +697,8 @@ export async function initializeIntegrationService(): Promise<boolean> {
 // Utility functions for common operations
 export async function processPaymentWithIntegration(paymentData: {
   amount: number;
+  subtotal?: number;
+  tax?: number;
   method: string;
   orderNumber: string;
   orderId?: string;

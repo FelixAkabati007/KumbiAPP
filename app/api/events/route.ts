@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api-auth";
+import { canManageEvents } from "@/lib/roles";
 import { query, transaction } from "@/lib/db";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { publishRealtime } from "@/lib/realtime";
@@ -38,6 +39,12 @@ export async function GET() {
 export async function POST(request: Request) {
   const { session, error } = await requirePermission("events");
   if (error) return error;
+  if (!canManageEvents(session.role)) {
+    return NextResponse.json(
+      { error: "Your role has read-only access to Event schedules." },
+      { status: 403 },
+    );
+  }
 
   const body = await request.json();
   const name = String(body.name ?? "").trim();
@@ -118,6 +125,12 @@ const allowedTransitions: Record<string, string[]> = {
 export async function PATCH(request: Request) {
   const { session, error } = await requirePermission("events");
   if (error) return error;
+  if (!canManageEvents(session.role)) {
+    return NextResponse.json(
+      { error: "Your role cannot modify or cancel events." },
+      { status: 403 },
+    );
+  }
 
   const body = await request.json();
   const eventId = String(body.eventId ?? "").trim();

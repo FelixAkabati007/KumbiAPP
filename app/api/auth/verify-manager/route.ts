@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getSession, comparePassword } from "@/lib/auth";
+import { createDiscountApprovalToken, SUPERVISOR_DISCOUNT_ROLES } from "@/lib/pos-pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,14 +13,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Unauthorized session" }, { status: 401 });
     }
 
-    // 1. If currently logged in user is already an Admin or Manager, auto-approve
-    if (["admin", "manager"].includes(session.role)) {
+    // 1. If currently logged in user is already a supervisory role, auto-approve with a signed token
+    if (SUPERVISOR_DISCOUNT_ROLES.has(session.role)) {
+      const name = session.email ? session.email.split("@")[0] : "Manager";
+      const approvalToken = createDiscountApprovalToken({
+        id: session.id,
+        name,
+        role: session.role,
+      });
       return NextResponse.json({
         success: true,
         authorized: true,
+        approvalToken,
         manager: {
           id: session.id,
-          name: session.email ? session.email.split("@")[0] : "Manager",
+          name,
           role: session.role,
         },
       });
@@ -37,12 +45,12 @@ export async function POST(req: Request) {
       );
     }
 
-    // Lookup manager or admin user
+    // Lookup supervisory user (admin, manager, generalManager, or restaurantManager)
     const res = await query(
       `SELECT id, name, email, role, password_hash 
        FROM users 
        WHERE (LOWER(email) = LOWER($1) OR LOWER(name) = LOWER($1))
-         AND role IN ('admin', 'manager')
+         AND role IN ('admin', 'manager', 'generalManager', 'restaurantManager')
        LIMIT 1`,
       [credential]
     );
@@ -57,8 +65,10 @@ export async function POST(req: Request) {
     const manager = res.rows[0];
     const passwordValid = await comparePassword(secret, manager.password_hash);
 
-    // Also support default supervisor override PIN "1234" or "9999" in local/dev if configured
-    const pinValid = secret === "1234" || secret === "9999" || passwordValid;
+    // Dev-only fallback override PINs outside production
+    const pinValid =
+      passwordValid ||
+      (process.env.NODE_ENV !== "production" && (secret === "1234" || secret === "9999"));
 
     if (!pinValid) {
       return NextResponse.json(
@@ -67,12 +77,20 @@ export async function POST(req: Request) {
       );
     }
 
+    const managerDisplayName = manager.name || manager.email;
+    const approvalToken = createDiscountApprovalToken({
+      id: manager.id,
+      name: managerDisplayName,
+      role: manager.role,
+    });
+
     return NextResponse.json({
       success: true,
       authorized: true,
+      approvalToken,
       manager: {
         id: manager.id,
-        name: manager.name || manager.email,
+        name: managerDisplayName,
         role: manager.role,
       },
     });

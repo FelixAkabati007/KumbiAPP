@@ -35,8 +35,9 @@ export async function GET() {
     );
     const present = new Set(tablesRes.rows.map((r) => String(r.table_name)));
 
+    const isRestaurantOnlyRole = ["restaurantFrontDesk", "waiterWaitress"].includes(role);
     const unionBranches: string[] = [];
-    if (present.has("hotel_receipts")) {
+    if (present.has("hotel_receipts") && !isRestaurantOnlyRole) {
       unionBranches.push(`
         SELECT
           UPPER(TRIM(COALESCE(NULLIF(hr.order_number, ''), hr.id::text))) AS ref_key,
@@ -66,6 +67,7 @@ export async function GET() {
           cr.created_at AS created_at
         FROM canonical_receipts cr
         WHERE cr.receipt_number IS NOT NULL
+          ${isRestaurantOnlyRole ? "AND LOWER(COALESCE(cr.source, '')) = 'restaurant'" : ""}
       `);
     }
 

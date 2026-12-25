@@ -782,7 +782,7 @@ function DashboardContent() {
             <div className="flex flex-wrap items-center justify-start sm:justify-end gap-2">
               {/* Split Workspaces Dropdown */}
               {Boolean(
-                (dashboardAccess.pos && dashboardAccess.kitchen) ||
+                (dashboardAccess.pos && (dashboardAccess.kitchen || dashboardAccess.orderBoard)) ||
                   (!dashboardAccess.pos && dashboardAccess.kitchen && dashboardAccess.orderBoard) ||
                   (dashboardAccess.reservations && dashboardAccess.checkIn) ||
                   ((dashboardAccess.menu || canAccessRecipes) && dashboardAccess.inventory),
@@ -808,7 +808,7 @@ function DashboardContent() {
                       Split Screen Workspaces
                     </DropdownMenuLabel>
                     <DropdownMenuSeparator />
-                    {dashboardAccess.kitchen && (dashboardAccess.pos || dashboardAccess.orderBoard) && (
+                    {(dashboardAccess.kitchen || (dashboardAccess.pos && dashboardAccess.orderBoard)) && (dashboardAccess.pos || dashboardAccess.orderBoard) && (
                       <DropdownMenuItem asChild className="rounded-xl cursor-pointer py-2">
                         <Link href="/split-workspace" className="flex items-center gap-2.5">
                           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-700 dark:bg-orange-900/50 dark:text-orange-300">
@@ -816,10 +816,18 @@ function DashboardContent() {
                           </div>
                           <div className="flex flex-col min-w-0">
                             <span className="font-semibold text-xs text-foreground">
-                              {dashboardAccess.pos ? "POS + Kitchen" : "Kitchen + Order Board"}
+                              {dashboardAccess.pos && dashboardAccess.kitchen
+                                ? "POS + Kitchen"
+                                : dashboardAccess.pos
+                                  ? "POS + Order Board"
+                                  : "Kitchen + Order Board"}
                             </span>
                             <span className="text-[10px] text-muted-foreground truncate">
-                              {dashboardAccess.pos ? "Live ordering & ticket display" : "Kitchen tickets & service board"}
+                              {dashboardAccess.pos && !dashboardAccess.kitchen
+                                ? "Live sales terminal & order progress"
+                                : dashboardAccess.pos
+                                  ? "Live ordering & ticket display"
+                                  : "Kitchen tickets & service board"}
                             </span>
                           </div>
                         </Link>

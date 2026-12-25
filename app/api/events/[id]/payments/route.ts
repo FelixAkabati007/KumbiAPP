@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
+import { canManageEvents } from "@/lib/roles";
 import {
   getPostedEntityCredits,
   recordFinancialLedgerEntry,
@@ -15,6 +16,12 @@ export async function POST(
 ) {
   const { session, error } = await requirePermission("events");
   if (error) return error;
+  if (!canManageEvents(session.role)) {
+    return NextResponse.json(
+      { error: "Your role cannot collect or modify event payments." },
+      { status: 403 },
+    );
+  }
   const { id: eventId } = await params;
   const body = await request.json().catch(() => ({}));
   const amount = Number(body.amount);

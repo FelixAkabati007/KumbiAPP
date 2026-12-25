@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireSession } from "@/lib/api-auth";
+import { hasPermission, type UserRole } from "@/lib/roles";
 import type { SalesData, OrderItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -76,9 +77,36 @@ export async function GET(request: NextRequest) {
   const auth = await requireSession();
   if (auth.error) return auth.error;
 
+  const role = String(auth.session?.role ?? "") as UserRole;
+  const isAllowedRole =
+    ["admin", "manager", "generalManager", "restaurantManager", "operationsManager", "hotelManager", "frontDesk", "staff"].includes(role) ||
+    hasPermission(role, "receipt") ||
+    hasPermission(role, "pos") ||
+    hasPermission(role, "finance") ||
+    hasPermission(role, "guestFolio") ||
+    hasPermission(role, "gym") ||
+    hasPermission(role, "events");
+  if (!isAllowedRole) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const isRestaurantOnlyRole = ["restaurantFrontDesk", "waiterWaitress"].includes(role);
+  const isHotelOnlyRole = role === "frontDesk";
+
   const { searchParams } = new URL(request.url);
   const q = String(searchParams.get("query") ?? "").trim();
-  const source = String(searchParams.get("source") ?? "all").toLowerCase();
+  const requestedSource = String(searchParams.get("source") ?? "all").toLowerCase();
+  if (isRestaurantOnlyRole && requestedSource !== "all" && requestedSource !== "restaurant") {
+    return NextResponse.json(
+      { error: "Your role is scoped to restaurant receipts only." },
+      { status: 403 },
+    );
+  }
+  const source = isRestaurantOnlyRole
+    ? "restaurant"
+    : requestedSource === "all" && isHotelOnlyRole
+      ? "hotel"
+      : requestedSource;
   const isRecent = searchParams.get("recent") === "true";
   const limit = Math.min(Math.max(Number(searchParams.get("limit") ?? (isRecent ? 8 : 1)), 1), 20);
 
@@ -537,14 +565,26 @@ export async function GET(request: NextRequest) {
       // 2. Check transactions table (POS completion & restaurant payments)
       try {
         const txRes = await query(
-          `SELECT id, transaction_reference, amount, method, metadata, created_at
-           FROM transactions
-           WHERE transaction_reference ILIKE $1
-              OR (metadata->>'orderNumber')::text ILIKE $1
-              OR (metadata->>'originalOrderNumber')::text ILIKE $1
-              OR id::text = $1
-           ORDER BY created_at DESC
-           LIMIT 1`,
+          isRestaurantOnlyRole
+            ? `SELECT id, transaction_reference, amount, method, metadata, created_at
+               FROM transactions
+               WHERE (
+                 transaction_reference ILIKE $1
+                 OR (metadata->>'orderNumber')::text ILIKE $1
+                 OR (metadata->>'originalOrderNumber')::text ILIKE $1
+                 OR id::text = $1
+               )
+               AND LOWER(COALESCE(source, metadata->>'source', 'restaurant')) IN ('restaurant', 'pos')
+               ORDER BY created_at DESC
+               LIMIT 1`
+            : `SELECT id, transaction_reference, amount, method, metadata, created_at
+               FROM transactions
+               WHERE transaction_reference ILIKE $1
+                  OR (metadata->>'orderNumber')::text ILIKE $1
+                  OR (metadata->>'originalOrderNumber')::text ILIKE $1
+                  OR id::text = $1
+               ORDER BY created_at DESC
+               LIMIT 1`,
           [q]
         );
 

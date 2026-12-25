@@ -30,6 +30,7 @@ export interface OrderItem extends MenuItem {
   discountAmount?: number;
   discountReason?: string;
   approvedBy?: string;
+  approvalToken?: string;
 }
 
 export interface InventoryItem {

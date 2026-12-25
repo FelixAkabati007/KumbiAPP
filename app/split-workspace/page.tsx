@@ -27,7 +27,11 @@ export default function SplitWorkspacePage() {
   }
 
   const isKitchenBoardMode = !canPos && canKitchen && canOrderBoard;
-  const headerTitle = isKitchenBoardMode ? "Kitchen Display + Order Board" : "POS + Kitchen Display";
+  const headerTitle = isKitchenBoardMode
+    ? "Kitchen Display + Order Board"
+    : canKitchen
+      ? "POS + Kitchen Display"
+      : "POS + Order Board";
 
   return (
     <main className="flex min-h-screen flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">

@@ -29,6 +29,7 @@ import {
 } from "@/lib/order-context";
 import type { OrderItem } from "@/lib/types";
 import { useAuth } from "@/components/auth-provider";
+import { canPerformAction, hasPermission } from "@/lib/roles";
 import {
   Dialog,
   DialogContent,
@@ -47,9 +48,17 @@ type OrderStatus = KitchenOrder["status"] | OrderItem["status"];
 type Priority = KitchenOrder["priority"];
 
 function OrderDisplayContent() {
+  const { user } = useAuth();
   const { orders, refreshOrders } = useOrders();
   const { lastEvent } = useRealtime();
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "preparing" | "ready">("all");
+  const [servingOrderId, setServingOrderId] = useState<string | null>(null);
+
+  const canPos = Boolean(user?.role && hasPermission(user.role, "pos"));
+  const canPayments = Boolean(user?.role && hasPermission(user.role, "payments"));
+  const canReceipt = Boolean(user?.role && hasPermission(user.role, "receipt"));
+  const canMarkServed = Boolean(user?.role && canPerformAction(user.role, "orderBoard", "edit"));
 
   useEffect(() => {
     setCurrentTime(new Date());
@@ -106,6 +115,49 @@ function OrderDisplayContent() {
         return a.id.localeCompare(b.id);
       });
   }, [orders]);
+
+  const statusCounts = useMemo(() => {
+    const counts = { all: activeOrders.length, pending: 0, preparing: 0, ready: 0 };
+    for (const order of activeOrders) {
+      const normalized = (order.status || "pending").toLowerCase();
+      if (normalized === "pending") counts.pending += 1;
+      else if (normalized === "preparing" || normalized === "in-progress") counts.preparing += 1;
+      else if (normalized === "ready") counts.ready += 1;
+    }
+    return counts;
+  }, [activeOrders]);
+
+  const filteredOrders = useMemo(() => {
+    if (statusFilter === "all") return activeOrders;
+    return activeOrders.filter((order) => {
+      const normalized = (order.status || "pending").toLowerCase();
+      if (statusFilter === "preparing") {
+        return normalized === "preparing" || normalized === "in-progress";
+      }
+      return normalized === statusFilter;
+    });
+  }, [activeOrders, statusFilter]);
+
+  const handleMarkOrderServed = async (order: KitchenOrder) => {
+    setServingOrderId(order.id);
+    try {
+      const res = await fetch(`/api/orders/${order.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "completed" }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload.error || "Unable to mark order served");
+      }
+      toast.success(`Order #${order.orderNumber} marked served`);
+      refreshOrders();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update order status");
+    } finally {
+      setServingOrderId(null);
+    }
+  };
 
   const getStatusColor = (status: OrderStatus) => {
     const statusStyles: Record<Exclude<OrderStatus, undefined>, string> = {
@@ -192,7 +244,22 @@ function OrderDisplayContent() {
             Order Display Board
           </h1>
         </Link>
-        <div className="ml-auto flex items-center gap-4">
+        <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
+          {canPos && (
+            <Button asChild variant="outline" size="sm" className="rounded-2xl border-orange-200 dark:border-orange-700 text-xs">
+              <Link href="/pos">POS Terminal</Link>
+            </Button>
+          )}
+          {canPayments && (
+            <Button asChild variant="outline" size="sm" className="hidden rounded-2xl border-orange-200 dark:border-orange-700 text-xs sm:inline-flex">
+              <Link href="/payments">Payments</Link>
+            </Button>
+          )}
+          {canReceipt && (
+            <Button asChild variant="outline" size="sm" className="hidden rounded-2xl border-orange-200 dark:border-orange-700 text-xs sm:inline-flex">
+              <Link href="/receipt">Receipts</Link>
+            </Button>
+          )}
           <div className="flex items-center gap-2 px-3 py-1 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 rounded-full border border-orange-200 dark:border-orange-700">
             <Sparkles className="h-4 w-4 text-orange-600 dark:text-orange-400" />
             <span className="text-sm font-medium text-orange-700 dark:text-orange-300">
@@ -213,19 +280,42 @@ function OrderDisplayContent() {
       </header>
 
       <main className="flex flex-1 flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 p-4 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 md:p-6">
-        <div className="mb-6">
-          <h2 className="text-2xl font-bold text-orange-800 dark:text-orange-200 mb-2">
-            Live Order Board
-          </h2>
-          <p className="text-orange-600 dark:text-orange-400">
-            Real-time order status updates from the kitchen
-          </p>
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-2xl font-bold text-orange-800 dark:text-orange-200 mb-1">
+              Live Order Board
+            </h2>
+            <p className="text-orange-600 dark:text-orange-400">
+              Real-time order status updates from the kitchen
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter order board by status">
+            {(
+              [
+                { key: "all", label: `All (${statusCounts.all})` },
+                { key: "pending", label: `Pending (${statusCounts.pending})` },
+                { key: "preparing", label: `Preparing (${statusCounts.preparing})` },
+                { key: "ready", label: `Ready (${statusCounts.ready})` },
+              ] as const
+            ).map((tab) => (
+              <Button
+                key={tab.key}
+                type="button"
+                size="sm"
+                variant={statusFilter === tab.key ? "default" : "outline"}
+                onClick={() => setStatusFilter(tab.key)}
+                className="h-8 rounded-full text-xs"
+              >
+                {tab.label}
+              </Button>
+            ))}
+          </div>
         </div>
 
-        <ScrollArea className="h-[calc(100dvh-9.5rem)] min-h-[24rem]">
-          {activeOrders.length > 0 ? (
+        <ScrollArea className="h-[calc(100dvh-10.5rem)] min-h-[24rem]">
+          {filteredOrders.length > 0 ? (
             <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-{activeOrders.map((order, index) => (
+{filteredOrders.map((order, index) => (
   <Card
                   key={order.id}
                   className="bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-lg shadow-sm relative overflow-hidden hover:shadow-md transition-shadow duration-200"
@@ -399,6 +489,21 @@ function OrderDisplayContent() {
                         </div>
                       </div>
                     )}
+
+                    {/* Service Handoff: Mark Ready Orders Served */}
+                    {canMarkServed &&
+                      (order.status === "ready" || getOrderProgress(order) === 100) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={servingOrderId === order.id}
+                          onClick={() => void handleMarkOrderServed(order)}
+                          className="w-full rounded-xl bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                        >
+                          <CheckCircle className="mr-1.5 h-3.5 w-3.5" />
+                          {servingOrderId === order.id ? "Marking Served…" : "Mark Served"}
+                        </Button>
+                      )}
                   </CardContent>
                 </Card>
               ))}

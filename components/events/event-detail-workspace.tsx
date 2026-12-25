@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/components/auth-provider";
-import { canConfirmRefund, hasPermission } from "@/lib/roles";
+import { canConfirmRefund, canManageEvents, hasPermission } from "@/lib/roles";
 import {
   ArrowLeft,
   CalendarDays,
@@ -86,6 +86,7 @@ export function EventDetailWorkspace({
 }) {
   const { user } = useAuth();
   const canPrice = Boolean(user?.role && hasPermission(user.role, "eventPricing"));
+  const canMutateEvents = Boolean(user?.role && canManageEvents(user.role));
   const canApproveRefund = Boolean(user?.role && canConfirmRefund(user.role));
   const [event, setEvent] = useState<EventRecord | null>(null);
   const [cancelTarget, setCancelTarget] = useState<CancelEventTarget | null>(null);
@@ -400,7 +401,7 @@ export function EventDetailWorkspace({
           <Badge variant={event.status === "cancelled" ? "destructive" : "secondary"}>
             {labels[event.status] ?? event.status}
           </Badge>
-          {event.status !== "cancelled" && event.status !== "completed" && (
+          {canMutateEvents && event.status !== "cancelled" && event.status !== "completed" && (
             <Button
               variant="outline"
               size="sm"

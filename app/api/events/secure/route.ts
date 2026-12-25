@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import { requirePermission } from "@/lib/api-auth";
+import { canManageEvents } from "@/lib/roles";
 import { calculateTaxes, getTaxConfiguration } from "@/lib/tax";
 import { transaction } from "@/lib/db";
 
 export async function POST(request: Request) {
   const { session, error } = await requirePermission("events");
   if (error) return error;
+  if (!canManageEvents(session.role)) {
+    return NextResponse.json(
+      { error: "Your role cannot secure events." },
+      { status: 403 },
+    );
+  }
   const body = await request.json().catch(() => ({}));
   const eventId = String(body.eventId ?? "").trim();
   const quoteId = String(body.quoteId ?? "").trim();

@@ -156,7 +156,13 @@ export async function PATCH(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    if ((normalizedStatus === "ready" || normalizedStatus === "completed") && session.role !== "admin") {
+    const normalizedRole = session.role;
+    const isKitchenCredit =
+      normalizedRole !== "admin" &&
+      (normalizedStatus === "ready" ||
+        (normalizedStatus === "completed" &&
+          ["kitchen", "restaurantManager", "manager", "generalManager"].includes(normalizedRole)));
+    if (isKitchenCredit) {
       const { recordWorkforcePerformanceEvent } = await import("@/lib/performance-service");
       await recordWorkforcePerformanceEvent({
         staffOrUserId: String(session.id),

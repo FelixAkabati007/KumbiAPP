@@ -21,11 +21,13 @@ import {
   Banknote,
   CreditCard,
   Delete,
+  LayoutGrid,
   LogOut,
   Minus,
   PhoneIcon as MobilePhone,
   Plus,
   QrCode,
+  Receipt,
   Save,
   Search,
   ShoppingCart,
@@ -33,7 +35,15 @@ import {
   Trash,
   User,
   Utensils,
+  Wallet,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -157,8 +167,101 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
   const [orderId, setOrderId] = useState("");
   const [currentDate, setCurrentDate] = useState<Date | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [shiftSummaryOpen, setShiftSummaryOpen] = useState(false);
+  const [shiftSummaryLoading, setShiftSummaryLoading] = useState(false);
+  const [shiftSummary, setShiftSummary] = useState<{
+    total: number;
+    count: number;
+    myTotal: number;
+    myCount: number;
+    byMethod: { cash: number; card: number; mobile: number; other: number };
+  } | null>(null);
   const { formattedDate: propertyDate, formattedTime: propertyTime } = usePropertyTime();
   const paymentConfirmation = usePaymentCompletionConfirmation();
+
+  const loadShiftSummary = useCallback(async () => {
+    setShiftSummaryLoading(true);
+    try {
+      const res = await fetch("/api/transactions?source=restaurant&limit=500", { cache: "no-store" });
+      if (!res.ok) throw new Error("Unable to load today's collections");
+      const rows = (await res.json()) as Array<{
+        amount?: string | number;
+        payment_method?: string | null;
+        journal_type?: string | null;
+        direction?: string | null;
+        status?: string | null;
+        source?: string | null;
+        created_at?: string;
+        metadata?: { performedBy?: { id?: string; email?: string }; staff_id?: string };
+      }>;
+      const todayKey = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Africa/Accra",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+      let total = 0;
+      let count = 0;
+      let myTotal = 0;
+      let myCount = 0;
+      const byMethod = { cash: 0, card: 0, mobile: 0, other: 0 };
+      for (const row of rows) {
+        if (!row.created_at) continue;
+        const rowDate = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Africa/Accra",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date(row.created_at));
+        if (rowDate !== todayKey) continue;
+        const st = String(row.status || "").toLowerCase();
+        const jt = String(row.journal_type || "").toLowerCase();
+        if (["failed", "cancelled", "void", "refund", "refunded"].includes(st)) continue;
+        if (["expense", "payroll", "refund"].includes(jt)) continue;
+        if (String(row.direction || "").toLowerCase() === "debit") continue;
+        const amt = Number(row.amount || 0);
+        if (!Number.isFinite(amt) || amt <= 0) continue;
+        total += amt;
+        count += 1;
+        const method = String(row.payment_method || "cash").toLowerCase();
+        if (method === "cash") byMethod.cash += amt;
+        else if (method === "card") byMethod.card += amt;
+        else if (method.includes("mobile") || method === "momo") byMethod.mobile += amt;
+        else byMethod.other += amt;
+        const actorId = row.metadata?.performedBy?.id || row.metadata?.staff_id;
+        const actorEmail = row.metadata?.performedBy?.email;
+        if ((user?.id && actorId === user.id) || (user?.email && actorEmail === user.email)) {
+          myTotal += amt;
+          myCount += 1;
+        }
+      }
+      setShiftSummary({ total, count, myTotal, myCount, byMethod });
+    } catch (err) {
+      toast({
+        title: "Shift Summary Error",
+        description: err instanceof Error ? err.message : "Could not load collections",
+        variant: "destructive",
+      });
+    } finally {
+      setShiftSummaryLoading(false);
+    }
+  }, [toast, user?.email, user?.id]);
+
+  // Background menu stock refresh when returning to tab or periodic sync for roles without direct /api/inventory polling
+  useEffect(() => {
+    const refreshMenuStock = () => {
+      if (document.hidden || !navigator.onLine) return;
+      void getMenuItems().then((items) => {
+        if (items.length > 0) setMenuItems(items);
+      });
+    };
+    const interval = setInterval(refreshMenuStock, 30000);
+    document.addEventListener("visibilitychange", refreshMenuStock);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshMenuStock);
+    };
+  }, []);
 
   useEffect(() => {
     const updateClock = () => {
@@ -416,9 +519,21 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
   // Update item quantity in order
   const updateItemQuantity = (itemId: string, newQuantity: number) => {
     const orderItem = currentOrder.find((item) => item.id === itemId);
-    if (orderItem && newQuantity > 0 && !isItemAvailable(orderItem)) {
-      toast({ title: "Out of Stock", description: `${orderItem.name} is no longer available.`, variant: "destructive" });
-      return;
+    if (orderItem && newQuantity > 0) {
+      if (!isItemAvailable(orderItem)) {
+        toast({ title: "Out of Stock", description: `${orderItem.name} is no longer available.`, variant: "destructive" });
+        return;
+      }
+      const menuSource = menuItems.find((m) => m.id === itemId) ?? orderItem;
+      const unitsLeft = getItemUnitsLeft(menuSource);
+      if (unitsLeft !== null && newQuantity > unitsLeft) {
+        toast({
+          title: "Stock Limit Reached",
+          description: `Only ${unitsLeft} ${unitsLeft === 1 ? "unit" : "units"} of ${orderItem.name} available in inventory.`,
+          variant: "destructive",
+        });
+        return;
+      }
     }
   setSessionItemQuantities((prev) => {
     const next = { ...prev };
@@ -559,6 +674,7 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
         customerName,
         paymentMethod,
         orderDiscount: orderDiscount || undefined,
+        discountApprovalToken: orderDiscount?.approvalToken || undefined,
         items: currentOrder.map((item) => ({
           id: item.id,
           name: item.name,
@@ -570,6 +686,7 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
           discountPercent: getItemDiscountPercent(item),
           discountReason: item.discountReason || orderDiscount?.reason || undefined,
           approvedBy: item.approvedBy || orderDiscount?.approvedBy || undefined,
+          approvalToken: item.approvalToken || undefined,
           notes: item.notes,
           prepTime: getPrepTimeForItem(item.category),
         })),
@@ -621,17 +738,21 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
       // 2. Run integrated payment & receipt notification
       const paymentData = {
         amount: finalPayableTotal,
+        subtotal: taxableSubtotal,
+        tax: taxResult.tax,
         method: paymentMethod,
         orderNumber: remoteOrderNumber || orderNumber,
         orderId: remoteOrderId || orderId,
         items: currentOrder,
         customerName,
         customerRefused: customerNameRefused,
+        orderType,
+        tableNumber,
       };
 
       const success = await processPaymentWithIntegration(paymentData);
 
-      if (success) {
+      if (success || savedRemotely) {
         if (!savedRemotely) {
           enqueueOfflineOrder({
             id: clientOrderKey,
@@ -704,35 +825,19 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
           if (typeof window !== "undefined") {
             window.dispatchEvent(new CustomEvent("kumbi:pos-inventory-refresh"));
           }
+          if (!success) {
+            toast({
+              title: "Order Saved — Printer Warning",
+              description: `Order #${remoteOrderNumber || orderNumber} was recorded, but thermal printer/cash drawer reported an error.`,
+            });
+          }
         }
 
-  // Keep payment completion independent from printing, then open the browser
-  // print dialog while the completed receipt data is still available.
-  await openReceiptPrintDialog();
+        // Keep payment completion independent from printing, then open the browser
+        // print dialog while the completed receipt data is still available.
+        await openReceiptPrintDialog();
 
-        // Persist sale data if needed (integration handles persistence)
-
-        // The server transaction now creates the kitchen order and publishes its realtime event.
-
-        // Redirect to receipt page with order data
-        // router.push(
-        //   `/receipt?order=${encodeURIComponent(
-        //     JSON.stringify({
-        //       orderNumber,
-        //       items: currentOrder,
-        //       total: calculateTotal(),
-        //       orderType,
-        //       tableNumber,
-        //       customerName,
-        //       paymentMethod,
-        //       date: new Date().toISOString(),
-        //     })
-        //   )}`
-        // );
-        // Instead, redirect back to the Sales Terminal (POS) page
-        // router.replace("/pos");
-
-        // Start a fresh order only after payment and order completion both succeed.
+        // Start a fresh order after remote save or offline queue persistence.
         setCurrentOrder([]);
         setOrderDiscount(null);
         setSessionItemQuantities({});
@@ -999,6 +1104,67 @@ ${levyRowsHtml(levyResult.breakdown, appSettings.system.taxConfiguration, subtot
           </h1>
         </Link>
         <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
+          {hasPermission(user.role as UserRole, "orderBoard") && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 xl:inline-flex"
+            >
+              <Link href="/order-display">Order Board</Link>
+            </Button>
+          )}
+          {hasPermission(user.role as UserRole, "orderBoard") && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 2xl:inline-flex"
+            >
+              <Link href="/split-workspace">
+                <LayoutGrid className="mr-1 h-3.5 w-3.5" />
+                Split
+              </Link>
+            </Button>
+          )}
+          {hasPermission(user.role as UserRole, "payments") && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setShiftSummaryOpen(true);
+                  void loadShiftSummary();
+                }}
+                className="h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 bg-transparent"
+              >
+                <Wallet className="h-3.5 w-3.5 sm:mr-1" />
+                <span className="hidden sm:inline">Shift Cash</span>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 lg:inline-flex"
+              >
+                <Link href="/payments">Payments</Link>
+              </Button>
+            </>
+          )}
+          {hasPermission(user.role as UserRole, "receipt") && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 lg:inline-flex"
+            >
+              <Link href="/receipt?source=restaurant">
+                <Receipt className="mr-1 h-3.5 w-3.5" />
+                Receipts
+              </Link>
+            </Button>
+          )}
           <PropertyClock compact />
           <div className="hidden items-center gap-2 px-3 py-1 bg-gradient-to-r sm:flex from-orange-50 via-amber-50 to-yellow-50 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 rounded-full border border-orange-200 dark:border-orange-700">
             <User className="h-4 w-4 text-orange-600 dark:text-orange-400" />
@@ -1628,6 +1794,7 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
                   variant="outline"
                   onClick={() => {
                     setCurrentOrder([]);
+                    setOrderDiscount(null);
                     setSessionItemQuantities({});
                     setPaymentMethod("cash");
                     setTableNumber("");
@@ -1967,6 +2134,7 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
                         discountAmount: discount ? (discount.type === "fixed" ? discount.value : (it.price * discount.value) / 100) : 0,
                         discountReason: discount?.reason,
                         approvedBy: discount?.approvedBy,
+                        approvalToken: discount?.approvalToken,
                       }
                     : it
                 )
@@ -1974,6 +2142,71 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
             }
           }}
         />
+        <Dialog open={shiftSummaryOpen} onOpenChange={setShiftSummaryOpen}>
+          <DialogContent className="sm:max-w-md rounded-3xl border-orange-200 dark:border-orange-800">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-orange-900 dark:text-orange-100">
+                <Wallet className="h-5 w-5 text-orange-600" />
+                Today&apos;s Restaurant Shift Collections
+              </DialogTitle>
+              <DialogDescription>
+                Live collections across restaurant orders today for shift reconciliation.
+              </DialogDescription>
+            </DialogHeader>
+            {shiftSummaryLoading ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Calculating shift collections…
+              </p>
+            ) : shiftSummary ? (
+              <div className="space-y-3 text-sm">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-2xl border border-orange-200 bg-orange-50/70 p-3 dark:border-orange-800 dark:bg-orange-950/30">
+                    <p className="text-xs text-muted-foreground">Restaurant Total Today</p>
+                    <p className="mt-1 text-lg font-bold font-mono text-orange-900 dark:text-orange-100">
+                      ₵{shiftSummary.total.toFixed(2)}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{shiftSummary.count} orders</p>
+                  </div>
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-800 dark:bg-emerald-950/30">
+                    <p className="text-xs text-muted-foreground">My Cashier Total</p>
+                    <p className="mt-1 text-lg font-bold font-mono text-emerald-800 dark:text-emerald-200">
+                      ₵{shiftSummary.myTotal.toFixed(2)}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{shiftSummary.myCount} orders</p>
+                  </div>
+                </div>
+                <div className="space-y-1.5 rounded-2xl border border-border bg-muted/30 p-3 text-xs">
+                  <div className="flex justify-between">
+                    <span>Cash in Drawer</span>
+                    <span className="font-mono font-semibold">₵{shiftSummary.byMethod.cash.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Card Terminal</span>
+                    <span className="font-mono font-semibold">₵{shiftSummary.byMethod.card.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Mobile Money</span>
+                    <span className="font-mono font-semibold">₵{shiftSummary.byMethod.mobile.toFixed(2)}</span>
+                  </div>
+                  {shiftSummary.byMethod.other > 0 && (
+                    <div className="flex justify-between">
+                      <span>Other</span>
+                      <span className="font-mono font-semibold">₵{shiftSummary.byMethod.other.toFixed(2)}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button variant="outline" size="sm" onClick={() => void loadShiftSummary()} className="rounded-xl">
+                    Refresh
+                  </Button>
+                  <Button asChild size="sm" className="rounded-xl">
+                    <Link href="/payments">Open Payments Ledger</Link>
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </DialogContent>
+        </Dialog>
       </main>
       <PaymentCompletionConfirmation
         mounted={paymentConfirmation.mounted}

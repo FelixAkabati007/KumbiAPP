@@ -6,6 +6,7 @@ import { calculateTaxes, getTaxConfiguration, roundMoney } from "@/lib/tax";
 import { propertyDayExpression } from "@/lib/operational-day";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { getCanonicalMenuLedger } from "@/lib/canonical-menu-ledger";
+import { validateAndResolvePosOrderPricing } from "@/lib/pos-pricing";
 import {
   deductSingleOrderItemInventory,
   ensurePosOrderSchema,
@@ -123,31 +124,26 @@ export async function POST(req: Request) {
       }
     }
 
-    let netSubtotal = Array.isArray(items)
-      ? items.reduce((sum: number, item: { price?: number; quantity?: number; discountPercent?: number }) => {
-          const price = Number(item.price || 0);
-          const quantity = Number(item.quantity || 0);
-          const discountPct = Math.min(100, Math.max(0, Number(item.discountPercent || 0)));
-          const unitPrice = price * (1 - discountPct / 100);
-          return sum + unitPrice * quantity;
-        }, 0)
-      : Number(total || 0);
-
-    const orderDiscount = body.orderDiscount;
-    if (orderDiscount && typeof orderDiscount === "object") {
-      if (orderDiscount.type === "fixed" && Number(orderDiscount.value) > 0) {
-        netSubtotal = Math.max(0, netSubtotal - Number(orderDiscount.value));
-      } else if (orderDiscount.type === "percent" && Number(orderDiscount.value) > 0) {
-        netSubtotal = Math.max(0, netSubtotal * (1 - Math.min(100, Number(orderDiscount.value)) / 100));
-      }
+    const normalizedItemsInput = Array.isArray(items) ? items : [];
+    const pricingResult = await validateAndResolvePosOrderPricing({
+      sessionRole: session.role,
+      items: normalizedItemsInput,
+      total: Number(total || 0),
+      orderDiscount: body.orderDiscount,
+      discountApprovalToken:
+        typeof body.discountApprovalToken === "string" ? body.discountApprovalToken : undefined,
+      skipTotalCheck: true,
+    });
+    if (!pricingResult.ok) {
+      return NextResponse.json({ error: pricingResult.error }, { status: pricingResult.status });
     }
 
-    const subtotal = Math.max(0, netSubtotal);
+    const subtotal = Math.max(0, pricingResult.computedSubtotal);
     const taxes = calculateTaxes(subtotal, await getTaxConfiguration(), "pos");
     const billableTotal = roundMoney(taxes.total);
     const safePerformedByUuid = toSafeUuid(session.id);
     const normalizedPaymentMethod = normalizePosPaymentMethod(paymentMethod);
-    const normalizedItems = Array.isArray(items) ? items : [];
+    const normalizedItems = pricingResult.pricedItems;
 
     const orderId = await transaction(async (client) => {
       if (idempotencyKey) {
