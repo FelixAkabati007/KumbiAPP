@@ -188,7 +188,7 @@ function InventoryContent() {
   const [issueItem, setIssueItem] = useState<InventoryItem | null>(null);
   const [issueQuantity, setIssueQuantity] = useState("1");
   const [issueUnit, setIssueUnit] = useState("unit");
-  const [issueDepartment, setIssueDepartment] = useState("Housekeeping");
+  const [issueDepartment, setIssueDepartment] = useState("Kitchen");
   const [issueRecipientName, setIssueRecipientName] = useState("");
   const [issueRecipientUserId, setIssueRecipientUserId] = useState<string | null>(null);
   const [issueStaffList, setIssueStaffList] = useState<InventoryStaffRecipient[]>([]);
@@ -989,6 +989,24 @@ function InventoryContent() {
 
   const handleIssueSupply = async () => {
     if (!issueItem) return;
+    if (issueDepartment !== "Kitchen") {
+      toast({
+        title: "Use department workspace",
+        description:
+          "Housekeeping, Laundry, Front Desk / Rooms, and Technical Operations deduct supplies directly in their own workspaces. Ingredients are not allowed for those departments.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const itemScope = issueItem.departmentScope || "shared";
+    if (["housekeeping", "hotel", "operations"].includes(itemScope)) {
+      toast({
+        title: "Not a Kitchen stock item",
+        description: `Deduct "${issueItem.name}" directly inside the Housekeeping or Maintenance workspace.`,
+        variant: "destructive",
+      });
+      return;
+    }
     const qty = Number(issueQuantity);
     if (!Number.isFinite(qty) || qty <= 0 || !issueRecipientName.trim()) {
       toast({
@@ -1598,39 +1616,34 @@ function InventoryContent() {
                             ₵{Number.parseFloat(item.cost).toFixed(2)}
                           </div>
                         </div>
-                        <div className="relative inline-flex">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Issue stock to department (Housekeeping / Kitchen / Operations)"
-                            aria-label={`Issue stock for ${item.name}`}
-                            onClick={() => {
-                              setIssueItem(item);
-                              setIssueQuantity("1");
-                              setIssueUnit(item.unit || "unit");
-                              setIssueRecipientName("");
-                              setIssueRecipientUserId(null);
-                              setIssueStaffPickerOpen(false);
-                              setIssueStaffShowAllDepts(false);
-                              setIssueDepartment(
-                                user?.role === "kitchen" || user?.role === "restaurantFrontDesk"
-                                  ? "Kitchen"
-                                  : user?.role === "housekeeping"
-                                    ? "Housekeeping"
-                                    : item.departmentScope === "housekeeping"
-                                      ? "Housekeeping"
-                                      : item.departmentScope === "kitchen" || item.departmentScope === "restaurant"
-                                        ? "Kitchen"
-                                        : user?.role === "operationsManager"
-                                          ? "Technical Operations"
-                                          : "Housekeeping",
-                              );
-                            }}
-                            className="h-8 w-8 text-orange-600 hover:bg-orange-50 hover:text-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/20"
-                          >
-                            <PackageMinus className="h-4 w-4" />
-                          </Button>
-                        </div>
+                        {["admin", "manager", "restaurantManager", "kitchen", "restaurantFrontDesk"].includes(
+                          user?.role || "",
+                        ) &&
+                          (item.departmentScope === "kitchen" ||
+                            item.departmentScope === "restaurant" ||
+                            (item.category !== "supply" && (item.departmentScope || "shared") === "shared")) && (
+                            <div className="relative inline-flex">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Issue stock to Kitchen"
+                                aria-label={`Issue stock to Kitchen for ${item.name}`}
+                                onClick={() => {
+                                  setIssueItem(item);
+                                  setIssueQuantity("1");
+                                  setIssueUnit(item.unit || "unit");
+                                  setIssueRecipientName("");
+                                  setIssueRecipientUserId(null);
+                                  setIssueStaffPickerOpen(false);
+                                  setIssueStaffShowAllDepts(false);
+                                  setIssueDepartment("Kitchen");
+                                }}
+                                className="h-8 w-8 text-orange-600 hover:bg-orange-50 hover:text-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/20"
+                              >
+                                <PackageMinus className="h-4 w-4" />
+                              </Button>
+                            </div>
+                          )}
 
                         <div className="relative inline-flex">
                           <Button
@@ -1796,12 +1809,15 @@ function InventoryContent() {
             }}
           >
             <DialogHeader>
-              <DialogTitle>Issue Stock to Department</DialogTitle>
+              <DialogTitle>Issue Stock to Kitchen</DialogTitle>
               <DialogDescription>
-                Deduct {issueItem?.name} for operational use (Housekeeping, Laundry, Kitchen, Rooms). Available:{" "}
+                Deduct {issueItem?.name} for Kitchen production. Available:{" "}
                 <strong>{issueItem?.quantity} {issueItem?.unit}</strong>.
               </DialogDescription>
             </DialogHeader>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100">
+              Housekeeping, Laundry, Front Desk / Rooms, and Technical Operations deduct supplies directly inside their own workspaces. Ingredients cannot be issued to hotel departments.
+            </div>
             <div className="grid gap-3 py-2">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
@@ -1822,24 +1838,7 @@ function InventoryContent() {
                   >
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {(!user?.role || !["kitchen", "restaurantFrontDesk"].includes(user.role)) && (
-                        <>
-                          <SelectItem value="Housekeeping">Housekeeping</SelectItem>
-                          <SelectItem value="Laundry">Laundry</SelectItem>
-                        </>
-                      )}
-                      {(!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping"].includes(user.role)) && (
-                        <SelectItem value="Front Desk / Rooms">Front Desk / Rooms</SelectItem>
-                      )}
-                      {(!user?.role || user.role !== "housekeeping") && (
-                        <SelectItem value="Kitchen">Kitchen</SelectItem>
-                      )}
-                      {(!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping", "frontDesk"].includes(user.role)) && (
-                        <>
-                          <SelectItem value="Technical Operations">Technical Operations</SelectItem>
-                          <SelectItem value="General">General</SelectItem>
-                        </>
-                      )}
+                      <SelectItem value="Kitchen">Kitchen</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>

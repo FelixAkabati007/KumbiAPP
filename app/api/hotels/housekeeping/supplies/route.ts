@@ -11,6 +11,7 @@ import { publishRealtime } from "@/lib/realtime";
 const deductSchema = z.object({
   taskId: z.string().uuid().optional().nullable(),
   roomId: z.string().uuid().optional().nullable(),
+  usageArea: z.enum(["room_cleaning", "laundry", "front_desk", "shift_refill"]).optional().nullable(),
   notes: z.string().trim().max(500).optional(),
   items: z
     .array(
@@ -24,6 +25,13 @@ const deductSchema = z.object({
     .min(1)
     .max(30),
 });
+
+const USAGE_AREA_LABELS: Record<string, string> = {
+  room_cleaning: "Room Cleaning / Turnover",
+  laundry: "Laundry Operations",
+  front_desk: "Front Desk / Rooms",
+  shift_refill: "General Shift Refill",
+};
 
 const kitConfigSchema = z.object({
   taskType: z.string().trim().min(1).max(64).default("cleaning"),
@@ -82,7 +90,9 @@ export async function GET() {
          FROM public.inventory_movements im
          INNER JOIN public.inventory i ON i.id = im.inventory_id
          LEFT JOIN public.users u ON u.id = im.actor_id
-         WHERE (im.source_type = 'housekeeping_usage' OR (im.source_type = 'supply_issue' AND LOWER(COALESCE(im.metadata->>'department', '')) = 'housekeeping'))
+         WHERE LOWER(COALESCE(i.category, '')) = 'supply'
+           AND COALESCE(i.department_scope, 'shared') IN ('housekeeping', 'hotel', 'shared')
+           AND (im.source_type = 'housekeeping_usage' OR (im.source_type = 'supply_issue' AND LOWER(COALESCE(im.metadata->>'department', '')) IN ('housekeeping', 'laundry', 'front desk / rooms')))
          ORDER BY im.created_at DESC
          LIMIT 40`,
       ),
@@ -168,16 +178,19 @@ export async function POST(request: NextRequest) {
         resolvedRoomNumber = roomRes.rows[0]?.room_number || null;
       }
 
+      const usageLabel = data.usageArea ? USAGE_AREA_LABELS[data.usageArea] || data.usageArea : null;
+      const defaultReason = resolvedRoomNumber
+        ? `Housekeeping supplies used for Room ${resolvedRoomNumber}`
+        : usageLabel
+          ? `${usageLabel} supply consumption`
+          : "Housekeeping shift supply consumption";
+
       const linesSummary = await deductInventorySupplyLines(client, {
         session: access.session,
         sourceType: "housekeeping_usage",
         sourceId,
-        department: "Housekeeping",
-        reason:
-          data.notes ||
-          (resolvedRoomNumber
-            ? `Housekeeping supplies used for Room ${resolvedRoomNumber}`
-            : "Housekeeping shift supply consumption"),
+        department: usageLabel === "Laundry Operations" ? "Laundry" : "Housekeeping",
+        reason: data.notes || defaultReason,
         lines: data.items,
         allowedScopes: ["housekeeping", "hotel", "shared"],
         allowedCategories: ["supply"],
