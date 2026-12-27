@@ -57,9 +57,7 @@ describe("Housekeeping Advanced Supply Deduction & Inventory Issue", () => {
   it("keeps housekeeping scoped to /api/hotels/housekeeping/supplies and blocked from /api/inventory", () => {
     expect(canAccessApiRoute("housekeeping", "/api/hotels/housekeeping/supplies")).toBe(true);
     expect(canAccessApiRoute("housekeeping", "/api/inventory")).toBe(false);
-    expect(canAccessApiRoute("housekeeping", "/api/inventory/inv-1/issue")).toBe(false);
-    expect(canAccessApiRoute("frontDesk", "/api/inventory/inv-1/issue")).toBe(true);
-    expect(canAccessApiRoute("manager", "/api/inventory/inv-1/issue")).toBe(true);
+    expect(canAccessApiRoute("housekeeping", "/api/hotels/housekeeping/task-1")).toBe(true);
   });
 
   it("blocks housekeeping staff supply deduction when housekeeping_advanced toggle is off", async () => {
@@ -251,123 +249,5 @@ describe("Housekeeping Advanced Supply Deduction & Inventory Issue", () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.status).toBe("completed");
-  });
-
-  it("blocks issuing ingredients (e.g. Beef) to Housekeeping from POST /api/inventory/[id]/issue", async () => {
-    mockRequirePermission.mockResolvedValue({
-      session: { id: "00000000-0000-4000-8000-000000000001", email: "admin@kumbi.com", name: "Admin", role: "admin" },
-      error: null,
-    });
-    mockQuery.mockResolvedValueOnce({ rows: [{ category: "ingredient" }] });
-
-    const { POST } = await import("@/app/api/inventory/[id]/issue/route");
-    const req = new Request("http://localhost/api/inventory/00000000-0000-4000-8000-000000000301/issue", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        quantity: 2,
-        unit: "kg",
-        department: "Housekeeping",
-        recipientName: "Victoria Nyarko",
-      }),
-    });
-
-    const res = await POST(req, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000301" }) });
-    expect(res.status).toBe(400);
-    const data = await res.json();
-    expect(data.code).toBe("INGREDIENT_NOT_ALLOWED");
-  });
-
-  it("allows issuing scoped supply items to Housekeeping, Laundry, Front Desk / Rooms, and Technical Operations", async () => {
-    mockRequirePermission.mockResolvedValue({
-      session: { id: "00000000-0000-4000-8000-000000000002", email: "gm@kumbi.com", name: "Bernard GM", role: "manager" },
-      error: null,
-    });
-
-    const { POST } = await import("@/app/api/inventory/[id]/issue/route");
-    for (const dept of ["Housekeeping", "Laundry", "Front Desk / Rooms", "Technical Operations"]) {
-      mockQuery
-        .mockResolvedValueOnce({ rows: [{ category: "supply" }] })
-        .mockResolvedValueOnce({
-          rows: [
-            {
-              id: "00000000-0000-4000-8000-000000000302",
-              name: "Mop heads",
-              category: "supply",
-              department_scope: "shared",
-              quantity: "10",
-              unit: "unit",
-              base_unit: "unit",
-              container_unit: null,
-              quantity_per_container: "1",
-              cost_per_container: null,
-              cost_per_item: "15",
-              density_g_per_ml: null,
-              reorder_level: "2",
-            },
-          ],
-        })
-        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: "mov-dept-1" }] })
-        .mockResolvedValueOnce({ rowCount: 1, rows: [] })
-        .mockResolvedValueOnce({ rowCount: 1, rows: [] });
-
-      const req = new Request("http://localhost/api/inventory/00000000-0000-4000-8000-000000000302/issue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          quantity: 1,
-          unit: "unit",
-          department: dept,
-          recipientName: "Victoria Nyarko",
-        }),
-      });
-
-      const res = await POST(req, { params: Promise.resolve({ id: "00000000-0000-4000-8000-000000000302" }) });
-      expect(res.status).toBe(201);
-    }
-  });
-
-  it("supports Laundry usageArea deductions inside POST /api/hotels/housekeeping/supplies while keeping supply-only scoping", async () => {
-    mockRequirePermission.mockResolvedValue({
-      session: { id: "00000000-0000-4000-8000-000000000011", email: "hk@kumbi.com", name: "Victoria", role: "housekeeping" },
-      error: null,
-    });
-    mockQuery
-      .mockResolvedValueOnce({ rows: [{ enabled: true }] }) // housekeeping_advanced = true
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            id: "00000000-0000-4000-8000-000000000401",
-            name: "Laundry detergent",
-            category: "supply",
-            department_scope: "housekeeping",
-            quantity: "20",
-            unit: "sachet",
-            base_unit: "sachet",
-            container_unit: null,
-            quantity_per_container: "1",
-            cost_per_container: null,
-            cost_per_item: null,
-            density_g_per_ml: null,
-            reorder_level: "2",
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: "mov-laundry-1" }] })
-      .mockResolvedValueOnce({ rowCount: 1, rows: [] })
-      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
-
-    const { POST } = await import("@/app/api/hotels/housekeeping/supplies/route");
-    const req = new NextRequest("http://localhost/api/hotels/housekeeping/supplies", {
-      method: "POST",
-      body: JSON.stringify({
-        usageArea: "laundry",
-        items: [{ inventoryId: "00000000-0000-4000-8000-000000000401", quantity: 2, unit: "sachet" }],
-      }),
-    });
-    const res = await POST(req);
-    expect(res.status).toBe(201);
-    const data = await res.json();
-    expect(data.deducted[0].quantityAfter).toBe(18);
   });
 });

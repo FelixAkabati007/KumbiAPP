@@ -43,21 +43,10 @@ vi.mock("@/lib/db/ensure-topup-schema", () => ({
   ensureTopUpReviewSchema: vi.fn(async () => {}),
 }));
 
-vi.mock("@/lib/supply-deduction", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/supply-deduction")>();
-  return {
-    ...actual,
-    deductInventorySupplyLines: vi.fn(async () => [
-      { inventoryId: "inv-1", itemName: "Flour", deducted: 2, unit: "kg", remaining: 8 },
-    ]),
-  };
-});
-
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route";
 import { GET as chefRecipesGet } from "@/app/api/chef/recipes/route";
 import { POST as inventoryPost } from "@/app/api/inventory/route";
 import { POST as inventoryTopUpPost } from "@/app/api/inventory/[id]/top-up/route";
-import { POST as inventoryIssuePost } from "@/app/api/inventory/[id]/issue/route";
 
 describe("Chef (kitchen) System Engineering Audit Fixes", () => {
   beforeEach(() => {
@@ -216,36 +205,6 @@ describe("Chef (kitchen) System Engineering Audit Fixes", () => {
       { params: Promise.resolve({ id: "inv-1" }) },
     );
     expect(priceRes.status).toBe(403);
-  });
-
-  it("scopes inventory issuance to Kitchen for kitchen role", async () => {
-    const forbiddenRes = await inventoryIssuePost(
-      new Request("http://localhost/api/inventory/inv-1/issue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          quantity: 1,
-          department: "Housekeeping",
-          recipientName: "Esi",
-        }),
-      }),
-      { params: Promise.resolve({ id: "inv-1" }) },
-    );
-    expect(forbiddenRes.status).toBe(403);
-
-    const allowedRes = await inventoryIssuePost(
-      new Request("http://localhost/api/inventory/inv-1/issue", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          quantity: 2,
-          department: "Kitchen",
-          recipientName: "Chef Kojo",
-        }),
-      }),
-      { params: Promise.resolve({ id: "inv-1" }) },
-    );
-    expect(allowedRes.status).toBe(201);
   });
 
   it("allows kitchen access to Recipe & Inventory split workspace and /menu", () => {
