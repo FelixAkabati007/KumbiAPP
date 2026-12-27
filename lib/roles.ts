@@ -995,7 +995,7 @@ export const ROUTE_PERMISSIONS: Record<string, UserRole[]> = {
  */
 export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/admin/staff-approvals": ["admin", "manager"],
-  "/api/admin/staff": ["admin", "manager"],
+  "/api/admin/staff": ["admin"],
   "/api/admin/termination-requests": ["admin", "manager"],
   "/api/admin/work-schedules": [...managementRoles],
   "/api/admin/complimentary-authorizations": rolesWithAnySection("checkIn"),

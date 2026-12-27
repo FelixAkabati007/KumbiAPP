@@ -498,7 +498,7 @@ function SettingsPageContent() {
                   value="staff"
                   className="text-xs sm:text-sm rounded-full data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-lg"
                 >
-                  Staff
+                  {isAdmin ? "Staff" : "Shift Schedules"}
                 </TabsTrigger>
               )}
             </TabsList>
@@ -1985,11 +1985,11 @@ function SettingsPageContent() {
             </Card>
           </TabsContent>
 
-  {/* Staff Management and Time Schedules */}
+  {/* Staff Shift Schedules (Admin & GM) and Staff Accounts (Admin only) */}
   {canManageStaff && (
   <TabsContent value="staff" className="space-y-4">
   <StaffSchedulePanel />
-  <StaffManagementPanel currentRole={user?.role || "staff"} />
+  {isAdmin && <StaffManagementPanel currentRole={user?.role || "staff"} />}
             </TabsContent>
           )}
         </Tabs>

@@ -17,8 +17,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Managers need the directory to initiate permitted password resets.
-    if (!["admin", "manager"].includes(session.role)) {
+    // Staff Accounts is strictly restricted to Administrators.
+    if (session.role !== "admin") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

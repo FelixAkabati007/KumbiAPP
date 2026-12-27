@@ -16,10 +16,10 @@ export async function POST(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Admins may reset any other role. Managers may reset only non-admin/non-manager roles.
-    if (!["admin", "manager"].includes(session.role)) {
+    // Staff Account password resets are strictly restricted to Administrators.
+    if (session.role !== "admin") {
       return NextResponse.json(
-        { error: "Only admins and managers can reset passwords" },
+        { error: "Only administrators can reset staff passwords" },
         { status: 403 }
       );
     }
@@ -51,12 +51,6 @@ export async function POST(
     }
 
     const staff = staffResult.rows[0];
-    if (session.role === "manager" && ["admin", "manager"].includes(staff.role)) {
-      return NextResponse.json(
-        { error: "Managers can reset passwords only for staff in non-admin roles" },
-        { status: 403 }
-      );
-    }
     const ipAddress = request.headers.get("x-forwarded-for") || "unknown";
 
     // Create password reset token

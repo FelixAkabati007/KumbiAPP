@@ -135,7 +135,8 @@ const emptyCreateForm = {
 
 export function StaffManagementPanel({ currentRole }: { currentRole: string }) {
   const { toast } = useToast();
-  const canResetTarget = (target: StaffMember) => currentRole === "admin" || (currentRole === "manager" && !["admin", "manager"].includes(target.role));
+  const isAdminActor = currentRole === "admin";
+  const canResetTarget = (target: StaffMember) => isAdminActor && Boolean(target.id);
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -165,6 +166,10 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
   });
 
   const loadStaff = useCallback(async () => {
+    if (!isAdminActor) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const res = await fetch("/api/admin/staff");
@@ -184,11 +189,10 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
   }, [toast]);
 
   useEffect(() => {
+    if (!isAdminActor) return;
     loadStaff();
-    if (["admin", "manager"].includes(currentRole)) {
-      fetch("/api/admin/termination-requests").then((res) => res.ok ? res.json() : { requests: [] }).then((data) => setTerminationRequests(data.requests || [])).catch(() => undefined);
-    }
-  }, [loadStaff, currentRole]);
+    fetch("/api/admin/termination-requests").then((res) => res.ok ? res.json() : { requests: [] }).then((data) => setTerminationRequests(data.requests || [])).catch(() => undefined);
+  }, [loadStaff, isAdminActor]);
 
   const submitTerminationRequest = async () => {
     if (!terminationStaffIds.length || terminationReason.trim().length < 20) {
@@ -432,6 +436,10 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
     }
   };
 
+  if (!isAdminActor) {
+    return null;
+  }
+
   const passwordInputType = showPasswords ? "text" : "password";
   return (
     <div className="space-y-6">
@@ -469,7 +477,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
               Staff Accounts
             </CardTitle>
             <CardDescription className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-              Manage staff access and password security. Admins can reset any role; managers can reset only non-admin and non-manager roles.
+              Administrator-only directory for creating, editing, deactivating, and resetting staff accounts.
             </CardDescription>
           </div>
 

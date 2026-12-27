@@ -1983,7 +1983,9 @@ function DashboardContent() {
                           Settings
                         </div>
                         <p className="text-base leading-6 text-muted-foreground">
-                          Manage tax rules, shift schedules, operation modes, and staff access
+                          {userRole === "admin"
+                            ? "Manage tax rules, shift schedules, operation modes, and staff access"
+                            : "Manage shift schedules, operation modes, and workspace preferences"}
                         </p>
                       </CardContent>
                       <CardFooter className="relative z-10">
