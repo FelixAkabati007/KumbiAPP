@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { transaction } from "@/lib/db";
+import { query, transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
 import { logAudit } from "@/lib/audit";
-import { deductInventorySupplyLines, SupplyDeductionError } from "@/lib/supply-deduction";
+import {
+  deductInventorySupplyLines,
+  SupplyDeductionError,
+  type InventoryDepartmentScope,
+} from "@/lib/supply-deduction";
 import { updateSystemState } from "@/lib/system-sync";
 import { publishRealtime } from "@/lib/realtime";
 
@@ -22,6 +26,29 @@ const ROLE_ALLOWED_ISSUE_DEPARTMENTS: Record<string, Set<string>> = {
   frontDesk: new Set(["Housekeeping", "Laundry", "Front Desk / Rooms"]),
   restaurantFrontDesk: new Set(["Kitchen"]),
 };
+
+const NON_CULINARY_ISSUE_DEPARTMENTS = new Set([
+  "Housekeeping",
+  "Laundry",
+  "Front Desk / Rooms",
+  "Technical Operations",
+  "General",
+]);
+
+function resolveAllowedScopesForDepartment(department: string): InventoryDepartmentScope[] | undefined {
+  switch (department) {
+    case "Kitchen":
+      return ["kitchen", "restaurant", "shared"];
+    case "Housekeeping":
+    case "Laundry":
+    case "Front Desk / Rooms":
+      return ["housekeeping", "hotel", "shared"];
+    case "Technical Operations":
+      return ["operations", "hotel", "housekeeping", "shared"];
+    default:
+      return undefined;
+  }
+}
 
 const issueSchema = z.object({
   quantity: z.coerce.number().positive().finite().max(100000),
@@ -66,6 +93,27 @@ export async function POST(
       );
     }
   }
+  if (NON_CULINARY_ISSUE_DEPARTMENTS.has(data.department)) {
+    const itemRes = await query<{ category: string | null }>(
+      `SELECT category FROM public.inventory WHERE id = $1::uuid LIMIT 1`,
+      [id],
+    ).catch(() => ({ rows: [] as Array<{ category: string | null }> }));
+    const itemCategory = String(itemRes.rows[0]?.category || "").trim().toLowerCase();
+    if (itemCategory === "ingredient" || itemCategory === "beverage") {
+      return NextResponse.json(
+        {
+          error: `Ingredients and beverages are not allowed to be issued to ${data.department}. Only operational supplies can be issued there.`,
+          code: "INGREDIENT_NOT_ALLOWED",
+        },
+        { status: 400 },
+      );
+    }
+  }
+
+  const allowedScopes = resolveAllowedScopesForDepartment(data.department);
+  const allowedCategories = NON_CULINARY_ISSUE_DEPARTMENTS.has(data.department)
+    ? ["supply"]
+    : undefined;
   const sourceId = randomUUID();
   const reasonText =
     data.reason?.trim() ||
@@ -80,6 +128,8 @@ export async function POST(
         department: data.department,
         reason: reasonText,
         lines: [{ inventoryId: id, quantity: data.quantity, unit: data.unit ?? null, notes: reasonText }],
+        allowedScopes,
+        allowedCategories,
         roomNumber: data.roomNumber ?? null,
         recipientUserId: data.recipientUserId ?? null,
         recipientName: data.recipientName,

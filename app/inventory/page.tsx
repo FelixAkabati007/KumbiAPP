@@ -989,6 +989,16 @@ function InventoryContent() {
 
   const handleIssueSupply = async () => {
     if (!issueItem) return;
+    const isCulinaryOnlyItem =
+      issueItem.category === "ingredient" || issueItem.category === "beverage";
+    if (isCulinaryOnlyItem && issueDepartment !== "Kitchen") {
+      toast({
+        title: "Invalid department for ingredients/beverages",
+        description: `Ingredients and beverages cannot be issued to ${issueDepartment}. Switch Department to Kitchen or choose an operational supply item.`,
+        variant: "destructive",
+      });
+      return;
+    }
     const qty = Number(issueQuantity);
     if (!Number.isFinite(qty) || qty <= 0 || !issueRecipientName.trim()) {
       toast({
@@ -1615,15 +1625,17 @@ function InventoryContent() {
                               setIssueDepartment(
                                 user?.role === "kitchen" || user?.role === "restaurantFrontDesk"
                                   ? "Kitchen"
-                                  : user?.role === "housekeeping"
-                                    ? "Housekeeping"
-                                    : item.departmentScope === "housekeeping"
+                                  : item.category === "ingredient" || item.category === "beverage"
+                                    ? "Kitchen"
+                                    : user?.role === "housekeeping"
                                       ? "Housekeeping"
-                                      : item.departmentScope === "kitchen" || item.departmentScope === "restaurant"
-                                        ? "Kitchen"
-                                        : user?.role === "operationsManager"
-                                          ? "Technical Operations"
-                                          : "Housekeeping",
+                                      : item.departmentScope === "housekeeping"
+                                        ? "Housekeeping"
+                                        : item.departmentScope === "kitchen" || item.departmentScope === "restaurant"
+                                          ? "Kitchen"
+                                          : user?.role === "operationsManager"
+                                            ? "Technical Operations"
+                                            : "Housekeeping",
                               );
                             }}
                             className="h-8 w-8 text-orange-600 hover:bg-orange-50 hover:text-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/20"
@@ -1798,10 +1810,15 @@ function InventoryContent() {
             <DialogHeader>
               <DialogTitle>Issue Stock to Department</DialogTitle>
               <DialogDescription>
-                Deduct {issueItem?.name} for operational use (Housekeeping, Laundry, Kitchen, Rooms). Available:{" "}
+                Deduct {issueItem?.name} for operational use (Housekeeping, Laundry, Kitchen, Rooms, Technical Operations). Available:{" "}
                 <strong>{issueItem?.quantity} {issueItem?.unit}</strong>.
               </DialogDescription>
             </DialogHeader>
+            {issueItem && (issueItem.category === "ingredient" || issueItem.category === "beverage") && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100">
+                Ingredients and beverages can only be issued to <strong>Kitchen</strong>.
+              </div>
+            )}
             <div className="grid gap-3 py-2">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
@@ -1822,24 +1839,29 @@ function InventoryContent() {
                   >
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
-                      {(!user?.role || !["kitchen", "restaurantFrontDesk"].includes(user.role)) && (
+                      {(!issueItem || !["ingredient", "beverage"].includes(issueItem.category)) && (
                         <>
-                          <SelectItem value="Housekeeping">Housekeeping</SelectItem>
-                          <SelectItem value="Laundry">Laundry</SelectItem>
+                          {(!user?.role || !["kitchen", "restaurantFrontDesk"].includes(user.role)) && (
+                            <>
+                              <SelectItem value="Housekeeping">Housekeeping</SelectItem>
+                              <SelectItem value="Laundry">Laundry</SelectItem>
+                            </>
+                          )}
+                          {(!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping"].includes(user.role)) && (
+                            <SelectItem value="Front Desk / Rooms">Front Desk / Rooms</SelectItem>
+                          )}
                         </>
-                      )}
-                      {(!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping"].includes(user.role)) && (
-                        <SelectItem value="Front Desk / Rooms">Front Desk / Rooms</SelectItem>
                       )}
                       {(!user?.role || user.role !== "housekeeping") && (
                         <SelectItem value="Kitchen">Kitchen</SelectItem>
                       )}
-                      {(!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping", "frontDesk"].includes(user.role)) && (
-                        <>
-                          <SelectItem value="Technical Operations">Technical Operations</SelectItem>
-                          <SelectItem value="General">General</SelectItem>
-                        </>
-                      )}
+                      {(!issueItem || !["ingredient", "beverage"].includes(issueItem.category)) &&
+                        (!user?.role || !["kitchen", "restaurantFrontDesk", "housekeeping", "frontDesk"].includes(user.role)) && (
+                          <>
+                            <SelectItem value="Technical Operations">Technical Operations</SelectItem>
+                            <SelectItem value="General">General</SelectItem>
+                          </>
+                        )}
                     </SelectContent>
                   </Select>
                 </div>

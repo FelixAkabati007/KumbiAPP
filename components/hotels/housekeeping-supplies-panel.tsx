@@ -101,6 +101,9 @@ export function HousekeepingSuppliesPanel({
 
   const [deductOpen, setDeductOpen] = useState(false);
   const [deductTaskId, setDeductTaskId] = useState("");
+  const [deductUsageArea, setDeductUsageArea] = useState<
+    "room_cleaning" | "laundry" | "front_desk" | "shift_refill"
+  >("room_cleaning");
   const [deductNotes, setDeductNotes] = useState("");
   const [deductLines, setDeductLines] = useState<DeductDraftLine[]>([]);
   const [managerSkipSupplies, setManagerSkipSupplies] = useState(false);
@@ -136,6 +139,7 @@ export function HousekeepingSuppliesPanel({
   useEffect(() => {
     if (!selectedTaskForSupplies) return;
     setDeductTaskId(selectedTaskForSupplies.id);
+    setDeductUsageArea("room_cleaning");
     if (kits.length > 0) {
       setDeductLines(
         kits.map((k) => ({
@@ -153,6 +157,7 @@ export function HousekeepingSuppliesPanel({
 
   const openBlankDeductDialog = (useKit: boolean) => {
     setDeductTaskId("");
+    setDeductUsageArea("room_cleaning");
     setDeductNotes("");
     if (useKit && kits.length > 0) {
       setDeductLines(
@@ -170,20 +175,29 @@ export function HousekeepingSuppliesPanel({
     setDeductOpen(true);
   };
 
-  const openKitConfigDialog = () => {
-    setKitLines(
+  const openKitConfigDialog = (extraSupply?: ScopedSupplyItem) => {
+    const baseLines: DeductDraftLine[] =
       kits.length > 0
         ? kits.map((k) => ({
             inventoryId: k.inventory_id,
             quantity: String(Number(k.quantity)),
             unit: k.unit || k.stock_unit || "unit",
           }))
-        : supplies.slice(0, 3).map((s) => ({
-            inventoryId: s.id,
-            quantity: "1",
-            unit: s.unit || "unit",
-          })),
-    );
+        : extraSupply
+          ? []
+          : supplies.slice(0, 3).map((s) => ({
+              inventoryId: s.id,
+              quantity: "1",
+              unit: s.unit || "unit",
+            }));
+    if (extraSupply && !baseLines.some((l) => l.inventoryId === extraSupply.id)) {
+      baseLines.push({
+        inventoryId: extraSupply.id,
+        quantity: "1",
+        unit: extraSupply.unit || "unit",
+      });
+    }
+    setKitLines(baseLines);
     setKitDialogOpen(true);
   };
 
@@ -256,6 +270,7 @@ export function HousekeepingSuppliesPanel({
               }
             : {
                 taskId: deductTaskId || null,
+                usageArea: deductTaskId ? undefined : deductUsageArea,
                 notes: deductNotes.trim() || undefined,
                 items: validLines,
               },
@@ -332,7 +347,7 @@ export function HousekeepingSuppliesPanel({
           </div>
           <div className="flex flex-wrap gap-2">
             {isManager && (
-              <Button variant="outline" size="sm" onClick={openKitConfigDialog}>
+              <Button variant="outline" size="sm" onClick={() => openKitConfigDialog()}>
                 <Settings2 className="mr-1.5 h-4 w-4" />
                 Configure Standard Kit
               </Button>
@@ -387,6 +402,7 @@ export function HousekeepingSuppliesPanel({
                 const qty = Number(item.quantity ?? 0);
                 const reorder = Number(item.reorder_level ?? 0);
                 const low = qty <= reorder;
+                const inStandardKit = kits.some((k) => k.inventory_id === item.id);
                 return (
                   <div
                     key={item.id}
@@ -396,7 +412,7 @@ export function HousekeepingSuppliesPanel({
                         : "border-orange-200/80 bg-white/70 dark:border-orange-800/70 dark:bg-gray-900/40"
                     }`}
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 space-y-1">
                       <p className="truncate font-medium text-sm">{item.name}</p>
                       <p className="text-xs text-muted-foreground capitalize">
                         Scope: {item.department_scope}
@@ -404,6 +420,24 @@ export function HousekeepingSuppliesPanel({
                           ? ` · 1 ${item.container_unit} = ${Number(item.quantity_per_container)} ${item.unit}`
                           : ""}
                       </p>
+                      {inStandardKit ? (
+                        <Badge
+                          variant="outline"
+                          className="border-orange-300 bg-orange-50/80 text-[10px] text-orange-800 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-200"
+                        >
+                          In Standard Kit
+                        </Badge>
+                      ) : (
+                        isManager && (
+                          <button
+                            type="button"
+                            onClick={() => openKitConfigDialog(item)}
+                            className="inline-flex items-center gap-1 rounded-full border border-orange-200 px-2 py-0.5 text-[10px] font-medium text-orange-700 hover:bg-orange-50 dark:border-orange-800 dark:text-orange-300 dark:hover:bg-orange-950/40"
+                          >
+                            <Plus className="h-2.5 w-2.5" /> Add to Kit
+                          </button>
+                        )
+                      )}
                     </div>
                     <div className="text-right shrink-0">
                       <p className={`text-sm font-bold ${low ? "text-red-600 dark:text-red-400" : ""}`}>
@@ -485,6 +519,27 @@ export function HousekeepingSuppliesPanel({
                 ))}
               </select>
             </div>
+
+            {!deductTaskId && (
+              <div>
+                <Label htmlFor="hk-usage-area">Usage Area</Label>
+                <select
+                  id="hk-usage-area"
+                  value={deductUsageArea}
+                  onChange={(e) =>
+                    setDeductUsageArea(
+                      e.target.value as "room_cleaning" | "laundry" | "front_desk" | "shift_refill",
+                    )
+                  }
+                  className="mt-1 h-10 w-full rounded-lg border bg-background px-3 text-sm"
+                >
+                  <option value="room_cleaning">Room Cleaning / Turnover</option>
+                  <option value="laundry">Laundry Operations</option>
+                  <option value="front_desk">Front Desk / Rooms</option>
+                  <option value="shift_refill">General Shift Refill</option>
+                </select>
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
