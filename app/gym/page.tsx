@@ -11,12 +11,14 @@ import {
   CreditCard,
   Dumbbell,
   ExternalLink,
+  Pencil,
   Plus,
   Receipt,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -65,6 +67,7 @@ interface GymPlan {
   includes_trainer: boolean;
   max_capacity_per_slot: number;
   is_active: boolean;
+  usage_count?: number;
 }
 
 interface GymMember {
@@ -258,6 +261,25 @@ function GymWorkspace() {
   const [planDuration, setPlanDuration] = useState("30");
   const [planPrice, setPlanPrice] = useState("");
   const [planCapacity, setPlanCapacity] = useState("30");
+  const [planMaxSessions, setPlanMaxSessions] = useState("");
+  const [planDescription, setPlanDescription] = useState("");
+  const [planIncludesTrainer, setPlanIncludesTrainer] = useState(false);
+
+  // Edit & Delete Plan Modal State
+  const [editPlanModal, setEditPlanModal] = useState<{
+    id: string;
+    code: string;
+    name: string;
+    description: string;
+    planType: string;
+    durationDays: string;
+    maxSessions: string;
+    basePrice: string;
+    maxCapacityPerSlot: string;
+    includesTrainer: boolean;
+    isActive: boolean;
+  } | null>(null);
+  const [deletePlanModal, setDeletePlanModal] = useState<GymPlan | null>(null);
 
   // Payment Settlement Modal State
   const [paymentModal, setPaymentModal] = useState<{
@@ -780,9 +802,12 @@ function GymWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: planName.trim(),
+          description: planDescription.trim() || null,
           planType,
           durationDays: Number(planDuration) || 30,
+          maxSessions: planMaxSessions.trim() ? Number(planMaxSessions) : null,
           basePrice: Number(planPrice) || 0,
+          includesTrainer: planIncludesTrainer,
           maxCapacityPerSlot: Number(planCapacity) || 30,
         }),
       });
@@ -794,11 +819,102 @@ function GymWorkspace() {
       });
       setPlanName("");
       setPlanPrice("");
+      setPlanDescription("");
+      setPlanMaxSessions("");
+      setPlanIncludesTrainer(false);
       await loadWorkspaceData(true);
     } catch (err) {
       toast({
         title: "Plan Creation Error",
         description: err instanceof Error ? err.message : "Could not save plan",
+        variant: "destructive",
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  function openEditPlanModal(plan: GymPlan) {
+    setEditPlanModal({
+      id: plan.id,
+      code: plan.code,
+      name: plan.name,
+      description: plan.description || "",
+      planType: plan.plan_type,
+      durationDays: String(plan.duration_days ?? 30),
+      maxSessions: plan.max_sessions != null ? String(plan.max_sessions) : "",
+      basePrice: Number(plan.base_price ?? 0).toFixed(2),
+      maxCapacityPerSlot: String(plan.max_capacity_per_slot ?? 30),
+      includesTrainer: Boolean(plan.includes_trainer),
+      isActive: Boolean(plan.is_active),
+    });
+  }
+
+  async function handleUpdatePlan(e: FormEvent) {
+    e.preventDefault();
+    if (!canManagePlans || !editPlanModal || busyAction) return;
+    setBusyAction(`update-plan-${editPlanModal.id}`);
+    try {
+      const res = await fetch("/api/gym/plans", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editPlanModal.id,
+          name: editPlanModal.name.trim(),
+          description: editPlanModal.description.trim(),
+          planType: editPlanModal.planType,
+          durationDays: Number(editPlanModal.durationDays) || 1,
+          maxSessions: editPlanModal.maxSessions.trim()
+            ? Number(editPlanModal.maxSessions)
+            : null,
+          basePrice: Number(editPlanModal.basePrice),
+          maxCapacityPerSlot: Number(editPlanModal.maxCapacityPerSlot) || 1,
+          includesTrainer: editPlanModal.includesTrainer,
+          isActive: editPlanModal.isActive,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to update gym plan");
+      toast({
+        title: "Gym Plan Updated",
+        description: `${data.plan.name} (GHS ${Number(data.plan.base_price).toFixed(2)}) saved.`,
+      });
+      setEditPlanModal(null);
+      await loadWorkspaceData(true);
+    } catch (err) {
+      toast({
+        title: "Plan Update Failed",
+        description: err instanceof Error ? err.message : "Could not update plan",
+        variant: "destructive",
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
+  async function handleDeletePlan() {
+    if (!canManagePlans || !deletePlanModal || busyAction) return;
+    setBusyAction(`delete-plan-${deletePlanModal.id}`);
+    try {
+      const res = await fetch("/api/gym/plans", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: deletePlanModal.id }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to delete gym plan");
+      toast({
+        title: data.archived ? "Gym Plan Archived" : "Gym Plan Deleted",
+        description: data.archived
+          ? data.message || `${deletePlanModal.name} was archived to preserve billing records.`
+          : `${deletePlanModal.name} permanently removed.`,
+      });
+      setDeletePlanModal(null);
+      await loadWorkspaceData(true);
+    } catch (err) {
+      toast({
+        title: "Plan Deletion Failed",
+        description: err instanceof Error ? err.message : "Could not delete plan",
         variant: "destructive",
       });
     } finally {
@@ -1828,49 +1944,88 @@ function GymWorkspace() {
               <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
                 <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                   <CardTitle className="text-base font-bold">Add Custom Gym Plan</CardTitle>
+                  <CardDescription className="text-xs">
+                    Configure session packages, memberships, pricing (GHS), capacity, and trainer coverage.
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="pt-4">
-                  <form onSubmit={handleCreatePlan} className="grid gap-3 sm:grid-cols-5">
-                    <Input
-                      placeholder="Plan name *"
-                      value={planName}
-                      onChange={(e) => setPlanName(e.target.value)}
-                      required
-                    />
-                    <Select value={planType} onValueChange={setPlanType}>
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="walk_in_session">Walk-In Session</SelectItem>
-                        <SelectItem value="day_pass">Day Pass</SelectItem>
-                        <SelectItem value="personal_training">Personal Training</SelectItem>
-                        <SelectItem value="membership">Recurring Membership</SelectItem>
-                        <SelectItem value="corporate">Corporate Wellness</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Input
-                      type="number"
-                      min="1"
-                      placeholder="Duration (days)"
-                      value={planDuration}
-                      onChange={(e) => setPlanDuration(e.target.value)}
-                    />
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="Base Price (GHS) *"
-                      value={planPrice}
-                      onChange={(e) => setPlanPrice(e.target.value)}
-                      required
-                    />
-                    <Button
-                      type="submit"
-                      className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
-                    >
-                      Save Plan
-                    </Button>
+                  <form onSubmit={handleCreatePlan} className="space-y-3">
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                      <Input
+                        placeholder="Plan name *"
+                        value={planName}
+                        onChange={(e) => setPlanName(e.target.value)}
+                        required
+                      />
+                      <Select value={planType} onValueChange={setPlanType}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="walk_in_session">Walk-In Session</SelectItem>
+                          <SelectItem value="day_pass">Day Pass</SelectItem>
+                          <SelectItem value="personal_training">Personal Training</SelectItem>
+                          <SelectItem value="membership">Recurring Membership</SelectItem>
+                          <SelectItem value="corporate">Corporate Wellness</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Input
+                        type="number"
+                        min="1"
+                        placeholder="Duration (days) *"
+                        value={planDuration}
+                        onChange={(e) => setPlanDuration(e.target.value)}
+                        required
+                      />
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="Base Price (GHS) *"
+                        value={planPrice}
+                        onChange={(e) => setPlanPrice(e.target.value)}
+                        required
+                      />
+                      <Input
+                        type="number"
+                        min="1"
+                        placeholder="Max capacity / slot"
+                        value={planCapacity}
+                        onChange={(e) => setPlanCapacity(e.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-center">
+                      <Input
+                        type="number"
+                        min="1"
+                        placeholder="Max sessions (blank = unlimited)"
+                        value={planMaxSessions}
+                        onChange={(e) => setPlanMaxSessions(e.target.value)}
+                      />
+                      <Input
+                        placeholder="Description / perks (optional)"
+                        value={planDescription}
+                        onChange={(e) => setPlanDescription(e.target.value)}
+                        className="lg:col-span-2"
+                      />
+                      <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-orange-200/80 bg-orange-50/40 px-3 py-2 text-xs font-medium dark:border-orange-800/60 dark:bg-gray-900/50">
+                        <input
+                          type="checkbox"
+                          checked={planIncludesTrainer}
+                          onChange={(e) => setPlanIncludesTrainer(e.target.checked)}
+                          className="h-4 w-4 accent-orange-600"
+                        />
+                        Includes Coach / Trainer
+                      </label>
+                      <Button
+                        type="submit"
+                        disabled={busyAction === "create-plan"}
+                        className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+                      >
+                        <Plus className="mr-1.5 h-4 w-4" />
+                        {busyAction === "create-plan" ? "Saving..." : "Save Plan"}
+                      </Button>
+                    </div>
                   </form>
                 </CardContent>
               </Card>
@@ -1880,31 +2035,82 @@ function GymWorkspace() {
               {plans.map((p) => (
                 <Card
                   key={p.id}
-                  className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm transition hover:border-orange-400 hover:shadow-md dark:border-orange-700 dark:bg-gray-800/75"
+                  className={`flex flex-col justify-between overflow-hidden rounded-3xl border bg-white/80 shadow-sm backdrop-blur-sm transition hover:border-orange-400 hover:shadow-md dark:bg-gray-800/75 ${
+                    p.is_active
+                      ? "border-orange-200 dark:border-orange-700"
+                      : "border-rose-200/80 opacity-80 dark:border-rose-900/70"
+                  }`}
                 >
                   <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                    <div className="flex items-center justify-between">
-                      <Badge variant="outline" className="border-orange-300 bg-white/80 capitalize text-[11px] dark:border-orange-700 dark:bg-gray-900/60">
-                        {p.plan_type.replaceAll("_", " ")}
-                      </Badge>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <Badge variant="outline" className="border-orange-300 bg-white/80 capitalize text-[11px] dark:border-orange-700 dark:bg-gray-900/60">
+                          {p.plan_type.replaceAll("_", " ")}
+                        </Badge>
+                        {!p.is_active && (
+                          <Badge className="border-0 bg-rose-100 text-[11px] text-rose-800 dark:bg-rose-950 dark:text-rose-200">
+                            Archived
+                          </Badge>
+                        )}
+                      </div>
                       <span className="font-mono text-[11px] text-muted-foreground">{p.code}</span>
                     </div>
                     <CardTitle className="pt-1 text-base font-bold">{p.name}</CardTitle>
-                    <CardDescription className="text-xs">{p.description}</CardDescription>
+                    <CardDescription className="text-xs">
+                      {p.description || "Standard gym access package."}
+                    </CardDescription>
                   </CardHeader>
-                  <CardContent className="flex items-end justify-between pt-4">
-                    <div>
-                      <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                        GHS {Number(p.base_price).toFixed(2)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {p.duration_days} day(s) · Max {p.max_capacity_per_slot}/slot
-                      </p>
+                  <CardContent className="flex flex-col gap-3 pt-4">
+                    <div className="flex items-end justify-between gap-2">
+                      <div>
+                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                          GHS {Number(p.base_price).toFixed(2)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {p.duration_days} day(s)
+                          {p.max_sessions != null ? ` · ${p.max_sessions} session(s)` : " · Unlimited"}
+                          {" · "}Max {p.max_capacity_per_slot}/slot
+                        </p>
+                      </div>
+                      {p.includes_trainer && (
+                        <Badge className="bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                          Includes Coach
+                        </Badge>
+                      )}
                     </div>
-                    {p.includes_trainer && (
-                      <Badge className="bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                        Includes Coach
-                      </Badge>
+
+                    {canManagePlans && (
+                      <div className="flex items-center justify-between gap-2 border-t border-orange-200/70 pt-2.5 dark:border-orange-800/60">
+                        <span className="text-[11px] text-muted-foreground">
+                          {(p.usage_count ?? 0) > 0
+                            ? `${p.usage_count} recorded booking/sub(s)`
+                            : "Unused custom/catalog plan"}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEditPlanModal(p)}
+                            aria-label={`Edit ${p.name}`}
+                            className="h-8 rounded-xl border-orange-200 bg-white/85 px-2.5 text-xs hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70"
+                          >
+                            <Pencil className="mr-1 h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setDeletePlanModal(p)}
+                            aria-label={`Delete ${p.name}`}
+                            className="h-8 rounded-xl px-2.5 text-xs text-destructive hover:bg-destructive/10"
+                          >
+                            <Trash2 className="mr-1 h-3.5 w-3.5" />
+                            Delete
+                          </Button>
+                        </div>
+                      </div>
                     )}
                   </CardContent>
                 </Card>
@@ -1913,6 +2119,230 @@ function GymWorkspace() {
           </TabsContent>
         </Tabs>
       </main>
+
+      {/* Edit Gym Plan Modal */}
+      <Dialog
+        open={Boolean(editPlanModal)}
+        onOpenChange={(open) => !open && setEditPlanModal(null)}
+      >
+        <DialogContent className="rounded-3xl border border-orange-200 bg-white/95 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/95 sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-orange-950 dark:text-orange-100">
+              Edit Gym Plan ({editPlanModal?.code})
+            </DialogTitle>
+            <DialogDescription>
+              Update plan rate, duration, capacity, trainer inclusion, or active availability.
+            </DialogDescription>
+          </DialogHeader>
+          {editPlanModal && (
+            <form onSubmit={handleUpdatePlan} className="space-y-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Plan Name *</Label>
+                <Input
+                  value={editPlanModal.name}
+                  onChange={(e) =>
+                    setEditPlanModal((prev) => (prev ? { ...prev, name: e.target.value } : prev))
+                  }
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Plan Type</Label>
+                  <Select
+                    value={editPlanModal.planType}
+                    onValueChange={(v) =>
+                      setEditPlanModal((prev) => (prev ? { ...prev, planType: v } : prev))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="walk_in_session">Walk-In Session</SelectItem>
+                      <SelectItem value="day_pass">Day Pass</SelectItem>
+                      <SelectItem value="personal_training">Personal Training</SelectItem>
+                      <SelectItem value="membership">Recurring Membership</SelectItem>
+                      <SelectItem value="corporate">Corporate Wellness</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Base Price (GHS) *</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editPlanModal.basePrice}
+                    onChange={(e) =>
+                      setEditPlanModal((prev) =>
+                        prev ? { ...prev, basePrice: e.target.value } : prev,
+                      )
+                    }
+                    required
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Duration (days)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={editPlanModal.durationDays}
+                    onChange={(e) =>
+                      setEditPlanModal((prev) =>
+                        prev ? { ...prev, durationDays: e.target.value } : prev,
+                      )
+                    }
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Max Sessions</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    placeholder="Unlimited"
+                    value={editPlanModal.maxSessions}
+                    onChange={(e) =>
+                      setEditPlanModal((prev) =>
+                        prev ? { ...prev, maxSessions: e.target.value } : prev,
+                      )
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs">Slot Capacity</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={editPlanModal.maxCapacityPerSlot}
+                    onChange={(e) =>
+                      setEditPlanModal((prev) =>
+                        prev ? { ...prev, maxCapacityPerSlot: e.target.value } : prev,
+                      )
+                    }
+                    required
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs">Description</Label>
+                <Input
+                  placeholder="Optional perks or rules"
+                  value={editPlanModal.description}
+                  onChange={(e) =>
+                    setEditPlanModal((prev) =>
+                      prev ? { ...prev, description: e.target.value } : prev,
+                    )
+                  }
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-orange-200/80 bg-orange-50/40 px-3 py-2 text-xs font-medium dark:border-orange-800/60 dark:bg-gray-800/60">
+                  <input
+                    type="checkbox"
+                    checked={editPlanModal.includesTrainer}
+                    onChange={(e) =>
+                      setEditPlanModal((prev) =>
+                        prev ? { ...prev, includesTrainer: e.target.checked } : prev,
+                      )
+                    }
+                    className="h-4 w-4 accent-orange-600"
+                  />
+                  Includes Coach
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-orange-200/80 bg-orange-50/40 px-3 py-2 text-xs font-medium dark:border-orange-800/60 dark:bg-gray-800/60">
+                  <input
+                    type="checkbox"
+                    checked={editPlanModal.isActive}
+                    onChange={(e) =>
+                      setEditPlanModal((prev) =>
+                        prev ? { ...prev, isActive: e.target.checked } : prev,
+                      )
+                    }
+                    className="h-4 w-4 accent-orange-600"
+                  />
+                  Active for New Bookings
+                </label>
+              </div>
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditPlanModal(null)}
+                  className="rounded-xl border-orange-200 dark:border-orange-700"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={busyAction === `update-plan-${editPlanModal.id}`}
+                  className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+                >
+                  {busyAction === `update-plan-${editPlanModal.id}` ? "Saving..." : "Save Changes"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete / Archive Gym Plan Modal */}
+      <Dialog
+        open={Boolean(deletePlanModal)}
+        onOpenChange={(open) => !open && setDeletePlanModal(null)}
+      >
+        <DialogContent className="rounded-3xl border border-orange-200 bg-white/95 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/95 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="text-orange-950 dark:text-orange-100">
+              {(deletePlanModal?.usage_count ?? 0) > 0
+                ? "Archive Referenced Gym Plan?"
+                : "Delete Gym Plan?"}
+            </DialogTitle>
+            <DialogDescription>
+              {deletePlanModal ? (
+                (deletePlanModal.usage_count ?? 0) > 0 ? (
+                  <>
+                    <strong>{deletePlanModal.name}</strong> ({deletePlanModal.code}) is linked to{" "}
+                    {deletePlanModal.usage_count} existing booking/subscription record(s). Confirming
+                    will archive it (hide from new bookings) so historical invoices remain intact.
+                  </>
+                ) : (
+                  <>
+                    Permanently delete <strong>{deletePlanModal.name}</strong> ({deletePlanModal.code})?
+                    This plan has no bookings or subscriptions and cannot be undone.
+                  </>
+                )
+              ) : null}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeletePlanModal(null)}
+              className="rounded-xl border-orange-200 dark:border-orange-700"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={!deletePlanModal || busyAction === `delete-plan-${deletePlanModal?.id}`}
+              onClick={() => void handleDeletePlan()}
+              className="rounded-xl"
+            >
+              {busyAction === `delete-plan-${deletePlanModal?.id}`
+                ? "Processing..."
+                : (deletePlanModal?.usage_count ?? 0) > 0
+                  ? "Archive Plan"
+                  : "Delete Permanently"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Payment Settlement Modal */}
       <Dialog
