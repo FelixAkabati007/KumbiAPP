@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { comparePassword, signToken } from "@/lib/auth";
+import { recordAndCheckLoginAttempt } from "@/lib/rate-limit";
 import { createSession } from "@/lib/session-manager";
 import { createAuditLog } from "@/lib/audit-logger";
 
@@ -27,7 +28,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const ipAddress = request.headers.get("x-forwarded-for") || "unknown";
+    const ipAddress =
+      (request.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
+      request.headers.get("x-real-ip") ||
+      "unknown";
+
+    const limited = await recordAndCheckLoginAttempt(
+      email.trim().toLowerCase(),
+      ipAddress === "unknown" ? null : ipAddress,
+      10,
+      15,
+    );
+    if (limited) {
+      return NextResponse.json(
+        { error: "Too many login attempts. Please wait and try again." },
+        { status: 429 },
+      );
+    }
 
     // Deleted staff accounts are permanently blocked, even if someone recreates
     // the same email address or staff profile later.

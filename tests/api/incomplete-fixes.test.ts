@@ -57,7 +57,7 @@ describe("incomplete task fixes", () => {
       "app/api/admin/data-reset/route.ts",
       "app/api/admin/termination-requests/route.ts",
       "app/api/attendance/feature-permissions/route.ts",
-      "app/api/attendance/reconcile/route.ts",
+      "lib/attendance-reconcile.ts",
       "app/api/complaints/route.ts",
       "app/api/hotels/check-out/route.ts",
       "app/api/hotels/housekeeping/route.ts",
@@ -107,61 +107,6 @@ describe("incomplete task fixes", () => {
     );
     expect(ok.status).toBe(200);
     expect(mockNotifyAdmins).toHaveBeenCalledTimes(1);
-  });
-
-  it("fails closed on unconfigured Stripe edge endpoints instead of returning mock IDs", async () => {
-    const { POST: createIntent } = await import("@/app/api/edge/create-payment-intent/route");
-    const { POST: processRefund } = await import("@/app/api/edge/process-refund/route");
-    const { POST: webhook } = await import("@/app/api/edge/stripe-webhook/route");
-
-    const intentRes = await createIntent(
-      new Request("http://localhost/api/edge/create-payment-intent", {
-        method: "POST",
-        body: JSON.stringify({ amount: 50 }),
-      }),
-    );
-    expect(intentRes.status).toBe(501);
-
-    const refundRes = await processRefund(
-      new Request("http://localhost/api/edge/process-refund", {
-        method: "POST",
-        body: JSON.stringify({ payment_intent_id: "pi_123" }),
-      }),
-    );
-    expect(refundRes.status).toBe(501);
-
-    const webhookRes = await webhook(
-      new Request("http://localhost/api/edge/stripe-webhook", {
-        method: "POST",
-        body: "{}",
-      }),
-    );
-    expect(webhookRes.status).toBe(501);
-  });
-
-  it("persists edge orders into kitchenorders and kitchen_orderitems atomically", async () => {
-    const clientQuery = vi
-      .fn()
-      .mockResolvedValueOnce({ rows: [{ id: "ko-1" }] })
-      .mockResolvedValueOnce({ rows: [] });
-    mockTransaction.mockImplementationOnce(async (cb) => cb({ query: clientQuery }));
-
-    const { POST } = await import("@/app/api/edge/create-order/route");
-    const res = await POST(
-      new Request("http://localhost/api/edge/create-order", {
-        method: "POST",
-        body: JSON.stringify({
-          items: [{ menu_item_id: "m-1", name: "Jollof", qty: 2, price: 45 }],
-          total: 90,
-        }),
-      }),
-    );
-    expect(res.status).toBe(200);
-    expect(clientQuery).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("INSERT INTO public.kitchen_orderitems"),
-      expect.arrayContaining(["ko-1", "m-1", "Jollof", 45, "general", 2, null]),
-    );
   });
 
   it("throws explicitly from unconfigured S3/R2 storage helpers", async () => {

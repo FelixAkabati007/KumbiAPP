@@ -15,9 +15,6 @@ function getJwtSecret(): string | null {
 }
 
 const DEBUG_TEST_ROUTES = [
-  "/env-test",
-  "/test-minimal",
-  "/test-simple",
   "/barcode-test",
   "/thermal-test",
 ];
@@ -81,15 +78,16 @@ export async function middleware(req: NextRequest) {
     const apiAllowedRoles = getProtectedApiAllowedRoles(normalizedApiPath);
 
     if (apiAllowedRoles) {
-      // Allow internal server-to-server realtime publish with x-internal-realtime-key
+      // Allow internal server-to-server realtime publish with dedicated INTERNAL_API_SECRET (or jwtSecret)
       const internalKey = req.headers.get("x-internal-realtime-key");
       const jwtSecret = getJwtSecret();
+      const expectedInternalSecret = process.env.INTERNAL_API_SECRET || jwtSecret;
       const validInternalCall =
         normalizedApiPath === "/api/realtime" &&
         req.method === "POST" &&
-        Boolean(jwtSecret) &&
-        internalKey &&
-        internalKey === jwtSecret;
+        Boolean(expectedInternalSecret) &&
+        Boolean(internalKey) &&
+        internalKey === expectedInternalSecret;
 
       const validCronCall =
         normalizedApiPath === "/api/attendance/auto-checkout" &&

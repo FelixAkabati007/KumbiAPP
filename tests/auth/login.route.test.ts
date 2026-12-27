@@ -211,4 +211,31 @@ describe("Auth Login Route", () => {
     expect(okAdminRes.status).toBe(200);
     expect(okAdminJson.success).toBe(true);
   });
+
+  test("blocks hardcoded default role provisioning in production unless ALLOW_DEFAULT_ROLE_FALLBACK=true", async () => {
+    const { query } = await import("../../lib/db");
+    // @ts-expect-error: mocking
+    query.mockResolvedValue({ rows: [] });
+
+    const origEnv = process.env.NODE_ENV;
+    const origAllow = process.env.ALLOW_DEFAULT_ROLE_FALLBACK;
+    vi.stubEnv("NODE_ENV", "production");
+    delete process.env.ALLOW_DEFAULT_ROLE_FALLBACK;
+
+    try {
+      const prodRes = await loginPost(
+        makeReq({ email: "admin@kumbisaly.com", password: "Admin@123456!" })
+      );
+      expect(prodRes.status).toBe(401);
+      const prodJson = await prodRes.json();
+      expect(prodJson.code).toBe("invalid_credentials");
+    } finally {
+      vi.stubEnv("NODE_ENV", origEnv);
+      if (origAllow !== undefined) {
+        process.env.ALLOW_DEFAULT_ROLE_FALLBACK = origAllow;
+      } else {
+        delete process.env.ALLOW_DEFAULT_ROLE_FALLBACK;
+      }
+    }
+  });
 });

@@ -3,6 +3,7 @@ import { query } from "@/lib/db";
 import { getDatabaseUnavailablePayload } from "@/lib/db/errors";
 import { hashPassword } from "@/lib/auth";
 import { updateStaffPassword } from "@/lib/password-manager";
+import { recordAndCheckLoginAttempt } from "@/lib/rate-limit";
 import crypto from "crypto";
 import { z } from "zod";
 
@@ -33,6 +34,27 @@ export async function POST(req: Request) {
     }
 
     const { email, token, password } = result.data;
+    const ip =
+      (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
+      req.headers.get("x-real-ip") ||
+      null;
+    const limited = await recordAndCheckLoginAttempt(
+      email.trim().toLowerCase(),
+      ip,
+      15,
+      10,
+      { rethrowUnavailable: true },
+    );
+    if (limited) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Too many password reset attempts. Please try again later.",
+          code: "rate_limited",
+        },
+        { status: 429 },
+      );
+    }
 
     // Verify token
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");

@@ -48,12 +48,11 @@ if (
 
 export const metadata: Metadata = {
   title: {
-    default: "Kumbisaly Heritage Restaurant POS",
-    template: "%s | Kumbisaly Heritage Restaurant POS",
+    default: "Kumbisaly Heritage Hotel & Restaurant",
+    template: "%s | Kumbisaly Heritage Hotel & Restaurant",
   },
   manifest: "/manifest.webmanifest",
-  description: "Point of Sale, inventory, finance, and operations management for Kumbisaly Heritage Restaurant.",
-  generator: "v0.dev",
+  description: "Hotel, restaurant POS, inventory, finance, and operations management for Kumbisaly Heritage Hotel & Restaurant.",
   icons: {
     icon: [{ url: "/favicon.ico", type: "image/png" }],
     apple: [{ url: "/favicon.ico", type: "image/png" }],

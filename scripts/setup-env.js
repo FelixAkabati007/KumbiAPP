@@ -94,7 +94,7 @@ try {
   console.log("   4. Restart your development server");
   console.log("");
   console.log("🔗 For detailed instructions, see: docs/environment-setup.md");
-  console.log("🔍 Test your configuration at: http://localhost:3000/env-test");
+  console.log("🔍 Verify your configuration with: node scripts/check-env.js");
   console.log("");
   console.log("⚠️  Remember: Never commit .env.local to version control!");
 } catch (error) {

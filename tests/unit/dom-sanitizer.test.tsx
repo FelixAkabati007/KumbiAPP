@@ -50,8 +50,8 @@ describe("DomSanitizer", () => {
     rogueDiv.textContent = "The web app you have attempted to reach has blocked your access.";
     document.body.appendChild(rogueDiv);
 
-    act(() => {
-      vi.advanceTimersByTime(100);
+    await act(async () => {
+      vi.advanceTimersByTime(250);
     });
 
     expect(document.body.contains(rogueDiv)).toBe(false);

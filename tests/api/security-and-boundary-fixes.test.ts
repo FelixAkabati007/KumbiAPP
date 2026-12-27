@@ -295,8 +295,8 @@ describe("security, boundary, and backend recommendation fixes", () => {
     await GET(new Request("http://localhost/api/finance/pnl"));
     const secondDelta = mockQuery.mock.calls.length - firstCallCount;
 
-    // Second GET runs only the 3 read queries (departments, exceptions, complimentary) without repeating the 2 backfill writes
-    expect(secondDelta).toBe(3);
+    // Second GET runs only the 4 read queries (departments, exceptions, complimentary, unpaid liabilities) without repeating the 2 backfill writes
+    expect(secondDelta).toBe(4);
   });
 
   it("returns 503 database_unavailable on forgot-password and reset-password when database is unreachable", async () => {

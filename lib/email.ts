@@ -15,6 +15,11 @@ const SMTP_PASS = process.env.SMTP_PASS;
 const EMAIL_ENABLED =
   (process.env.EMAIL_ENABLED || "false").toLowerCase() === "true";
 
+export function isEmailDeliveryConfigured(): boolean {
+  if (!EMAIL_ENABLED) return true;
+  return Boolean(RESEND_API_KEY);
+}
+
 export async function sendEmail({ to, subject, text, html }: SendEmailParams) {
   if (!EMAIL_ENABLED) {
     const preview = { to, subject, text, html };

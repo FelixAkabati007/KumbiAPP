@@ -1063,10 +1063,6 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/performance": [...ALL_USER_ROLES],
   "/api/notifications": [...ALL_USER_ROLES],
   "/api/print": rolesWithAnySection("pos", "receipt"),
-  "/api/init-db": ["admin"],
-  "/api/setup-db": ["admin"],
-  "/api/test-db": ["admin"],
-  "/api/dev": ["admin"],
 };
 
 export function getProtectedPageAllowedRoles(pathname: string): UserRole[] | null {

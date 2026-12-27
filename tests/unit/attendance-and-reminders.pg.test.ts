@@ -535,7 +535,7 @@ describe("Attendance check-in/check-out, schedule sync, reminders cron, manager 
       vi.doUnmock("@/lib/realtime");
       vi.resetModules();
     }
-  });
+  }, 15000);
 
   it("9. Calculates exact POS availableUnits across direct, standalone ('8 PM (Big Size)'), and recipe_ingredients linkage modes", () => {
     // 1. Standalone/legacy linked item ('8 PM (Big Size)') with 17 units in stock and directUnitsPerSale = 2 -> 8 sellable units

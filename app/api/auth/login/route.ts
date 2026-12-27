@@ -19,6 +19,30 @@ function isBcryptHash(value: unknown): value is string {
   return typeof value === "string" && /^\$2[aby]\$\d{2}\$.{20,}$/.test(value);
 }
 
+/**
+ * Default hardcoded role accounts are intended for non-production setups and
+ * explicit emergency recovery (ALLOW_DEFAULT_ROLE_FALLBACK=true). In normal
+ * production operation, missing/deleted accounts must never be silently recreated.
+ */
+function allowDefaultRoleFallback(): boolean {
+  return (
+    process.env.NODE_ENV !== "production" ||
+    process.env.ALLOW_DEFAULT_ROLE_FALLBACK === "true"
+  );
+}
+
+async function isDeletedStaffAccount(email: string): Promise<boolean> {
+  try {
+    const res = await query(
+      `SELECT 1 FROM deleted_staff_accounts WHERE LOWER(email) = LOWER($1) LIMIT 1`,
+      [email],
+    );
+    return Boolean(res && Array.isArray(res.rows) && res.rows.length > 0);
+  } catch {
+    return false;
+  }
+}
+
 async function provisionDefaultAccountInDb(
   spec: DefaultAccountSpec,
   plainPassword: string,
@@ -133,9 +157,12 @@ export async function POST(req: Request) {
       );
     }
 
-    const defaultAccount = findDefaultAccountByEmail(cleanEmail);
+    const allowDefaultFallback = allowDefaultRoleFallback();
+    const defaultAccount = allowDefaultFallback ? findDefaultAccountByEmail(cleanEmail) : null;
     const isDefaultPasswordMatch =
-      defaultAccount !== null && matchesDefaultAccountPassword(defaultAccount, password);
+      allowDefaultFallback &&
+      defaultAccount !== null &&
+      matchesDefaultAccountPassword(defaultAccount, password);
 
     let result: { rows: Array<Record<string, unknown>> } = { rows: [] };
     try {
@@ -161,12 +188,12 @@ export async function POST(req: Request) {
         result = dbRes;
       }
     } catch (dbErr) {
-      // If DB is temporarily unavailable or over quota:
-      // 1) Allow canonical default role accounts with valid password to sign in
+      // If DB is temporarily unavailable or over quota and default role fallback is enabled:
+      // 1) Allow non-deleted canonical default role accounts with valid password to sign in
       // 2) Return 401 Invalid credentials if a default role email was entered with a wrong password
-      if (isDefaultPasswordMatch) {
+      if (allowDefaultFallback && isDefaultPasswordMatch && !(await isDeletedStaffAccount(cleanEmail))) {
         // Proceed to provisionDefaultAccountInDb fallback below
-      } else if (defaultAccount && checkUnavailableError(dbErr)) {
+      } else if (allowDefaultFallback && defaultAccount && checkUnavailableError(dbErr)) {
         return NextResponse.json(
           {
             success: false,
@@ -182,7 +209,12 @@ export async function POST(req: Request) {
 
     // If not found in users, check if it's a canonical default account or an orphaned staff_profiles account
     if (result.rows.length === 0) {
-      if (defaultAccount && isDefaultPasswordMatch) {
+      if (
+        allowDefaultFallback &&
+        defaultAccount &&
+        isDefaultPasswordMatch &&
+        !(await isDeletedStaffAccount(cleanEmail))
+      ) {
         const provisionedUser = await provisionDefaultAccountInDb(defaultAccount, password);
         const token = signToken({
           id: provisionedUser.id,
@@ -304,6 +336,7 @@ export async function POST(req: Request) {
     let emailVerified = Boolean(user.email_verified);
     if (
       !isValid &&
+      allowDefaultFallback &&
       isDefaultPasswordMatch &&
       !isBcryptHash(user.password_hash) &&
       !isBcryptHash(user.staff_password_hash)

@@ -1,4 +1,5 @@
 import { query } from "./db";
+import { isDatabaseUnavailableError } from "./db/errors";
 
 /**
  * Records a signup attempt for rate limiting purposes.
@@ -22,7 +23,8 @@ export async function recordAndCheckLoginAttempt(
   email: string | null,
   ip: string | null,
   windowMinutes = 10,
-  maxAttempts = 15
+  maxAttempts = 15,
+  options?: { rethrowUnavailable?: boolean }
 ): Promise<boolean> {
   if (!email && !ip) return false;
 
@@ -42,6 +44,9 @@ export async function recordAndCheckLoginAttempt(
     );
     return Number(res.rows[0]?.count || "0") >= maxAttempts;
   } catch (err) {
+    if (options?.rethrowUnavailable && isDatabaseUnavailableError(err)) {
+      throw err;
+    }
     console.warn("Login rate limit check failed", err);
     return false;
   }

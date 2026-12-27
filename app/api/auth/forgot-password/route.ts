@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getDatabaseUnavailablePayload } from "@/lib/db/errors";
-import { buildPasswordResetEmail, sendEmail } from "@/lib/email";
+import { buildPasswordResetEmail, isEmailDeliveryConfigured, sendEmail } from "@/lib/email";
+import { recordAndCheckLoginAttempt } from "@/lib/rate-limit";
 import crypto from "crypto";
 import env from "@/lib/env";
 
@@ -13,6 +14,32 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { success: false, error: "Email is required" },
         { status: 400 }
+      );
+    }
+
+    if (!isEmailDeliveryConfigured()) {
+      return NextResponse.json(
+        { success: false, error: "Password reset email delivery is not configured" },
+        { status: 503 },
+      );
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const ip =
+      (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() ||
+      req.headers.get("x-real-ip") ||
+      null;
+    const limited = await recordAndCheckLoginAttempt(cleanEmail, ip, 60, 8, {
+      rethrowUnavailable: true,
+    });
+    if (limited) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Too many password reset requests. Please try again later.",
+          code: "rate_limited",
+        },
+        { status: 429 },
       );
     }
 
