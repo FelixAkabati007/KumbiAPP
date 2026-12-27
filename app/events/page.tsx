@@ -410,13 +410,13 @@ function EventsWorkspace() {
   return (
     <main className="flex min-h-screen flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
       {/* Sticky Top Navbar with Application Logo */}
-      <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:min-h-16 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="sticky top-0 z-30 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <Button
             asChild
             variant="outline"
             size="icon"
-            className="shrink-0 rounded-full border-orange-200 hover:bg-orange-100 dark:border-orange-700 dark:hover:bg-orange-900/30"
+            className="shrink-0 h-10 w-10 rounded-full border-orange-200 hover:bg-orange-100 dark:border-orange-700 dark:hover:bg-orange-900/30"
           >
             <Link href="/" aria-label="Back to dashboard">
               <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
@@ -424,15 +424,15 @@ function EventsWorkspace() {
           </Button>
           <LogoDisplay size="sm" />
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
+            <p className="hidden sm:block truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
               Banquet &amp; Conference Management
             </p>
-            <h1 className="truncate text-lg font-bold tracking-tight sm:text-2xl">
+            <h1 className="truncate text-base sm:text-xl md:text-2xl font-bold tracking-tight">
               Event Organization
             </h1>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <PropertyClock compact />
           <Button
             variant="outline"

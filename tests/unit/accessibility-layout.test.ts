@@ -1,0 +1,49 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+const read = (rel: string) => readFileSync(path.join(process.cwd(), rel), "utf8");
+
+describe("UI responsiveness, low-vision typography, and runtime performance guards", () => {
+  it("loads Atkinson Hyperlegible and enables accessible mobile zoom in app/layout.tsx", () => {
+    const layout = read("app/layout.tsx");
+    expect(layout).toContain("Atkinson_Hyperlegible");
+    expect(layout).toContain("--font-sans");
+    expect(layout).toContain("userScalable: true");
+    expect(layout).not.toContain("userScalable: false");
+    expect(layout).toContain("kumbi_text_scale");
+  });
+
+  it("wires accessible text scaling and sticky-safe overflow-x: clip in app/globals.css", () => {
+    const css = read("app/globals.css");
+    expect(css).toContain('html[data-text-scale="lg"]');
+    expect(css).toContain('html[data-text-scale="xl"]');
+    expect(css).toContain("overflow-x: clip;");
+    expect(css).toContain(".workspace-navbar");
+    expect(css).toContain(".workspace-page-container");
+  });
+
+  it("provides a persisted text-size selector inside UserNav", () => {
+    const userNav = read("components/user-nav.tsx");
+    expect(userNav).toContain("TEXT_SCALE_OPTIONS");
+    expect(userNav).toContain("kumbi_text_scale");
+    expect(userNav).toContain("Readable text size");
+  });
+
+  it("avoids whole-tree MutationObserver DOM scans and per-route theme refetches", () => {
+    const sanitizer = read("components/dom-sanitizer.tsx");
+    expect(sanitizer).toContain("subtree: false");
+    expect(sanitizer).not.toContain("createTreeWalker");
+
+    const themeCtrl = read("components/theme/theme-controller.tsx");
+    expect(themeCtrl).toContain("[isMounted, userId, setTheme]");
+    expect(themeCtrl).not.toContain("[isMounted, userId, pathname, setTheme]");
+  });
+
+  it("isolates 1-second PropertyClock ticks from DashboardContent in app/page.tsx", () => {
+    const dash = read("app/page.tsx");
+    expect(dash).toContain("function LiveAttendanceShiftStatus");
+    expect(dash).not.toContain("const [attendanceLoaded, setAttendanceLoaded] = useState(false);\n  const { currentTime } = usePropertyTime();");
+    expect(dash).not.toContain("md:hover:scale-105");
+  });
+});

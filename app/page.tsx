@@ -265,6 +265,33 @@ function LaunchPendingIndicator({ children }: { children: ReactNode }) {
   );
 }
 
+function LiveAttendanceShiftStatus({
+  startTime,
+  endTime,
+  checkedInAt,
+  checkedOutAt,
+}: {
+  startTime: string;
+  endTime: string;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
+}) {
+  const { currentTime } = usePropertyTime();
+  const liveShift = computeLiveShiftStatus({
+    currentTime,
+    startTime,
+    endTime,
+    checkedInAt,
+    checkedOutAt,
+  });
+  if (!liveShift) return null;
+  return (
+    <p className="mt-0.5 font-medium text-emerald-800 dark:text-emerald-300">
+      {liveShift.label}
+    </p>
+  );
+}
+
 function DashboardLaunchButton({ href, children }: { href: string; children: ReactNode }) {
   return (
     <Link
@@ -356,7 +383,6 @@ function DashboardContent() {
     }>
   >([]);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
-  const { currentTime } = usePropertyTime();
 
   // Fullscreen helpers (vendor-prefixed support without `any`)
   type FullscreenElement = HTMLElement & {
@@ -694,27 +720,27 @@ function DashboardContent() {
       className="flex h-screen max-h-screen w-full flex-col overflow-hidden bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950"
     >
       <header className="shrink-0 sticky top-0 z-50 w-full min-w-0 border-b border-orange-200/80 bg-gradient-to-r from-orange-50/95 via-amber-50/95 to-yellow-50/95 backdrop-blur-md shadow-sm dark:border-orange-700/80 dark:from-orange-950/95 dark:via-amber-950/95 dark:to-yellow-950/95">
-        <div className="w-full max-w-[1920px] mx-auto flex h-14 sm:h-16 xl:h-[4.25rem] min-w-0 items-center justify-between gap-2 sm:gap-3 md:gap-4 px-2 sm:px-4 md:px-6 2xl:px-8">
+        <div className="w-full max-w-[1920px] mx-auto flex min-h-14 sm:min-h-16 xl:min-h-[4.25rem] min-w-0 flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 md:gap-4 px-2.5 sm:px-4 md:px-6 2xl:px-8 py-1.5 sm:py-0">
           {/* Left Cluster: Brand Identity + Split Workspaces + Quick Workstations */}
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3 lg:gap-3.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3 lg:gap-3.5">
             <Link
               href="/"
-              className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 hover:opacity-90 transition-opacity"
+              className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 hover:opacity-90 transition-opacity"
             >
               <LogoDisplay size="sm" />
-              <Utensils className="h-5 w-5 sm:h-6 sm:w-6 text-orange-600 dark:text-orange-400 shrink-0" />
+              <Utensils className="h-5 w-5 sm:h-6 sm:w-6 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
               <div className="flex flex-col min-w-0">
                 <span className="inline-block min-w-0 truncate font-bold text-sm sm:text-base lg:text-lg text-gray-800 dark:text-gray-200 leading-tight">
                   {/* Suppress hydration warnings for text that can differ between SSR default and client-saved settings */}
                   <span className="sm:hidden">KHRMS</span>
                   <span
-                    className="hidden min-w-0 truncate sm:inline max-w-[10rem] md:max-w-[14rem] lg:max-w-[18rem] xl:max-w-[24rem]"
+                    className="hidden min-w-0 truncate sm:inline max-w-[11rem] md:max-w-[15rem] lg:max-w-[19rem] xl:max-w-[26rem]"
                     suppressHydrationWarning
                   >
                     {settings.account.restaurantName}
                   </span>
                 </span>
-                <span className="hidden xl:inline-block text-[10px] text-orange-600/80 dark:text-orange-400/80 font-medium tracking-wide">
+                <span className="hidden lg:inline-block text-xs text-orange-700/85 dark:text-orange-300/85 font-medium tracking-wide truncate">
                   Hospitality &amp; Restaurant ERP
                 </span>
               </div>
@@ -724,10 +750,10 @@ function DashboardContent() {
           {/* Right Cluster: Search + Utilities + User Identity & Avatar */}
           <nav
             aria-label="Dashboard actions"
-            className="flex shrink-0 items-center gap-1.5 sm:gap-2 md:gap-2.5"
+            className="flex shrink-0 items-center gap-1 sm:gap-2 md:gap-2.5"
           >
-            {/* Global Search: Icon on mobile, proportional input on larger screens */}
-            <div className="shrink-0 w-9 sm:w-32 md:w-40 lg:w-48 xl:w-60 2xl:w-72">
+            {/* Global Search: Icon button on mobile, proportional input on larger screens */}
+            <div className="shrink-0 w-10 sm:w-36 md:w-44 lg:w-52 xl:w-64 2xl:w-72">
               <GlobalSearch role={user?.role} />
             </div>
 
@@ -746,7 +772,7 @@ function DashboardContent() {
                 size="sm"
                 aria-label="Settings"
                 title="Settings"
-                className="h-9 w-9 xl:h-10 xl:w-10 p-0 rounded-xl border-orange-200 bg-orange-50/50 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/20 dark:text-orange-300 dark:hover:bg-orange-900/40"
+                className="h-10 w-10 p-0 rounded-xl border-orange-200 bg-orange-50/50 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/20 dark:text-orange-300 dark:hover:bg-orange-900/40"
               >
                 <Settings className="h-4 w-4" />
               </Button>
@@ -759,7 +785,7 @@ function DashboardContent() {
               aria-label={isFullscreen ? "Minimize" : "Maximize"}
               title={isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
               onClick={handleToggleFullscreen}
-              className="hidden xl:inline-flex h-9 w-9 xl:h-10 xl:w-10 p-0 rounded-xl border-orange-200 bg-orange-50/50 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/20 dark:text-orange-300 dark:hover:bg-orange-900/40"
+              className="hidden xl:inline-flex h-10 w-10 p-0 rounded-xl border-orange-200 bg-orange-50/50 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/20 dark:text-orange-300 dark:hover:bg-orange-900/40"
             >
               {isFullscreen ? (
                 <Minimize2 className="h-4 w-4" />
@@ -770,7 +796,7 @@ function DashboardContent() {
 
             {/* Notification Bell (always visible) */}
             <div
-              className="flex h-9 w-9 xl:h-10 xl:w-10 shrink-0 items-center justify-center rounded-xl border border-orange-200 bg-background/90 shadow-sm dark:border-orange-700"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-200 bg-background/90 shadow-sm dark:border-orange-700"
               title="Notifications"
             >
               <NotificationBell />
@@ -778,11 +804,11 @@ function DashboardContent() {
 
             {/* User Profile Info + Avatar dropdown (always visible) */}
             <div className="flex shrink-0 items-center gap-2 pl-0.5 sm:pl-1">
-              <div className="hidden xl:flex flex-col items-end text-right min-w-0">
-                <span className="truncate text-xs font-semibold leading-tight text-gray-800 dark:text-gray-200 max-w-[8rem] 2xl:max-w-[12rem]">
+              <div className="hidden lg:flex flex-col items-end text-right min-w-0">
+                <span className="truncate text-xs sm:text-sm font-semibold leading-tight text-gray-800 dark:text-gray-200 max-w-[8rem] xl:max-w-[11rem] 2xl:max-w-[13rem]">
                   {user.name}
                 </span>
-                <span className="truncate text-[10px] font-medium text-orange-600 dark:text-orange-400">
+                <span className="truncate text-xs font-medium text-orange-700 dark:text-orange-300">
                   {getRoleDisplayName(user.role)}
                 </span>
               </div>
@@ -792,7 +818,8 @@ function DashboardContent() {
         </div>
       </header>
 
-      <main className="flex-1 min-h-0 overflow-y-auto space-y-5 p-3 pt-4 sm:p-4 md:p-8 md:pt-6">
+      <main className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3 pt-4 sm:p-4 md:p-6 lg:p-8 lg:pt-6">
+        <div className="workspace-page-container space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-sm font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
@@ -1028,7 +1055,7 @@ function DashboardContent() {
               <Card
                 data-dashboard-category="all"
                 data-attendance-card="true"
-                className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
               >
                 <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                 <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1048,27 +1075,20 @@ function DashboardContent() {
                       </span>
                     )}
                   </div>
-                  {roleSchedule ? (() => {
-                    const liveShift = computeLiveShiftStatus({
-                      currentTime,
-                      startTime: roleSchedule.start_time,
-                      endTime: roleSchedule.end_time,
-                      checkedInAt: attendanceRecord?.check_in_at,
-                      checkedOutAt: attendanceRecord?.check_out_at,
-                    });
-                    return (
-                      <div className="mt-2 rounded-xl border border-orange-200/80 bg-orange-50/70 p-2.5 text-xs dark:border-orange-800/50 dark:bg-orange-950/30">
+                  {roleSchedule ? (
+                      <div className="mt-2 rounded-xl border border-orange-200/80 bg-orange-50/70 p-2.5 text-xs sm:text-sm dark:border-orange-800/50 dark:bg-orange-950/30">
                         <p className="font-semibold text-orange-950 dark:text-orange-100">
                           {roleSchedule.schedule_name} ({roleSchedule.job_classification})
                         </p>
                         <p className="mt-0.5 text-orange-900/90 dark:text-orange-200/90">
                           Reporting: {formatScheduleTime12h(roleSchedule.start_time)} – {formatScheduleTime12h(roleSchedule.end_time)} · {PROPERTY_TIME_ZONE}
                         </p>
-                        {liveShift && (
-                          <p className="mt-0.5 font-medium text-emerald-800 dark:text-emerald-300">
-                            {liveShift.label}
-                          </p>
-                        )}
+                        <LiveAttendanceShiftStatus
+                          startTime={roleSchedule.start_time}
+                          endTime={roleSchedule.end_time}
+                          checkedInAt={attendanceRecord?.check_in_at}
+                          checkedOutAt={attendanceRecord?.check_out_at}
+                        />
                         {attendanceRecord?.check_in_at && (
                           <p className="mt-0.5 text-muted-foreground">
                             Checked in: {formatPropertyTime(attendanceRecord.check_in_at)}
@@ -1078,8 +1098,7 @@ function DashboardContent() {
                           </p>
                         )}
                       </div>
-                    );
-                  })() : roleScheduleSummary ? (
+                  ) : roleScheduleSummary ? (
                     <div className="mt-2 rounded-xl border border-orange-200/80 bg-orange-50/70 p-2.5 text-xs dark:border-orange-800/50 dark:bg-orange-950/30">
                       <p className="font-semibold text-orange-950 dark:text-orange-100">
                         {roleScheduleSummary.label} · {roleScheduleSummary.department}
@@ -1159,7 +1178,7 @@ function DashboardContent() {
                   {dashboardAccess.reservations && (
                     <Card
                       data-dashboard-category="hotel"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1186,7 +1205,7 @@ function DashboardContent() {
                   {dashboardAccess.rooms && (
                     <Card
                       data-dashboard-category="hotel"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1215,7 +1234,7 @@ function DashboardContent() {
                   {(dashboardAccess.housekeeping || isHousekeeping) && (
                     <Card
                       data-dashboard-category="hotel"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1242,7 +1261,7 @@ function DashboardContent() {
                   {dashboardAccess.checkIn && (
                     <Card
                       data-dashboard-category="hotel"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1269,7 +1288,7 @@ function DashboardContent() {
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1311,7 +1330,7 @@ function DashboardContent() {
                   {dashboardAccess.pos && (
                     <Card
                       data-dashboard-category="restaurant"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1336,7 +1355,7 @@ function DashboardContent() {
                   {dashboardAccess.kitchen && (
                     <Card
                       data-dashboard-category="restaurant"
-                      className={`hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card ${
+                      className={`hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card ${
                         !toggles.kitchen_display ? "opacity-75 grayscale-[25%]" : ""
                       }`}
                     >
@@ -1401,7 +1420,7 @@ function DashboardContent() {
                   {dashboardAccess.orderBoard && (
                     <Card
                       data-dashboard-category="restaurant"
-                      className={`hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card ${
+                      className={`hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card ${
                         !toggles.order_board ? "opacity-75 grayscale-[25%]" : ""
                       }`}
                     >
@@ -1464,7 +1483,7 @@ function DashboardContent() {
                   {(dashboardAccess.menu || canAccessRecipes) && (
                     <Card
                       data-dashboard-category="restaurant"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1493,7 +1512,7 @@ function DashboardContent() {
                   {dashboardAccess.inventory && (
                     <Card
                       data-dashboard-category="restaurant"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1518,7 +1537,7 @@ function DashboardContent() {
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1560,7 +1579,7 @@ function DashboardContent() {
                   {dashboardAccess.finance && (
                     <Card
                       data-dashboard-category="finance"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1592,7 +1611,7 @@ function DashboardContent() {
                   {dashboardAccess.reports && (
                     <Card
                       data-dashboard-category="finance"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1617,7 +1636,7 @@ function DashboardContent() {
                   {dashboardAccess.refunds && (
                     <Card
                       data-dashboard-category="finance"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1642,7 +1661,7 @@ function DashboardContent() {
                   {dashboardAccess.payments && (
                     <Card
                       data-dashboard-category="finance"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1667,7 +1686,7 @@ function DashboardContent() {
                   {dashboardAccess.receipt && (
                     <Card
                       data-dashboard-category="finance"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1723,7 +1742,7 @@ function DashboardContent() {
                   {dashboardAccess.finance && (
                     <Card
                       data-dashboard-category="finance"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1748,7 +1767,7 @@ function DashboardContent() {
                   {["admin", "manager", "finance"].includes(userRole) && (
                     <Card
                       data-dashboard-category="finance"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -1773,7 +1792,7 @@ function DashboardContent() {
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1815,7 +1834,7 @@ function DashboardContent() {
                   {dashboardAccess.events && (
                     <Card
                       data-dashboard-category="events"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1841,7 +1860,7 @@ function DashboardContent() {
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1883,7 +1902,7 @@ function DashboardContent() {
                   {dashboardAccess.gym && (
                     <Card
                       data-dashboard-category="gym"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1910,7 +1929,7 @@ function DashboardContent() {
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1952,7 +1971,7 @@ function DashboardContent() {
                   {dashboardAccess.operations && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -1980,7 +1999,7 @@ function DashboardContent() {
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -2022,7 +2041,7 @@ function DashboardContent() {
                   {(dashboardAccess.system || userRole === "manager") && (
                     <Card
                       data-dashboard-category="administration"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -2047,7 +2066,7 @@ function DashboardContent() {
                   {["admin", "manager"].includes(userRole) && (
                     <Card
                       data-dashboard-category="administration"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -2074,7 +2093,7 @@ function DashboardContent() {
                   {userRole === "admin" && (
                     <Card
                       data-dashboard-category="administration"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -2099,7 +2118,7 @@ function DashboardContent() {
                   {["admin", "manager", "hotelManager", "restaurantManager", "finance", "operationsManager"].includes(userRole) && (
                     <Card
                       data-dashboard-category="administration"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -2124,7 +2143,7 @@ function DashboardContent() {
                   {(dashboardAccess.system || ["admin", "manager"].includes(userRole)) && (
                     <Card
                       data-dashboard-category="administration"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -2149,7 +2168,7 @@ function DashboardContent() {
                   {["admin", "manager", "hotelManager", "restaurantManager", "finance", "operationsManager"].includes(userRole) && (
                     <Card
                       data-dashboard-category="administration"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
                       <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 relative z-10">
@@ -2174,7 +2193,7 @@ function DashboardContent() {
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
                     <Card
                       data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl md:hover:scale-105 relative overflow-hidden dashboard-launcher-card"
+                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
                     >
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
                       <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
@@ -2293,6 +2312,7 @@ function DashboardContent() {
             </Card>
           </div>
         )}
+        </div>
       </main>
     </div>
   );

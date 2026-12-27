@@ -1217,8 +1217,8 @@ function InventoryContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-[#fffbf5] dark:bg-[#121212] bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 relative z-0">
-      <header className="sticky top-0 z-10 border-b border-orange-200 bg-white px-3 py-2 dark:border-orange-700 dark:bg-gray-900 sm:px-4 md:px-6">
-        <div className="flex min-h-10 min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+      <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:min-h-16 sm:px-4 md:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             href="/"
             aria-label="Back to dashboard"
@@ -1228,13 +1228,13 @@ function InventoryContent() {
           </Link>
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <LogoDisplay size="sm" />
-            <Package className="h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400" />
-            <h1 className="min-w-0 truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">
+            <Package className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+            <h1 className="min-w-0 truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg md:text-xl">
               Inventory Management
             </h1>
           </div>
         </div>
-        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+        <div className="flex min-w-0 flex-1 sm:flex-initial flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <PropertyClock compact />
           {canAccessPageRoute(user?.role, "/menu") && (
             <Button

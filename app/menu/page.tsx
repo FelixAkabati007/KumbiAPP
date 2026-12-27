@@ -625,22 +625,24 @@ function MenuContent() {
   return (
     <div className="flex h-dvh max-h-dvh w-full flex-col overflow-hidden bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
       {/* Header */}
-      <header className="shrink-0 z-10 flex min-h-16 flex-wrap items-center gap-3 border-b bg-white/80 px-3 py-3 backdrop-blur-md dark:bg-gray-900/80 sm:px-4 md:flex-nowrap md:px-6 border-orange-200 dark:border-orange-700">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => router.push("/")}
-          className="h-10 w-10 p-0"
-          aria-label="Back to dashboard"
-        >
-          <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
-        </Button>
-        <LogoDisplay size="sm" />
-        <UtensilsCrossed className="h-6 w-6 text-orange-600 dark:text-orange-400" />
-        <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
-          Menu Management
-        </h1>
-        <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+      <header className="sticky top-0 shrink-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b bg-white/90 px-3 py-2 backdrop-blur-md dark:bg-gray-900/90 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => router.push("/")}
+            className="h-10 w-10 shrink-0 p-0 rounded-xl"
+            aria-label="Back to dashboard"
+          >
+            <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+          </Button>
+          <LogoDisplay size="sm" />
+          <UtensilsCrossed className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+          <h1 className="min-w-0 truncate text-base sm:text-lg md:text-xl font-semibold text-gray-800 dark:text-gray-200">
+            Menu Management
+          </h1>
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <PropertyClock compact />
           {canAccessPageRoute(user?.role, "/inventory") && (
             <Button

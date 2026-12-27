@@ -516,26 +516,26 @@ function HousekeepingPage() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:min-h-16 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="sticky top-0 z-30 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <Button
             onClick={() => router.back()}
             variant="outline"
             size="icon"
             aria-label="Back to dashboard"
-            className="shrink-0 rounded-full border-orange-200 dark:border-orange-700 hover:bg-orange-100 dark:hover:bg-orange-900/30"
+            className="shrink-0 h-10 w-10 rounded-full border-orange-200 dark:border-orange-700 hover:bg-orange-100 dark:hover:bg-orange-900/30"
           >
             <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
           </Button>
           <LogoDisplay size="sm" />
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
+            <p className="hidden sm:block truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
               Hotel Operations
             </p>
-            <h2 className="truncate text-lg font-bold tracking-tight sm:text-2xl">Housekeeping</h2>
+            <h2 className="truncate text-base sm:text-xl md:text-2xl font-bold tracking-tight">Housekeeping</h2>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <Button asChild variant="outline" size="sm" className="rounded-full border-orange-200 dark:border-orange-700 text-xs">
             <Link href="/hotels/rooms">
               <Home className="mr-1.5 h-3.5 w-3.5 text-orange-600" />
@@ -547,7 +547,7 @@ function HousekeepingPage() {
         </div>
       </header>
 
-      <div className="min-w-0 flex-1 space-y-4 overflow-x-hidden p-3 pt-4 sm:p-4 md:p-8 md:pt-6">
+      <div className="workspace-page-container min-w-0 flex-1 space-y-4 overflow-x-clip p-3 pt-4 sm:p-4 md:p-8 md:pt-6">
 
       {!advancedMode && <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4 text-sm text-orange-900">Simplified housekeeping operations active. Staff can mark room tasks done directly without logging supplies. Switch to Advanced Housekeeping in Settings → Operations when supply deduction is required.</div>}
       {advancedMode && <div className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">Advanced housekeeping operations active: staff must deduct room supplies used before marking a task done.</div>}

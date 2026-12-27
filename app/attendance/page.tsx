@@ -437,23 +437,24 @@ export default function AttendancePage() {
   });
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-white/80 px-3 py-3 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/80 sm:px-4 md:px-6">
-        <div className="flex items-center gap-2 sm:gap-3">
+    <main className="min-h-screen overflow-x-clip bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
+      <header className="sticky top-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2.5 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-4 md:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             href="/"
+            aria-label="Back to dashboard"
             className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-orange-200 bg-white/80 px-3 py-2 text-sm font-semibold text-foreground transition hover:bg-orange-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 dark:border-orange-700 dark:bg-gray-800/80"
           >
             <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-            Back to dashboard
+            <span className="hidden sm:inline">Back to dashboard</span>
           </Link>
           <LogoDisplay size="sm" />
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-            <span className="text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">Workforce Register</span>
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldCheck className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" aria-hidden="true" />
+            <span className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">Workforce Register</span>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {manager && (
             <Link
               href="/attendance/reports"

@@ -331,44 +331,47 @@ function RefundsPageContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-10 flex h-16 items-center gap-2 sm:gap-4 border-b bg-white/80 dark:bg-gray-900/80 backdrop-blur-md px-2 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <LogoDisplay size="md" />
+      <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center justify-between gap-2 sm:gap-4 border-b bg-white/90 dark:bg-gray-900/90 backdrop-blur-md px-3 py-2 sm:min-h-16 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             href="/"
-            className="flex items-center gap-1 sm:gap-2 hover:opacity-80 transition-opacity"
+            aria-label="Back to dashboard"
+            className="flex min-w-0 items-center gap-2 hover:opacity-80 transition-opacity"
           >
-            <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0 text-orange-600 dark:text-orange-400" />
-            <DollarSign className="h-4 w-4 sm:h-6 sm:w-6 flex-shrink-0 text-orange-600 dark:text-orange-400" />
-            <h1 className="text-sm sm:text-lg font-semibold truncate max-w-[140px] sm:max-w-none text-gray-800 dark:text-gray-200">
+            <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
+            <LogoDisplay size="sm" />
+            <DollarSign className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+            <h1 className="text-base sm:text-lg md:text-xl font-semibold truncate text-gray-800 dark:text-gray-200">
               Refund Management
             </h1>
           </Link>
         </div>
 
-        <div className="ml-auto flex items-center gap-1 sm:gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
           <Button
             variant="outline"
+            size="sm"
             onClick={handleRefresh}
             disabled={isLoading}
             aria-label="Refresh refund list"
             aria-busy={isLoading}
-            className="hidden sm:flex bg-white/50 dark:bg-gray-800/50 border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 transition-all duration-200"
+            className="h-10 px-2.5 sm:px-3.5 bg-white/70 dark:bg-gray-800/70 border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 transition-all duration-200"
           >
             {isLoading ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin sm:mr-2" />
             ) : (
-              <RefreshCw className="mr-2 h-4 w-4" />
+              <RefreshCw className="h-4 w-4 sm:mr-2" />
             )}
-            Refresh
+            <span className="hidden sm:inline">Refresh</span>
           </Button>
           <Button
             onClick={() => setRefundDialogOpen(true)}
             size="sm"
-            className="bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg relative overflow-hidden"
+            aria-label="New Refund"
+            className="h-10 px-3 sm:px-4 bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg relative overflow-hidden"
           >
-            <Plus className="mr-2 h-4 w-4" />
-            <span className="hidden sm:inline">New Refund</span>
+            <Plus className="h-4 w-4 sm:mr-2" />
+            <span className="hidden xs:inline sm:inline">New Refund</span>
           </Button>
         </div>
       </header>

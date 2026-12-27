@@ -12,8 +12,30 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Settings, User as UserIcon, LogOut } from "lucide-react";
+import { Settings, User as UserIcon, LogOut, Type } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+
+type TextScale = "normal" | "lg" | "xl";
+
+const TEXT_SCALE_OPTIONS: Array<{ value: TextScale; label: string; hint: string }> = [
+  { value: "normal", label: "Standard", hint: "100%" },
+  { value: "lg", label: "Large", hint: "112%" },
+  { value: "xl", label: "Extra Large", hint: "125%" },
+];
+
+function applyTextScalePreference(scale: TextScale) {
+  if (typeof document === "undefined") return;
+  if (scale === "normal") {
+    document.documentElement.removeAttribute("data-text-scale");
+  } else {
+    document.documentElement.setAttribute("data-text-scale", scale);
+  }
+  try {
+    localStorage.setItem("kumbi_text_scale", scale);
+  } catch {
+    // ignore storage restriction
+  }
+}
 
 function getInitials(nameOrEmail?: string | null) {
   if (!nameOrEmail) return "UA";
@@ -26,6 +48,24 @@ function getInitials(nameOrEmail?: string | null) {
 export function UserNav() {
   const { user, logout } = useAuth();
   const [avatarSrc, setAvatarSrc] = useState<string>("");
+  const [textScale, setTextScale] = useState<TextScale>("normal");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("kumbi_text_scale");
+      if (saved === "lg" || saved === "xl") {
+        setTextScale(saved);
+        applyTextScalePreference(saved);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleSelectTextScale = (scale: TextScale) => {
+    setTextScale(scale);
+    applyTextScalePreference(scale);
+  };
 
   const storageKey = useMemo(
     () => (user?.id ? `user_avatar_${user.id}` : "user_avatar_anonymous"),
@@ -98,6 +138,35 @@ export function UserNav() {
             </span>
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <div className="px-2 py-1.5" role="group" aria-label="Readable text size">
+          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+            <Type className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Text Size</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {TEXT_SCALE_OPTIONS.map((option) => {
+              const active = textScale === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => handleSelectTextScale(option.value)}
+                  aria-pressed={active}
+                  title={`${option.label} text size (${option.hint})`}
+                  className={
+                    active
+                      ? "min-h-8 rounded-lg bg-orange-600 px-1.5 py-1 text-[11px] font-semibold text-white shadow-sm"
+                      : "min-h-8 rounded-lg border border-border bg-background px-1.5 py-1 text-[11px] font-medium text-foreground hover:bg-muted"
+                  }
+                >
+                  {option.hint}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => logout?.()} aria-label="Sign out">
           <span className="flex items-center gap-2">
             <LogOut className="h-4 w-4" aria-hidden="true" />

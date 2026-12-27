@@ -458,15 +458,15 @@ function ReportsPage() {
   return (
     <RoleGuard section="reports">
       <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-        <header className="sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-2 sm:gap-4 border-b bg-white/80 dark:bg-gray-900/80 backdrop-blur-md px-4 md:px-6 border-orange-200 dark:border-orange-700">
+        <header className="sticky top-0 z-20 flex min-h-14 sm:min-h-16 min-w-0 flex-wrap items-center justify-between gap-2 sm:gap-4 border-b bg-white/90 dark:bg-gray-900/90 backdrop-blur-md px-3 py-2 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
           <Link
             href="/"
-            className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+            className="flex min-w-0 items-center gap-2 hover:opacity-80 transition-opacity"
           >
-            <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+            <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
             <LogoDisplay size="sm" />
-            <BarChart3 className="h-6 w-6 text-orange-600 dark:text-orange-400" />
-            <h1 className="min-w-0 truncate text-base sm:text-lg font-semibold text-gray-800 dark:text-gray-200">
+            <BarChart3 className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+            <h1 className="min-w-0 truncate text-base sm:text-lg md:text-xl font-semibold text-gray-800 dark:text-gray-200">
               Sales Reports
             </h1>
           </Link>
@@ -474,15 +474,16 @@ function ReportsPage() {
             <Button
               onClick={exportData}
               variant="outline"
+              size="sm"
               className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 bg-transparent"
             >
-              <Download className="mr-2 h-4 w-4" />
+              <Download className="mr-1.5 sm:mr-2 h-4 w-4" />
               Export CSV
             </Button>
           </div>
         </header>
 
-        <main className="flex min-w-0 flex-1 flex-col overflow-x-hidden bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 p-3 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 sm:p-4 md:p-6">
+        <main className="workspace-page-container flex min-w-0 flex-1 flex-col overflow-x-clip bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 p-3 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 sm:p-4 md:p-6">
           {data.length === 0 && (
             <Card className="mb-6 rounded-2xl border-orange-200 bg-white/70 dark:border-orange-700 dark:bg-gray-800/70">
               <CardContent className="flex flex-col items-center gap-2 p-6 text-center">

@@ -438,13 +438,13 @@ export default function FinancePage() {
   return (
     <RoleGuard section="finance">
       <main className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-        <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-white/80 px-3 py-3 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/80 sm:px-4 md:px-6">
-          <div className="flex items-center gap-2 sm:gap-3">
+        <header className="sticky top-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2.5 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <Button
               asChild
               variant="outline"
               size="icon"
-              className="shrink-0 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"
+              className="shrink-0 h-10 w-10 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"
               aria-label="Back to dashboard"
             >
               <Link href="/">
@@ -455,16 +455,16 @@ export default function FinancePage() {
               </Link>
             </Button>
             <LogoDisplay size="sm" />
-            <div>
-              <p className="text-xs font-medium text-primary">
+            <div className="min-w-0">
+              <p className="hidden sm:block truncate text-xs font-medium text-primary">
                 Finance workspace
               </p>
-              <h1 className="text-lg font-bold tracking-tight text-balance sm:text-2xl">
+              <h1 className="truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">
                 Reconciliation and cash flow
               </h1>
             </div>
           </div>
-          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
             <Select
               value={datePreset}
               onValueChange={(value) => setDatePreset(value as DatePreset)}

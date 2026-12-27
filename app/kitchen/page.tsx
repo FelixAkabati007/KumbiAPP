@@ -434,19 +434,19 @@ function KitchenContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-10 flex min-h-16 flex-wrap items-center gap-2 border-b bg-white/80 dark:bg-gray-900/80 backdrop-blur-md px-3 py-2 sm:gap-4 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
+      <header className="sticky top-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 border-b bg-white/90 dark:bg-gray-900/90 backdrop-blur-md px-3 py-2 sm:gap-4 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
         <Link
           href="/"
-          className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+          className="flex min-w-0 items-center gap-2 hover:opacity-80 transition-opacity"
         >
-          <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+          <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
           <LogoDisplay size="sm" />
-          <ChefHat className="h-6 w-6 text-orange-600 dark:text-orange-400" />
-          <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
+          <ChefHat className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+          <h1 className="truncate text-base sm:text-lg md:text-xl font-semibold text-gray-800 dark:text-gray-200">
             Kitchen Display
           </h1>
         </Link>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
           <PropertyClock compact />
           {canAccessPageRoute(user?.role, "/order-display") && (
             <Button

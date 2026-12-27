@@ -385,28 +385,28 @@ export default function PaymentsPage() {
   return (
     <RoleGuard section="payments">
       <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-        <header className="static z-10 flex h-16 items-center justify-between gap-4 border-b bg-white/80 dark:bg-gray-900/80 backdrop-blur-md px-4 md:px-6 border-orange-200 dark:border-orange-700">
+        <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center justify-between gap-2 sm:gap-4 border-b bg-white/90 dark:bg-gray-900/90 backdrop-blur-md px-3 py-2 sm:min-h-16 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
           <Link
             href="/"
-            className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+            className="flex min-w-0 items-center gap-2 hover:opacity-80 transition-opacity"
           >
-            <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+            <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
             <LogoDisplay size="sm" />
-            <CreditCard className="h-6 w-6 text-orange-600 dark:text-orange-400" />
-            <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
+            <CreditCard className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+            <h1 className="truncate text-base sm:text-lg md:text-xl font-semibold text-gray-800 dark:text-gray-200">
               Payment Analytics
             </h1>
           </Link>
-          <div className="flex items-center gap-2">
-            <PropertyClock />
+          <div className="flex shrink-0 items-center gap-2">
+            <PropertyClock compact />
           </div>
         </header>
 
-        <main className="flex flex-1 flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 p-4 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 md:p-6">
+        <main className="workspace-page-container flex flex-1 flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 p-3 sm:p-4 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 md:p-6">
           {/* Filters */}
-          <div className="mb-6 flex flex-col sm:flex-row gap-4">
+          <div className="mb-6 flex flex-col sm:flex-row gap-3 sm:gap-4">
             <div className="relative flex-1">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-2.5 top-3 h-4 w-4 text-muted-foreground" />
               <Input
                 type="search"
                 placeholder="Search transactions..."
@@ -416,7 +416,7 @@ export default function PaymentsPage() {
               />
             </div>
             <Select value={dateFilter} onValueChange={setDateFilter}>
-              <SelectTrigger className="w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">
+              <SelectTrigger className="w-full sm:w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">
                 <SelectValue placeholder="Date range" />
               </SelectTrigger>
               <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
@@ -427,7 +427,7 @@ export default function PaymentsPage() {
               </SelectContent>
             </Select>
             <Select value={sourceFilter} onValueChange={setSourceFilter} disabled={isRestaurantScoped}>
-              <SelectTrigger className="w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50"><SelectValue placeholder="Source" /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-48 rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50"><SelectValue placeholder="Source" /></SelectTrigger>
               <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
                 {isRestaurantScoped ? (
                   <SelectItem value="restaurant">Restaurant Sales</SelectItem>

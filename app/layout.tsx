@@ -1,7 +1,16 @@
 import type React from "react";
 import { Suspense } from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Atkinson_Hyperlegible } from "next/font/google";
 import "./globals.css";
+
+const atkinsonHyperlegible = Atkinson_Hyperlegible({
+  subsets: ["latin"],
+  weight: ["400", "700"],
+  variable: "--font-sans",
+  display: "swap",
+  fallback: ["system-ui", "-apple-system", "Segoe UI", "sans-serif"],
+});
 import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeController } from "@/components/theme/theme-controller";
 import { SettingsProvider } from "@/components/settings-provider";
@@ -51,11 +60,11 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport = {
+export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  maximumScale: 5,
+  userScalable: true,
   viewportFit: "cover",
   themeColor: "#f97316",
 };
@@ -66,7 +75,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" translate="no" suppressHydrationWarning className="bg-background" data-app-build={appBuild}>
+    <html
+      lang="en"
+      translate="no"
+      suppressHydrationWarning
+      className={`${atkinsonHyperlegible.variable} bg-background`}
+      data-app-build={appBuild}
+    >
       <head>
         <link rel="icon" href="/favicon.ico" type="image/png" />
         <link rel="apple-touch-icon" href="/favicon.ico" type="image/png" />
@@ -75,12 +90,18 @@ export default function RootLayout({
             __html: `
               (function() {
                 try {
+                  var scale = localStorage.getItem('kumbi_text_scale');
+                  if (scale === 'lg' || scale === 'xl') {
+                    document.documentElement.setAttribute('data-text-scale', scale);
+                  }
                   var purgeForeignNodes = function() {
-                    var el = document.querySelectorAll('h1, h2, h3, p, div, span');
-                    for (var i = 0; i < el.length; i++) {
-                      var txt = el[i].textContent || '';
+                    var children = document.body ? document.body.children : [];
+                    for (var i = 0; i < children.length; i++) {
+                      var node = children[i];
+                      if (node.hasAttribute && node.hasAttribute('data-kumbi-app')) continue;
+                      var txt = node.textContent || '';
                       if (txt.indexOf('blocked your access') !== -1 || txt.indexOf('Error 403 - Forbidden') !== -1) {
-                        el[i].remove();
+                        node.remove();
                       }
                     }
                   };
@@ -95,7 +116,7 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="font-sans antialiased bg-background text-foreground min-h-screen relative" suppressHydrationWarning data-kumbi-app="root">
+      <body className="font-sans antialiased bg-background text-foreground min-h-screen relative text-[15px] sm:text-base leading-relaxed" suppressHydrationWarning data-kumbi-app="root">
         <DomSanitizer />
         <AuthProvider>
           <GlobalErrorHandler />

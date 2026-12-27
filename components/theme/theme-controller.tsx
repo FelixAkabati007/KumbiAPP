@@ -72,7 +72,7 @@ export function ThemeController() {
     return () => {
       cancelled = true;
     };
-  }, [isMounted, userId, pathname, setTheme]);
+  }, [isMounted, userId, setTheme]);
 
   useEffect(() => {
     if (!isMounted) return;

@@ -364,28 +364,29 @@ function SettingsPageContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-10 flex min-w-0 flex-wrap items-center gap-2 border-b bg-white/80 px-2 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/80 sm:h-16 sm:flex-nowrap sm:gap-4 sm:px-4 md:px-6">
+      <header className="sticky top-0 z-20 flex min-w-0 min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 border-b bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:gap-4 sm:px-4 md:px-6">
         {/* Company Logo */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          <LogoDisplay size="md" />
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <LogoDisplay size="sm" />
           <Link
             href="/"
-            className="flex items-center gap-1 sm:gap-2 hover:opacity-80 transition-opacity"
+            className="flex min-w-0 items-center gap-1.5 sm:gap-2 hover:opacity-80 transition-opacity"
           >
             <ArrowLeft className="h-4 w-4 sm:h-5 sm:w-5 flex-shrink-0 text-orange-600 dark:text-orange-400" />
-            <Utensils className="h-4 w-4 sm:h-6 sm:w-6 flex-shrink-0 text-orange-600 dark:text-orange-400" />
-            <h1 className="text-sm sm:text-lg font-semibold truncate max-w-[120px] sm:max-w-none text-gray-800 dark:text-gray-200">
+            <Utensils className="hidden sm:block h-5 w-5 flex-shrink-0 text-orange-600 dark:text-orange-400" />
+            <h1 className="text-base sm:text-lg md:text-xl font-semibold truncate text-gray-800 dark:text-gray-200">
               Settings
             </h1>
           </Link>
         </div>
 
-        <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-3">
           <span aria-live="polite" className={`hidden text-xs sm:inline ${saveState === "error" ? "text-destructive" : saveState === "unsaved" ? "text-amber-700" : "text-muted-foreground"}`}>
             {saveState === "saving" ? "Saving…" : saveState === "unsaved" ? "Unsaved changes" : saveState === "error" ? "Save failed" : "Saved"}
           </span>
           <Button
             variant="outline"
+            size="sm"
             onClick={handleResetSettings}
             disabled={!isAdmin}
             className="hidden sm:flex bg-white/50 dark:bg-gray-800/50 border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300"
@@ -395,19 +396,20 @@ function SettingsPageContent() {
           <Button
             onClick={handleSaveSettings}
             size="sm"
+            aria-label="Save Settings"
             disabled={!canSaveSettings || saveState === "saving"}
-            className="bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg relative overflow-hidden"
+            className="h-10 px-3 sm:px-4 bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg relative overflow-hidden"
           >
             <div className="absolute inset-0 bg-gradient-to-r from-orange-400/20 via-amber-400/20 to-yellow-400/20 animate-pulse"></div>
-            <Sparkles className="mr-0 sm:mr-2 h-4 w-4 relative z-10" />
-            <span className="hidden sm:inline relative z-10">
-              Save Settings
+            <Sparkles className="mr-1.5 sm:mr-2 h-4 w-4 relative z-10" />
+            <span className="relative z-10">
+              Save<span className="hidden sm:inline"> Settings</span>
             </span>
           </Button>
         </div>
       </header>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-x-hidden p-2 sm:p-4 md:p-6">
+      <main className="workspace-page-container flex min-w-0 flex-1 flex-col overflow-x-clip p-3 sm:p-4 md:p-6">
         <div className="mb-4 sm:mb-6">
           <h2 className="font-semibold text-xl sm:text-2xl mb-2 text-gray-800 dark:text-gray-200">
             Application Settings
