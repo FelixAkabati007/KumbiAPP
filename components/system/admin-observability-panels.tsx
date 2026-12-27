@@ -365,7 +365,7 @@ export function AdminAuditLogsPanel() {
         ) : logs.length === 0 ? (
           <p className="text-sm text-muted-foreground">No audit log entries match this filter.</p>
         ) : (
-          <div className="max-h-96 overflow-auto rounded-md border">
+          <div className="vertical-scroll-panel max-h-96 rounded-md border">
             <table className="w-full min-w-[680px] text-sm">
               <thead className="sticky top-0 bg-background/95 backdrop-blur">
                 <tr className="border-b text-left">

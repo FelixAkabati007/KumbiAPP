@@ -1127,7 +1127,7 @@ function DashboardContent() {
                           {roleWeeklyDirectory.length} {roleWeeklyDirectory.length === 1 ? "role" : "roles"} · {PROPERTY_TIME_ZONE}
                         </span>
                       </div>
-                      <div className="mt-1.5 max-h-36 overflow-y-auto space-y-1 pr-1">
+                      <div className="vertical-scroll-panel mt-1.5 max-h-36 space-y-1 pr-1.5">
                         {roleWeeklyDirectory.map((item, idx) => (
                           <div
                             key={item.scheduleId || `${item.department}-${item.job_classification}-${idx}`}

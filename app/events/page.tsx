@@ -1037,7 +1037,7 @@ function EventsWorkspace() {
                 />
               </div>
             </CardHeader>
-            <CardContent className="max-h-[34rem] space-y-3 overflow-y-auto p-4 sm:p-5">
+            <CardContent className="vertical-scroll-panel max-h-[34rem] space-y-3 p-4 sm:p-5">
               {loading ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
                   Loading events…

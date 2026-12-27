@@ -479,7 +479,10 @@ export function StaffSchedulePanel() {
         </div>
 
         {/* Schedules Cards Grid */}
-        <div className="grid gap-3">
+        <div
+          className="vertical-scroll-panel grid max-h-[min(60dvh,38rem)] gap-3 pr-1.5"
+          aria-label="Staff time schedules list"
+        >
           {loading ? (
             <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
               <Loader2 className="mr-2 h-4 w-4 animate-spin text-orange-600" />

@@ -204,40 +204,45 @@ export default function PerformancePage() {
                 <Loader2 className="h-6 w-6 animate-spin" />
               </div>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Staff member</TableHead>
-                    <TableHead>Department</TableHead>
-                    <TableHead>Points</TableHead>
-                    <TableHead>Events</TableHead>
-                    <TableHead>Last activity</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.staff.length ? (
-                    data.staff.map((member) => (
-                      <TableRow key={member.staff_id}>
-                        <TableCell className="font-medium">{member.staff_name}</TableCell>
-                        <TableCell>{member.department}</TableCell>
-                        <TableCell>
-                          <Badge variant={Number(member.points) >= 0 ? "default" : "destructive"}>
-                            {Number(member.points).toLocaleString()}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{member.events}</TableCell>
-                        <TableCell>{member.last_activity ? new Date(member.last_activity).toLocaleDateString() : "—"}</TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
+              <div
+                className="vertical-scroll-panel max-h-[min(50dvh,32rem)] rounded-xl border"
+                aria-label="Performance points leaderboard"
+              >
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                     <TableRow>
-                      <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
-                        No verified points in this period.
-                      </TableCell>
+                      <TableHead>Staff member</TableHead>
+                      <TableHead>Department</TableHead>
+                      <TableHead>Points</TableHead>
+                      <TableHead>Events</TableHead>
+                      <TableHead>Last activity</TableHead>
                     </TableRow>
-                  )}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {data.staff.length ? (
+                      data.staff.map((member) => (
+                        <TableRow key={member.staff_id}>
+                          <TableCell className="font-medium">{member.staff_name}</TableCell>
+                          <TableCell>{member.department}</TableCell>
+                          <TableCell>
+                            <Badge variant={Number(member.points) >= 0 ? "default" : "destructive"}>
+                              {Number(member.points).toLocaleString()}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{member.events}</TableCell>
+                          <TableCell>{member.last_activity ? new Date(member.last_activity).toLocaleDateString() : "—"}</TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                          No verified points in this period.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </CardContent>
         </Card>
@@ -248,31 +253,36 @@ export default function PerformancePage() {
             <CardDescription>Every point award or adjustment remains traceable to its operational source and reason.</CardDescription>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Staff</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Reason</TableHead>
-                  <TableHead>Points</TableHead>
-                  <TableHead>Date</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.events.map((event) => (
-                  <TableRow key={event.id}>
-                    <TableCell>{event.staff_name}</TableCell>
-                    <TableCell>{event.metadata?.category || event.source_type}</TableCell>
-                    <TableCell>{event.metadata?.reason || "System verified event"}</TableCell>
-                    <TableCell className={Number(event.points) < 0 ? "text-destructive font-semibold" : "text-emerald-600 font-semibold"}>
-                      {Number(event.points) > 0 ? "+" : ""}
-                      {Number(event.points)}
-                    </TableCell>
-                    <TableCell>{new Date(event.completed_at).toLocaleDateString()}</TableCell>
+            <div
+              className="vertical-scroll-panel max-h-[min(50dvh,32rem)] rounded-xl border"
+              aria-label="Performance ledger activity"
+            >
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
+                  <TableRow>
+                    <TableHead>Staff</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead>Reason</TableHead>
+                    <TableHead>Points</TableHead>
+                    <TableHead>Date</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {data.events.map((event) => (
+                    <TableRow key={event.id}>
+                      <TableCell>{event.staff_name}</TableCell>
+                      <TableCell>{event.metadata?.category || event.source_type}</TableCell>
+                      <TableCell>{event.metadata?.reason || "System verified event"}</TableCell>
+                      <TableCell className={Number(event.points) < 0 ? "text-destructive font-semibold" : "text-emerald-600 font-semibold"}>
+                        {Number(event.points) > 0 ? "+" : ""}
+                        {Number(event.points)}
+                      </TableCell>
+                      <TableCell>{new Date(event.completed_at).toLocaleDateString()}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           </CardContent>
         </Card>
 

@@ -855,7 +855,7 @@ function MenuContent() {
                 </TabsTrigger>
               </TabsList>
 
-  <TabsContent value="details" className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+  <TabsContent value="details" className="vertical-scroll-panel min-h-0 flex-1 px-4 py-4 sm:px-6 sm:py-5">
   {!canManageMenu && (
     <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
       Item pricing and catalogue details are managed by Administration / Restaurant Management. Use the <strong>Recipe &amp; Supplies</strong> tab to edit ingredients and cooking steps.
@@ -1074,7 +1074,7 @@ function MenuContent() {
                   ))}
                 </DialogFooter>
               </TabsContent>
-<TabsContent value="recipe" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5">
+<TabsContent value="recipe" className="vertical-scroll-panel min-h-0 min-w-0 flex-1 px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5">
   <div className="min-w-0">
     <RecipeManager menuItemId={editingItem.id} menuItemPrice={editingItem.price} />
     <div className="mt-6 flex items-center justify-between border-t pt-4">

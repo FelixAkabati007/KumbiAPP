@@ -469,7 +469,7 @@ function ReservationsPage() {
             </div>
           ) : (
             <div
-              className="list-scroll-container rounded-xl border border-orange-100 dark:border-orange-800"
+              className="vertical-scroll-panel max-h-[min(65dvh,42rem)] rounded-xl border border-orange-100 dark:border-orange-800"
               aria-label="Reservation list"
             >
               <table className="w-full min-w-[760px] text-sm">
@@ -835,7 +835,7 @@ className="rounded-lg appearance-auto [color-scheme:light]"
               ) : guests.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">No matching guests found.</p>
               ) : (
-                <div className="max-h-80 divide-y overflow-y-auto rounded-xl border">
+                <div className="vertical-scroll-panel max-h-80 divide-y rounded-xl border">
                   {guests.map((g) => (
                     <div key={g.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
                       <div className="min-w-0">

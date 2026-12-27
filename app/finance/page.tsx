@@ -1206,7 +1206,7 @@ export default function FinancePage() {
                 </p>
               ) : (
                 <>
-                  <div className="max-h-[24rem] overflow-auto rounded-md border">
+                  <div className="vertical-scroll-panel max-h-[24rem] rounded-md border">
                     <table className="w-full min-w-[760px] text-sm">
                       <thead className="sticky top-0 bg-background/95 backdrop-blur">
                         <tr className="border-b text-left">

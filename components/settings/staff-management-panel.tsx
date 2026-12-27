@@ -497,7 +497,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <div className="vertical-scroll-panel min-h-0 flex-1 pr-1.5">
                 <div className="grid gap-4 py-2">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
@@ -725,9 +725,12 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
             <p>No staff accounts yet. Add your first staff member above.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-2xl border border-orange-200 dark:border-orange-700">
+          <div
+            className="vertical-scroll-panel max-h-[min(62dvh,40rem)] rounded-2xl border border-orange-200 dark:border-orange-700"
+            aria-label="Staff accounts list"
+          >
             <Table>
-              <TableHeader>
+              <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Login Email</TableHead>
@@ -804,7 +807,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                               </DialogDescription>
                             </DialogHeader>
 
-                            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-2 [scrollbar-color:theme(colors.orange.400)_transparent] [scrollbar-width:thin]">
+                            <div className="vertical-scroll-panel min-h-0 flex-1 pr-2">
                               <div className="grid gap-4 py-2">
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div className="space-y-1.5">

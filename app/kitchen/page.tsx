@@ -587,7 +587,7 @@ function KitchenContent() {
             </p>
           </div>
 
-          <ScrollArea className="flex-1 p-4">
+          <ScrollArea className="max-h-[18rem] lg:max-h-none flex-1 p-4">
             <div className="space-y-3">
               {clientStats.map((stat) => (
                 <Card
@@ -769,7 +769,7 @@ function KitchenContent() {
           </div>
 
           {/* Orders List */}
-          <ScrollArea className="flex-1 p-4">
+          <ScrollArea className="min-h-[24rem] flex-1 p-4">
             <div className="space-y-4">
               {filteredAndSortedOrders.map((order) => (
                 <Card

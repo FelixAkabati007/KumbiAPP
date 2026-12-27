@@ -822,7 +822,10 @@ export function OperationsWorkspace() {
             ) : filteredTickets.length === 0 ? (
               <p className="py-10 text-center text-muted-foreground">No maintenance issues match this filter.</p>
             ) : (
-              <div className="space-y-3">
+              <div
+                className="vertical-scroll-panel max-h-[min(64dvh,44rem)] space-y-3 pr-1.5"
+                aria-label="Maintenance tickets list"
+              >
                 {filteredTickets.map((ticket) => {
                   const isClosed = ["resolved", "closed", "completed"].includes(ticket.status);
                   const isInProgress = ticket.status === "in_progress";

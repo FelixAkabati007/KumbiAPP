@@ -630,7 +630,10 @@ export default function AttendancePage() {
             </div>
             <div className="rounded-2xl border bg-background p-5 shadow-sm">
               <h3 className="font-semibold text-foreground">Pending confirmations ({manager.pending.length})</h3>
-              <div className="mt-3 divide-y divide-border">
+              <div
+                className="vertical-scroll-panel mt-3 max-h-[min(46dvh,28rem)] divide-y divide-border pr-1"
+                aria-label="Pending attendance confirmations list"
+              >
                 {manager.pending.length ? (
                   manager.pending.map((item) => (
                     <div
@@ -703,10 +706,13 @@ export default function AttendancePage() {
                   </p>
                 </div>
               </div>
-              <div className="mt-3 overflow-x-auto">
+              <div
+                className="vertical-scroll-panel mt-3 max-h-[min(56dvh,36rem)] rounded-xl border border-border"
+                aria-label="Today's live staff register"
+              >
                 {(manager.todayRecords ?? []).length ? (
                   <table className="w-full min-w-[760px] text-left text-sm">
-                    <thead className="border-b border-border text-xs uppercase tracking-wide text-muted-foreground">
+                    <thead className="sticky top-0 z-10 border-b border-border bg-background/95 text-xs uppercase tracking-wide text-muted-foreground backdrop-blur">
                       <tr>
                         <th className="px-3 py-2.5">Staff</th>
                         <th className="px-3 py-2.5">Schedule</th>

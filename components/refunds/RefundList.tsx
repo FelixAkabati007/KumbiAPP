@@ -231,7 +231,10 @@ export function RefundList({
       </Card>
 
       {/* Refunds List */}
-      <div className="space-y-4">
+      <div
+        className="vertical-scroll-panel max-h-[min(66dvh,44rem)] space-y-4 pr-1.5"
+        aria-label="Refund requests list"
+      >
         {filteredRefunds.length === 0 ? (
           <Card className="bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl shadow-xl">
             <CardContent className="p-8 text-center">

@@ -2276,7 +2276,7 @@ className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-7
           </DialogContent>
         </Dialog>
         <Dialog open={myTablesOpen} onOpenChange={setMyTablesOpen}>
-          <DialogContent className="sm:max-w-lg rounded-3xl border-orange-200 dark:border-orange-800 max-h-[85dvh] overflow-y-auto">
+          <DialogContent className="vertical-scroll-panel sm:max-w-lg rounded-3xl border-orange-200 dark:border-orange-800 max-h-[85dvh]">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-orange-900 dark:text-orange-100">
                 <Utensils className="h-5 w-5 text-orange-600" />

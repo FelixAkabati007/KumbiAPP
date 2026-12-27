@@ -398,9 +398,12 @@ function RoomsPage() {
               No rooms found
             </div>
           ) : (
-            <div className="w-full min-w-0 overflow-x-auto">
+            <div
+              className="vertical-scroll-panel max-h-[min(66dvh,44rem)] w-full min-w-0 rounded-xl border border-orange-100 dark:border-orange-800"
+              aria-label="Hotel rooms list"
+            >
               <table className="w-full min-w-[1100px] text-sm">
-                <thead className="border-b">
+                <thead className="sticky top-0 z-10 border-b bg-white/95 backdrop-blur dark:bg-gray-900/95">
                   <tr>
                     <th className="text-left py-2 px-4">Room #</th>
                     <th className="text-left py-2 px-4">Image</th>

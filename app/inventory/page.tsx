@@ -2712,7 +2712,7 @@ function InventoryContent() {
             </DialogHeader>
 
             {editingItem && (
-              <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+              <div className="vertical-scroll-panel min-h-0 flex-1 pr-1.5">
               <div className="grid gap-4 py-4">
                 <div className="grid gap-2">
                   <Label

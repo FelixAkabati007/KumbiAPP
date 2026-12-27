@@ -46,4 +46,46 @@ describe("UI responsiveness, low-vision typography, and runtime performance guar
     expect(dash).not.toContain("const [attendanceLoaded, setAttendanceLoaded] = useState(false);\n  const { currentTime } = usePropertyTime();");
     expect(dash).not.toContain("md:hover:scale-105");
   });
+
+  it("enforces bounded visible vertical-scroll-panel containers across all departments", () => {
+    const css = read("app/globals.css");
+    expect(css).toContain(".vertical-scroll-panel");
+    expect(css).toContain("scrollbar-width: thin !important;");
+
+    const targets = [
+      "app/hotels/reservations/page.tsx",
+      "app/hotels/check-in/page.tsx",
+      "app/hotels/rooms/page.tsx",
+      "app/hotels/housekeeping/page.tsx",
+      "components/admin/complimentary-authorizations-panel.tsx",
+      "app/finance/page.tsx",
+      "components/refunds/RefundList.tsx",
+      "components/finance/payroll-desk.tsx",
+      "components/operations/operations-workspace.tsx",
+      "app/events/page.tsx",
+      "app/gym/page.tsx",
+      "app/attendance/page.tsx",
+      "app/attendance/reports/page.tsx",
+      "app/staff/page.tsx",
+      "app/complaints/page.tsx",
+      "app/performance/page.tsx",
+      "components/settings/staff-management-panel.tsx",
+      "components/settings/staff-schedule-panel.tsx",
+      "components/system/admin-observability-panels.tsx",
+    ];
+
+    for (const file of targets) {
+      expect(read(file)).toContain("vertical-scroll-panel");
+    }
+  });
+
+  it("enables visible vertical scrolling inside all Dialog and AlertDialog boxes", () => {
+    expect(read("components/ui/dialog.tsx")).toContain("vertical-scroll-panel");
+    expect(read("components/ui/alert-dialog.tsx")).toContain("vertical-scroll-panel");
+    expect(read("app/globals.css")).toContain('[role="dialog"]:not(.overflow-hidden)');
+    expect(read("components/global-search.tsx")).toContain("vertical-scroll-panel");
+    expect(read("app/menu/page.tsx")).toContain("vertical-scroll-panel");
+    expect(read("app/inventory/page.tsx")).toContain("vertical-scroll-panel");
+    expect(read("app/pos/page.tsx")).toContain("vertical-scroll-panel");
+  });
 });

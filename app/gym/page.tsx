@@ -1225,7 +1225,10 @@ function GymWorkspace() {
                       session.
                     </div>
                   ) : (
-                    <div className="space-y-3">
+                    <div
+                      className="vertical-scroll-panel max-h-[min(62dvh,40rem)] space-y-3 pr-1.5"
+                      aria-label="Gym session bookings list"
+                    >
                       {filteredBookings.map((bk) => {
                         const balance = Number(bk.balance_due) || 0;
                         const invoiced = Number(bk.total_invoiced) || 0;
@@ -1499,9 +1502,12 @@ function GymWorkspace() {
                     No recurring memberships enrolled yet.
                   </p>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div
+                    className="vertical-scroll-panel max-h-[min(56dvh,36rem)] rounded-xl border border-orange-200/70 dark:border-orange-800"
+                    aria-label="Gym membership subscriptions list"
+                  >
                     <table className="w-full min-w-[720px] text-sm">
-                      <thead>
+                      <thead className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                         <tr className="border-b text-left text-xs text-muted-foreground">
                           <th className="p-2.5">Subscription #</th>
                           <th className="p-2.5">Member</th>

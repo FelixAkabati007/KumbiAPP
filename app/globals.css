@@ -205,6 +205,38 @@
     background: hsl(var(--foreground));
   }
 
+  /* Height-bounded vertical scroll containers with visible, accessible scrollbar across all workspaces */
+  .vertical-scroll-panel {
+    overflow-y: auto !important;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin !important;
+    scrollbar-color: hsl(var(--primary) / 0.5) hsl(var(--muted) / 0.5) !important;
+  }
+
+  .vertical-scroll-panel::-webkit-scrollbar {
+    display: block !important;
+    width: 8px !important;
+    height: 8px !important;
+  }
+
+  .vertical-scroll-panel::-webkit-scrollbar-track {
+    background: hsl(var(--muted) / 0.45);
+    border-radius: 9999px;
+  }
+
+  .vertical-scroll-panel::-webkit-scrollbar-thumb {
+    background: hsl(var(--primary) / 0.5);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    border-radius: 9999px;
+  }
+
+  .vertical-scroll-panel::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--primary) / 0.8);
+  }
+
 
   .important-description {
     border: 1px solid hsl(var(--description-start));
@@ -939,7 +971,36 @@ textarea,
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
 }
 
-/* 5. Mobile Dialog & Alert Box Universal Clamping (< 640px) */
+/* 5. Dialog & Alert Box Universal Vertical Scroll + Mobile Clamping */
+[role="dialog"]:not(.overflow-hidden),
+[role="alertdialog"]:not(.overflow-hidden),
+[data-radix-dialog-content]:not(.overflow-hidden),
+[data-radix-alert-dialog-content]:not(.overflow-hidden) {
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+  -webkit-overflow-scrolling: touch !important;
+  scrollbar-width: thin !important;
+  scrollbar-color: hsl(var(--primary) / 0.5) hsl(var(--muted) / 0.5) !important;
+}
+
+[role="dialog"]:not(.overflow-hidden)::-webkit-scrollbar,
+[role="alertdialog"]:not(.overflow-hidden)::-webkit-scrollbar,
+[data-radix-dialog-content]:not(.overflow-hidden)::-webkit-scrollbar,
+[data-radix-alert-dialog-content]:not(.overflow-hidden)::-webkit-scrollbar {
+  display: block !important;
+  width: 8px !important;
+}
+
+[role="dialog"]:not(.overflow-hidden)::-webkit-scrollbar-thumb,
+[role="alertdialog"]:not(.overflow-hidden)::-webkit-scrollbar-thumb,
+[data-radix-dialog-content]:not(.overflow-hidden)::-webkit-scrollbar-thumb,
+[data-radix-alert-dialog-content]:not(.overflow-hidden)::-webkit-scrollbar-thumb {
+  background: hsl(var(--primary) / 0.5);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 9999px;
+}
+
 @media (max-width: 639px) {
   [role="dialog"],
   [role="alertdialog"],

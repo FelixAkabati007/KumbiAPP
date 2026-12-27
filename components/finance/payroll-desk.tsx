@@ -385,9 +385,12 @@ export function PayrollDesk() {
               <RefreshCw className="mr-2 h-4 w-4" /> Refresh
             </Button>
           </div>
-          <div className="overflow-x-auto rounded-lg border">
+          <div
+            className="vertical-scroll-panel max-h-[min(46dvh,28rem)] rounded-lg border"
+            aria-label="Staff compensation profiles list"
+          >
             <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-muted/40">
+              <thead className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <tr className="text-left">
                   <th className="p-3">Staff</th>
                   <th className="p-3">Frequency</th>
@@ -475,9 +478,12 @@ export function PayrollDesk() {
               Four-eyes rule: Draft creator submits; Admin/GM approves &amp; authorizes payout
             </Badge>
           </div>
-          <div className="overflow-x-auto rounded-lg border">
+          <div
+            className="vertical-scroll-panel max-h-[min(48dvh,30rem)] rounded-lg border"
+            aria-label="Payroll records list"
+          >
             <table className="w-full min-w-[780px] text-sm">
-              <thead className="bg-muted/40">
+              <thead className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <tr className="text-left">
                   <th className="p-3">Staff</th>
                   <th className="p-3">Period</th>

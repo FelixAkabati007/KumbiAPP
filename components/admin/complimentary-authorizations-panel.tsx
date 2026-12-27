@@ -481,7 +481,7 @@ export function ComplimentaryAuthorizationsPanel() {
           </Button>
         </div>
         <div
-          className="max-h-80 space-y-2 overflow-y-auto rounded-lg border border-border/60 bg-muted/10 p-2 pr-1"
+          className="vertical-scroll-panel max-h-80 space-y-2 rounded-lg border border-border/60 bg-muted/10 p-2 pr-1.5"
           aria-label="Authorized exceptions list"
         >
           {listError ? (

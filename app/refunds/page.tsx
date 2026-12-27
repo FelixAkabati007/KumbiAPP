@@ -506,7 +506,7 @@ function RefundsPageContent() {
                 ) : auditLogs.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No audit entries recorded.</p>
                 ) : (
-                  <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border p-2.5 text-xs">
+                  <div className="vertical-scroll-panel max-h-40 space-y-1.5 rounded-xl border p-2.5 text-xs">
                     {auditLogs.map((log) => (
                       <div
                         key={log.id}

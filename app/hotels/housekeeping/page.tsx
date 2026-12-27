@@ -649,7 +649,10 @@ function HousekeepingPage() {
                 </div>
               ) : (
                 <>
-                <div className="space-y-3 md:hidden">
+                <div
+                  className="vertical-scroll-panel max-h-[min(62dvh,40rem)] space-y-3 pr-1.5 md:hidden"
+                  aria-label="Housekeeping tasks list"
+                >
                   {visibleTasks.map((task) => {
                     const locked = isLockedToOtherHousekeeper(task);
                     return (
@@ -710,9 +713,12 @@ function HousekeepingPage() {
                     );
                   })}
                 </div>
-                <div className="hidden overflow-x-auto md:block">
+                <div
+                  className="vertical-scroll-panel hidden max-h-[min(64dvh,42rem)] rounded-xl border border-orange-100 dark:border-orange-800 md:block"
+                  aria-label="Housekeeping tasks table"
+                >
                   <table className="w-full min-w-[720px] text-sm">
-                    <thead className="border-b">
+                    <thead className="sticky top-0 z-10 border-b bg-white/95 backdrop-blur dark:bg-gray-900/95">
                       <tr>
                         <th className="text-left py-2 px-4">Room</th>
                         <th className="text-left py-2 px-4">Task Type</th>
@@ -895,7 +901,10 @@ function HousekeepingPage() {
                 </div>
               ) : (
                 <>
-                <div className="space-y-3 md:hidden">
+                <div
+                  className="vertical-scroll-panel max-h-[min(62dvh,40rem)] space-y-3 pr-1.5 md:hidden"
+                  aria-label="Housekeeping tasks list"
+                >
                   {tickets.map((ticket) => (
                     <article key={ticket.id} className="rounded-2xl border border-orange-200 bg-background/70 p-4 shadow-sm dark:border-orange-700">
                       <div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{ticket.ticket_number}</p><p className="mt-1 text-sm text-muted-foreground">{ticket.room_number ? `Room ${ticket.room_number}` : "Shared area"}</p></div><span className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium ${getPriorityColor(ticket.severity)}`}>{ticket.severity}</span></div>

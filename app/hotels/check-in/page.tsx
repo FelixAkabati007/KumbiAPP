@@ -1379,7 +1379,10 @@ function CheckInPage() {
                     : "No pending reservations"}
                 </div>
               ) : (
-                <div className="grid gap-4">
+                <div
+                  className="vertical-scroll-panel grid max-h-[min(62dvh,40rem)] gap-4 pr-1.5"
+                  aria-label="Pending check-in reservations list"
+                >
                   {filteredReservations.map((res) => (
                     <Card
                       key={res.id}
@@ -1502,7 +1505,10 @@ function CheckInPage() {
                     : "No guests currently checked in"}
                 </div>
               ) : (
-                <div className="grid gap-4">
+                <div
+                  className="vertical-scroll-panel grid max-h-[min(62dvh,40rem)] gap-4 pr-1.5"
+                  aria-label="Checked-in guests list"
+                >
                   {filteredCheckedInGuests.map((guest) => {
                     const balance = Number(guest.balance || 0);
                     return (
@@ -2080,7 +2086,7 @@ A short-stay booking includes two hours. Guests may check out at any time after 
         open={!!folioGuest}
         onOpenChange={(open) => !open && setFolioGuest(null)}
       >
-        <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto">
+        <DialogContent className="vertical-scroll-panel max-w-lg max-h-[90dvh]">
           <DialogHeader>
             <DialogTitle>Guest Folio</DialogTitle>
             <DialogDescription>

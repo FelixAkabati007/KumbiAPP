@@ -368,7 +368,10 @@ export default function StaffPage() {
             </div>
           </div>
           {personalPoints.events.length > 0 ? (
-            <div className="mt-4 space-y-2">
+            <div
+              className="vertical-scroll-panel mt-4 max-h-72 space-y-2 pr-1"
+              aria-label="Personal performance points history"
+            >
               {personalPoints.events.map((ev) => (
                 <div key={ev.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2 text-sm">
                   <div className="min-w-0">
