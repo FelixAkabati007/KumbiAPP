@@ -53,6 +53,9 @@ const PRESET_DEPARTMENTS = [
   "Hotel",
   "Restaurant",
   "Operations",
+  "Management",
+  "Administration",
+  "Finance",
   "Hotel & Restaurant",
   "Hotel Operations",
 ];
@@ -67,8 +70,13 @@ const PRESET_CLASSIFICATIONS = [
   "Labour",
   "Staff",
   "Operations",
+  "Operations Manager",
   "Accounts/Finance",
   "Management",
+  "General Manager",
+  "Hotel Manager",
+  "Restaurant Manager",
+  "Admin",
   "Other",
 ];
 

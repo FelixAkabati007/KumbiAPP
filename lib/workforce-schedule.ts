@@ -122,8 +122,13 @@ export const VALID_SCHEDULE_CLASSIFICATIONS = [
   "Labour",
   "Staff",
   "Operations",
+  "Operations Manager",
   "Accounts/Finance",
   "Management",
+  "General Manager",
+  "Hotel Manager",
+  "Restaurant Manager",
+  "Admin",
   "Other",
 ] as const;
 
@@ -131,9 +136,76 @@ export const VALID_SCHEDULE_DEPARTMENTS = [
   "Hotel",
   "Restaurant",
   "Operations",
+  "Management",
+  "Administration",
+  "Finance",
   "Hotel & Restaurant",
   "Hotel Operations",
 ] as const;
+
+const SPECIFIC_OPERATIONAL_ROLES = new Set<string>([
+  "frontDesk",
+  "restaurantFrontDesk",
+  "kitchen",
+  "waiterWaitress",
+  "housekeeping",
+]);
+
+const MANAGEMENT_CLASSIFICATIONS_BY_ROLE: Record<
+  string,
+  { classification: string; defaultDepartment: string; label: string }
+> = {
+  admin: {
+    classification: "Admin",
+    defaultDepartment: "Administration",
+    label: "Admin",
+  },
+  manager: {
+    classification: "General Manager",
+    defaultDepartment: "Management",
+    label: "General Manager",
+  },
+  hotelManager: {
+    classification: "Hotel Manager",
+    defaultDepartment: "Hotel",
+    label: "Hotel Manager",
+  },
+  restaurantManager: {
+    classification: "Restaurant Manager",
+    defaultDepartment: "Restaurant",
+    label: "Restaurant Manager",
+  },
+  operationsManager: {
+    classification: "Operations",
+    defaultDepartment: "Operations",
+    label: "Operations Manager",
+  },
+  finance: {
+    classification: "Accounts/Finance",
+    defaultDepartment: "Finance",
+    label: "Finance",
+  },
+};
+
+const ROLE_DISPLAY_LABELS: Record<string, string> = {
+  admin: "Admin",
+  manager: "General Manager",
+  hotelManager: "Hotel Manager",
+  restaurantManager: "Restaurant Manager",
+  operationsManager: "Operations Manager",
+  finance: "Finance",
+  frontDesk: "Hotel Reception",
+  restaurantFrontDesk: "Restaurant Front Desk / POS",
+  kitchen: "Chef / Kitchen",
+  waiterWaitress: "Waiter / Waitress",
+  housekeeping: "Housekeeping",
+  staff: "General Staff",
+};
+
+export function getScheduleRoleLabel(role?: string | null): string {
+  if (!role) return "Staff";
+  return ROLE_DISPLAY_LABELS[role] || role;
+}
 
 /**
  * Normalizes any role or classification string to the canonical schedule classification.
@@ -141,6 +213,10 @@ export const VALID_SCHEDULE_DEPARTMENTS = [
 export function normalizeScheduleClassification(roleOrClassification?: string | null): string {
   if (!roleOrClassification) return "Staff";
   const norm = roleOrClassification.trim().toLowerCase();
+  if (norm === "admin" || norm === "administrator" || norm.includes("system admin")) return "Admin";
+  if (norm === "manager" || norm === "general manager" || norm.includes("general manager")) return "General Manager";
+  if (norm === "hotelmanager" || norm.includes("hotel manager")) return "Hotel Manager";
+  if (norm === "restaurantmanager" || norm.includes("restaurant manager")) return "Restaurant Manager";
   if (norm === "other" || norm.includes("other")) return "Other";
   if (norm === "restaurantfrontdesk" || norm === "restaurantpos" || norm.includes("restaurant front") || norm.includes("pos") || norm.includes("cashier")) return "Restaurant Front Desk / POS";
   if (norm === "kitchen" || norm === "chef" || norm.includes("cook") || norm.includes("kitchen") || norm.includes("chef")) return "Chef";
@@ -153,6 +229,85 @@ export function normalizeScheduleClassification(roleOrClassification?: string | 
   if (norm.includes("financ") || norm.includes("account")) return "Accounts/Finance";
   if (norm.includes("manage")) return "Management";
   return "Staff";
+}
+
+/**
+ * Computes the authoritative schedule classification & department for a user so
+ * stale staff_profiles classifications (e.g. a General Manager or Waitress tagged
+ * "Other" or "reception") never pull another role's weekly schedule.
+ */
+export function resolveEffectiveScheduleContext(input: {
+  role?: string | null;
+  profileClassification?: string | null;
+  profilePosition?: string | null;
+  profileDepartment?: string | null;
+  fallbackRole?: string | null;
+  fallbackDepartment?: string | null;
+}): ScheduleMatchContext {
+  const role = String(input.role || input.fallbackRole || "staff");
+  const managementMeta = MANAGEMENT_CLASSIFICATIONS_BY_ROLE[role];
+
+  if (managementMeta) {
+    const profileClassNorm = input.profileClassification
+      ? normalizeScheduleClassification(input.profileClassification)
+      : "";
+    // Preserve explicit "Management" vs "General Manager" only for General Manager
+    const canonicalClassification =
+      role === "manager" && profileClassNorm === "Management"
+        ? "Management"
+        : managementMeta.classification;
+
+    const department =
+      role === "admin"
+        ? "Administration"
+        : role === "manager"
+          ? "Management"
+          : input.profileDepartment || input.fallbackDepartment || managementMeta.defaultDepartment;
+
+    return {
+      role,
+      canonicalClassification,
+      rawClassification: canonicalClassification,
+      department,
+    };
+  }
+
+  const profileRaw = input.profileClassification || input.profilePosition || "";
+  if (SPECIFIC_OPERATIONAL_ROLES.has(role)) {
+    const roleCanonical = normalizeScheduleClassification(role);
+    const profileCanonical = profileRaw ? normalizeScheduleClassification(profileRaw) : roleCanonical;
+    // Keep same-family synonyms (e.g. Cook -> Chef, Server -> Waiter/Waitress),
+    // but reject conflicting/stale tags like "reception" on a waitress or housekeeping user.
+    const rawClassification =
+      profileRaw && profileCanonical === roleCanonical ? profileRaw : roleCanonical;
+    const defaultDept =
+      roleCanonical === "Reception" || roleCanonical === "Housekeeping" ? "Hotel" : "Restaurant";
+    const department = input.profileDepartment || input.fallbackDepartment || defaultDept;
+    return {
+      role,
+      canonicalClassification: roleCanonical,
+      rawClassification,
+      department,
+    };
+  }
+
+  const rawClassification = profileRaw || input.fallbackRole || role;
+  const canonicalClassification = normalizeScheduleClassification(rawClassification);
+  const department =
+    input.profileDepartment ||
+    input.fallbackDepartment ||
+    (canonicalClassification === "Reception" || canonicalClassification === "Housekeeping"
+      ? "Hotel"
+      : canonicalClassification === "Security" || canonicalClassification === "Labour" || canonicalClassification === "Operations"
+        ? "Operations"
+        : "Restaurant");
+
+  return {
+    role,
+    canonicalClassification,
+    rawClassification,
+    department,
+  };
 }
 
 let workforceTablesEnsuredPromise: Promise<void> | null = null;
@@ -306,9 +461,15 @@ export async function resolveWorkforceSchedule(
 
   const user = profileRes.rows[0];
   const role: UserRole = (user?.user_role as UserRole) || (fallbackRole as UserRole) || "staff";
-  const rawClassification = user?.job_classification || user?.position || fallbackRole || role;
-  const canonicalClassification = normalizeScheduleClassification(rawClassification);
-  const department = user?.department || fallbackDepartment || (canonicalClassification === "Reception" || canonicalClassification === "Housekeeping" ? "Hotel" : "Restaurant");
+  const matchCtx = resolveEffectiveScheduleContext({
+    role,
+    profileClassification: user?.job_classification,
+    profilePosition: user?.position,
+    profileDepartment: user?.department,
+    fallbackRole,
+    fallbackDepartment,
+  });
+  const { canonicalClassification, rawClassification, department } = matchCtx;
 
   // If staff profile is missing in DB for this user, attempt to provision it
   let staffId = user?.staff_id;
@@ -381,7 +542,7 @@ export async function resolveWorkforceSchedule(
   const { candidates, lookupError } = await loadActiveWorkSchedules(executor);
 
   return buildResolvedScheduleFromCandidates(
-    { role, canonicalClassification, rawClassification, department },
+    matchCtx,
     candidates,
     lookupError,
   );
@@ -613,11 +774,13 @@ export async function resolveWorkforceSchedulesForActiveStaff(
     const role = (row.user_role as UserRole) || "staff";
     if (role === "admin") continue;
 
-    const rawClassification = row.job_classification || row.position || role;
-    const canonicalClassification = normalizeScheduleClassification(rawClassification);
-    const department =
-      row.department ||
-      (canonicalClassification === "Reception" || canonicalClassification === "Housekeeping" ? "Hotel" : "Restaurant");
+    const matchCtx = resolveEffectiveScheduleContext({
+      role,
+      profileClassification: row.job_classification,
+      profilePosition: row.position,
+      profileDepartment: row.department,
+    });
+    const { canonicalClassification, department } = matchCtx;
 
     const assignRow =
       (row.staff_id ? assignmentsByStaffId.get(row.staff_id) : undefined) || assignmentsByStaffId.get(userId);
@@ -626,7 +789,7 @@ export async function resolveWorkforceSchedulesForActiveStaff(
       assignRow?.start_time && assignRow?.end_time
         ? buildScheduleFromAssignment(assignRow, canonicalClassification, department)
         : buildResolvedScheduleFromCandidates(
-            { role, canonicalClassification, rawClassification, department },
+            matchCtx,
             candidates,
             lookupError,
           );
@@ -913,13 +1076,95 @@ export interface ScheduleMatchContext {
   department: string;
 }
 
+export interface RoleWeeklyScheduleItem {
+  scheduleId?: string;
+  schedule_name: string;
+  job_classification: string;
+  department: string;
+  shift_period: string;
+  start_time: string;
+  end_time: string;
+  reminder_minutes: number;
+  source: "schedule" | "default";
+}
+
+/**
+ * Returns every active weekly schedule configured in work_schedules (merged with
+ * defaults for operational classifications that lack an active DB rule), ordered
+ * cleanly by department and classification for management & Admin oversight views.
+ */
+export async function listRoleWeeklySchedules(
+  executor: WorkforceQueryExecutor = query as unknown as WorkforceQueryExecutor,
+  departmentFilter?: string | null,
+): Promise<RoleWeeklyScheduleItem[]> {
+  await ensureWorkforceScheduleTables(
+    executor as unknown as (text: string, params?: unknown[]) => Promise<unknown>,
+  ).catch(() => undefined);
+
+  const { candidates } = await loadActiveWorkSchedules(executor);
+  const rows = Array.isArray(candidates) ? candidates : [];
+
+  const items: RoleWeeklyScheduleItem[] = [];
+  const seenKeys = new Set<string>();
+
+  for (const r of rows) {
+    if (!r.start_time || !r.end_time) continue;
+    const jobClass = String(r.job_classification || "Staff");
+    const dept = String(r.department || "Hotel");
+    const item: RoleWeeklyScheduleItem = {
+      scheduleId: r.schedule_id ? String(r.schedule_id) : undefined,
+      schedule_name: String(r.schedule_name || `${jobClass} Schedule`),
+      job_classification: jobClass,
+      department: dept,
+      shift_period: String(r.shift_period || "standard"),
+      start_time: String(r.start_time).slice(0, 5),
+      end_time: String(r.end_time).slice(0, 5),
+      reminder_minutes: Number(r.reminder_minutes) || 20,
+      source: "schedule",
+    };
+    seenKeys.add(`${alnum(jobClass)}::${alnum(dept)}`);
+    seenKeys.add(alnum(normalizeScheduleClassification(jobClass)));
+    items.push(item);
+  }
+
+  for (const def of DEFAULT_WORKFORCE_SCHEDULES) {
+    const key = alnum(normalizeScheduleClassification(def.jobClassification));
+    if (seenKeys.has(key)) continue;
+    items.push({
+      schedule_name: def.name,
+      job_classification: def.jobClassification,
+      department: def.department,
+      shift_period: def.shiftPeriod,
+      start_time: def.startTime,
+      end_time: def.endTime,
+      reminder_minutes: def.reminderMinutes,
+      source: "default",
+    });
+  }
+
+  const filtered = departmentFilter
+    ? items.filter((item) => {
+        const a = alnum(item.department);
+        const b = alnum(departmentFilter);
+        return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
+      })
+    : items;
+
+  return filtered.sort(
+    (a, b) =>
+      a.department.localeCompare(b.department) ||
+      a.job_classification.localeCompare(b.job_classification) ||
+      a.schedule_name.localeCompare(b.schedule_name),
+  );
+}
+
 /**
  * Scores how well an Admin-configured schedule applies to a staff member.
  *   100  exact role/classification (Waiter/Waitress == waiterWaitress == "Waiters/ Waitress" after normalisation)
- *    80  schedule NAME clearly targets the same classification
- *    70  generic (Staff/Other) schedule for the staff member's own department
- *    40  generic (Staff/Other) schedule for any department
- *     0  not applicable (another role's schedule is never borrowed)
+ *    90  General Manager matches Management; Hotel/Restaurant Manager matches department Management
+ *    80  schedule NAME clearly targets the same classification (e.g. "Operation Manager Weekly Schedule" for Operations)
+ *    70  generic (Staff/Other) schedule for the staff member's own department (when name isn't another role)
+ *     0  not applicable (another role's or another department's schedule is never borrowed)
  */
 export function scoreWorkSchedule(schedule: WorkforceDbRow, ctx: ScheduleMatchContext): number {
   const scheduleClass = String(schedule.job_classification ?? "");
@@ -930,15 +1175,34 @@ export function scoreWorkSchedule(schedule: WorkforceDbRow, ctx: ScheduleMatchCo
   if (scheduleKey && ctxKeys.includes(scheduleKey)) return 100;
   if (scheduleClass && scheduleCanonical === ctx.canonicalClassification && ctx.canonicalClassification !== "Staff") return 100;
 
+  // Management role compatibility: General Manager can match "Management";
+  // department managers can match "Management" ONLY within their own department.
+  if (ctx.role === "manager" && (scheduleCanonical === "General Manager" || scheduleCanonical === "Management")) {
+    return scheduleCanonical === "General Manager" ? 100 : 90;
+  }
+  if (
+    (ctx.role === "hotelManager" || ctx.role === "restaurantManager") &&
+    scheduleCanonical === "Management"
+  ) {
+    const a = alnum(schedule.department);
+    const b = alnum(ctx.department);
+    if (a && b && (a === b || a.includes(b) || b.includes(a))) return 90;
+  }
+
   const nameCanonical = normalizeScheduleClassification(schedule.schedule_name);
   if (nameCanonical !== "Staff" && nameCanonical === ctx.canonicalClassification) return 80;
+
+  // If the schedule's own name explicitly names another specific role/classification
+  // (e.g., "Operation Manager Weekly Schedule"), never borrow it as a generic fallback
+  // for unrelated roles (Admin, General Manager, Waiter, etc.).
+  if (nameCanonical !== "Staff" && nameCanonical !== "Other") return 0;
 
   const generic = scheduleCanonical === "Staff" || scheduleCanonical === "Other";
   if (generic) {
     const a = alnum(schedule.department);
     const b = alnum(ctx.department);
     if (a && b && (a === b || a.includes(b) || b.includes(a))) return 70;
-    return 40;
+    return 0;
   }
   return 0;
 }

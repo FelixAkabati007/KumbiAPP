@@ -336,6 +336,25 @@ function DashboardContent() {
     reminder_minutes: number;
     source?: "schedule" | "assignment" | "fallback";
   } | null>(null);
+  const [roleScheduleSummary, setRoleScheduleSummary] = useState<{
+    role: string;
+    label: string;
+    attendanceMode: "exempt" | "manager_oversight" | "scheduled";
+    department: string;
+    note: string;
+  } | null>(null);
+  const [roleWeeklyDirectory, setRoleWeeklyDirectory] = useState<
+    Array<{
+      scheduleId?: string;
+      schedule_name: string;
+      job_classification: string;
+      department: string;
+      start_time: string;
+      end_time: string;
+      reminder_minutes: number;
+      source?: "schedule" | "default";
+    }>
+  >([]);
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const { currentTime } = usePropertyTime();
 
@@ -395,11 +414,19 @@ function DashboardContent() {
     ])
       .then(([attendanceData, scheduleData]: [
         { record?: typeof attendanceRecord } | null,
-        { schedule?: typeof roleSchedule } | null,
+        {
+          schedule?: typeof roleSchedule;
+          roleSummary?: typeof roleScheduleSummary;
+          roleSchedules?: typeof roleWeeklyDirectory;
+        } | null,
       ]) => {
         if (!cancelled) {
           setAttendanceRecord(attendanceData?.record ?? null);
           setRoleSchedule(scheduleData?.schedule ?? null);
+          setRoleScheduleSummary(scheduleData?.roleSummary ?? null);
+          setRoleWeeklyDirectory(
+            Array.isArray(scheduleData?.roleSchedules) ? scheduleData.roleSchedules : [],
+          );
           setAttendanceLoaded(true);
         }
       })
@@ -1011,8 +1038,15 @@ function DashboardContent() {
                   <Clock3 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
                 </CardHeader>
                 <CardContent className="relative z-10">
-                  <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                    Attendance
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+                      Attendance
+                    </div>
+                    {roleScheduleSummary && (
+                      <span className="rounded-full border border-orange-200 bg-orange-100/80 px-2.5 py-0.5 text-[11px] font-semibold text-orange-900 dark:border-orange-800/60 dark:bg-orange-950/60 dark:text-orange-200">
+                        {roleScheduleSummary.label}
+                      </span>
+                    )}
                   </div>
                   {roleSchedule ? (() => {
                     const liveShift = computeLiveShiftStatus({
@@ -1045,12 +1079,56 @@ function DashboardContent() {
                         )}
                       </div>
                     );
-                  })() : (
+                  })() : roleScheduleSummary ? (
+                    <div className="mt-2 rounded-xl border border-orange-200/80 bg-orange-50/70 p-2.5 text-xs dark:border-orange-800/50 dark:bg-orange-950/30">
+                      <p className="font-semibold text-orange-950 dark:text-orange-100">
+                        {roleScheduleSummary.label} · {roleScheduleSummary.department}
+                      </p>
+                      <p className="mt-0.5 text-orange-900/90 dark:text-orange-200/90">
+                        {roleScheduleSummary.note}
+                      </p>
+                    </div>
+                  ) : (
                     <p className="text-base leading-6 text-muted-foreground">
                       Check in before your scheduled start, check out at or after your
                       scheduled end, and wait for a manager approval before opening
                       other workspaces.
                     </p>
+                  )}
+                  {roleWeeklyDirectory.length > 0 && (
+                    <div
+                      data-role-weekly-directory="true"
+                      className="mt-2 rounded-xl border border-orange-200/70 bg-white/75 p-2 text-xs dark:border-orange-800/40 dark:bg-gray-900/40"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-orange-100 dark:border-orange-900/40">
+                        <span className="font-semibold text-orange-950 dark:text-orange-100">
+                          Weekly Role Reporting Times
+                        </span>
+                        <span className="text-[10px] font-medium text-muted-foreground">
+                          {roleWeeklyDirectory.length} {roleWeeklyDirectory.length === 1 ? "role" : "roles"} · {PROPERTY_TIME_ZONE}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 max-h-36 overflow-y-auto space-y-1 pr-1">
+                        {roleWeeklyDirectory.map((item, idx) => (
+                          <div
+                            key={item.scheduleId || `${item.department}-${item.job_classification}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-lg bg-orange-50/60 px-2 py-1 dark:bg-orange-950/20"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-gray-800 dark:text-gray-200">
+                                {item.job_classification}
+                              </p>
+                              <p className="truncate text-[10px] text-muted-foreground">
+                                {item.department} · {item.schedule_name}
+                              </p>
+                            </div>
+                            <span className="shrink-0 font-semibold text-orange-900 dark:text-orange-200 tabular-nums">
+                              {formatScheduleTime12h(item.start_time)} – {formatScheduleTime12h(item.end_time)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                   <DashboardLaunchButton
                     href={!isAttendanceExempt ? "/staff/attendance" : "/attendance"}

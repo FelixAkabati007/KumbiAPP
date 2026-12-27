@@ -111,4 +111,87 @@ describe("resolveWorkforceSchedule against a real PostgreSQL engine", () => {
       expect([role, s.start_time, s.end_time]).toEqual([role, st, en]);
     }
   });
+
+  it("8. General Manager and Admin NEVER inherit Operation Manager Weekly Schedule (Other)", async () => {
+    const { db, executor } = await freshDb();
+    await db.exec(`
+      INSERT INTO work_schedules (name, job_classification, department, start_time, end_time) VALUES
+       ('Operation Manager Weekly Schedule','Other','Operations','07:00','20:00'),
+       ('Waiters/ Waitress','Waiter/Waitress','Restaurant','06:00','23:59');
+      INSERT INTO users (id, role, name, email) VALUES ('${U}','manager','Bernard Ateeliya','gm@kumbisaly.com');
+      INSERT INTO staff_profiles (user_id, position, job_classification, department) VALUES ('${U}','Management','Management','Restaurant');
+    `);
+    const { s: gmSchedule } = await run(executor as never, "manager");
+    expect(gmSchedule.source).toBe("fallback");
+    expect(gmSchedule.schedule_name).not.toContain("Operation Manager");
+
+    // Admin with stale 'other' / 'Operations' staff profile still does NOT match Operation Manager Weekly Schedule
+    await db.exec(`
+      UPDATE users SET role='admin', name='Felix Akabati' WHERE id='${U}';
+      UPDATE staff_profiles SET position='Other', job_classification='other', department='Operations' WHERE user_id='${U}';
+    `);
+    const { s: adminSchedule } = await run(executor as never, "admin");
+    expect(adminSchedule.source).toBe("fallback");
+    expect(adminSchedule.schedule_name).not.toContain("Operation Manager");
+  });
+
+  it("9. Operations Manager matches Operation Manager Weekly Schedule while Hotel/Restaurant Managers stay isolated", async () => {
+    const { db, executor } = await freshDb();
+    await db.exec(`
+      INSERT INTO work_schedules (name, job_classification, department, start_time, end_time) VALUES
+       ('Operation Manager Weekly Schedule','Other','Operations','07:00','20:00'),
+       ('Reception (Hotel) Schedule','Reception','Hotel','06:00','23:00');
+      INSERT INTO users (id, role, name, email) VALUES ('${U}','operationsManager','Ops Lead','ops@kumbisaly.com');
+    `);
+    const { s: opsSchedule } = await run(executor as never, "operationsManager");
+    expect(opsSchedule.source).toBe("schedule");
+    expect(opsSchedule.schedule_name).toBe("Operation Manager Weekly Schedule");
+    expect([opsSchedule.start_time, opsSchedule.end_time]).toEqual(["07:00", "20:00"]);
+
+    await db.exec(`DELETE FROM staff_profiles; UPDATE users SET role='hotelManager';`);
+    const { s: hmSchedule } = await run(executor as never, "hotelManager");
+    expect(hmSchedule.source).toBe("fallback");
+
+    await db.exec(`DELETE FROM staff_profiles; UPDATE users SET role='restaurantManager';`);
+    const { s: rmSchedule } = await run(executor as never, "restaurantManager");
+    expect(rmSchedule.source).toBe("fallback");
+  });
+
+  it("10. explicit General Manager or Management schedule matches General Manager cleanly", async () => {
+    const { db, executor } = await freshDb();
+    await db.exec(`
+      INSERT INTO work_schedules (name, job_classification, department, start_time, end_time) VALUES
+       ('Operation Manager Weekly Schedule','Other','Operations','07:00','20:00'),
+       ('General Manager Schedule','General Manager','Management','08:00','18:00');
+      INSERT INTO users (id, role, name, email) VALUES ('${U}','manager','Bernard Ateeliya','gm@kumbisaly.com');
+      INSERT INTO staff_profiles (user_id, position, job_classification, department) VALUES ('${U}','Management','Management','Restaurant');
+    `);
+    const { s: gmSchedule } = await run(executor as never, "manager");
+    expect(gmSchedule.source).toBe("schedule");
+    expect(gmSchedule.schedule_name).toBe("General Manager Schedule");
+    expect([gmSchedule.start_time, gmSchedule.end_time]).toEqual(["08:00", "18:00"]);
+  });
+
+  it("11. misclassified waiterWaitress or housekeeping profile still matches their actual role schedule", async () => {
+    const { db, executor } = await freshDb();
+    await db.exec(`
+      INSERT INTO work_schedules (name, job_classification, department, start_time, end_time) VALUES
+       ('Reception (Hotel) Schedule','Reception','Hotel','06:00','23:00'),
+       ('House Keeping Schedule','Housekeeping','Hotel','06:00','17:00'),
+       ('Waiters/ Waitress','Waiter/Waitress','Restaurant','06:00','23:59');
+      INSERT INTO users (id, role, name, email) VALUES ('${U}','waiterWaitress','Roseca Akuke','r@kumbisaly.com');
+      INSERT INTO staff_profiles (user_id, position, job_classification, department) VALUES ('${U}','Waitress','reception','Restaurant');
+    `);
+    const { s: waiterSchedule } = await run(executor as never, "waiterWaitress");
+    expect(waiterSchedule.schedule_name).toBe("Waiters/ Waitress");
+    expect([waiterSchedule.start_time, waiterSchedule.end_time]).toEqual(["06:00", "23:59"]);
+
+    await db.exec(`
+      UPDATE users SET role='housekeeping', name='Harrison Banks' WHERE id='${U}';
+      UPDATE staff_profiles SET position='Housekeeper', job_classification='reception', department='HOTEL and Restaurant' WHERE user_id='${U}';
+    `);
+    const { s: hkSchedule } = await run(executor as never, "housekeeping");
+    expect(hkSchedule.schedule_name).toBe("House Keeping Schedule");
+    expect([hkSchedule.start_time, hkSchedule.end_time]).toEqual(["06:00", "17:00"]);
+  });
 });

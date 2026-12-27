@@ -570,5 +570,94 @@ describe("Workforce Schedule Rules & Classifications", () => {
       expect(schedule.startTime).toBe("02:01");
       expect(schedule.endTime).toBe("23:59");
     });
+
+    it("prevents Admin and General Manager from inheriting Operation Manager Weekly Schedule", async () => {
+      const mockWorkSchedules = [
+        {
+          schedule_id: "sched-ops",
+          schedule_name: "Operation Manager Weekly Schedule",
+          job_classification: "Other",
+          department: "Operations",
+          shift_period: "standard",
+          start_time: "07:00:00",
+          end_time: "20:00:00",
+          reminder_minutes: 20,
+          assignment_status: "default",
+        },
+        {
+          schedule_id: "sched-waiter",
+          schedule_name: "Waiters/ Waitress",
+          job_classification: "Waiter/Waitress",
+          department: "Restaurant",
+          shift_period: "standard",
+          start_time: "06:00:00",
+          end_time: "23:59:00",
+          reminder_minutes: 20,
+          assignment_status: "default",
+        },
+      ];
+
+      const makeExec = (userRow: Record<string, unknown>): WorkforceQueryExecutor => async (text: string) => {
+        if (text.includes("FROM users u")) return { rows: [userRow] };
+        if (text.includes("FROM work_schedules s")) return { rows: mockWorkSchedules };
+        return { rows: [] };
+      };
+
+      const gmSchedule = await resolveWorkforceSchedule(
+        "u-gm",
+        undefined,
+        makeExec({
+          user_id: "u-gm",
+          user_role: "manager",
+          user_name: "Bernard Ateeliya",
+          user_email: "gm@kumbisaly.com",
+          staff_id: "sp-gm",
+          position: "Management",
+          job_classification: "Management",
+          department: "Restaurant",
+        }),
+        "manager",
+      );
+      expect(gmSchedule.source).toBe("fallback");
+      expect(gmSchedule.schedule_name).not.toBe("Operation Manager Weekly Schedule");
+
+      const adminSchedule = await resolveWorkforceSchedule(
+        "u-admin",
+        undefined,
+        makeExec({
+          user_id: "u-admin",
+          user_role: "admin",
+          user_name: "Felix Akabati",
+          user_email: "felix@kumbisaly.com",
+          staff_id: "sp-admin",
+          position: "Other",
+          job_classification: "other",
+          department: "Operations",
+        }),
+        "admin",
+      );
+      expect(adminSchedule.source).toBe("fallback");
+      expect(adminSchedule.schedule_name).not.toBe("Operation Manager Weekly Schedule");
+
+      const opsManagerSchedule = await resolveWorkforceSchedule(
+        "u-ops-mgr",
+        undefined,
+        makeExec({
+          user_id: "u-ops-mgr",
+          user_role: "operationsManager",
+          user_name: "Ops Manager",
+          user_email: "ops@kumbisaly.com",
+          staff_id: "sp-ops",
+          position: "Operations Manager",
+          job_classification: "Other",
+          department: "Operations",
+        }),
+        "operationsManager",
+      );
+      expect(opsManagerSchedule.source).toBe("schedule");
+      expect(opsManagerSchedule.schedule_name).toBe("Operation Manager Weekly Schedule");
+      expect(opsManagerSchedule.start_time).toBe("07:00");
+      expect(opsManagerSchedule.end_time).toBe("20:00");
+    });
   });
 });
