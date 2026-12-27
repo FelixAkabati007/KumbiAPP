@@ -267,10 +267,10 @@ export function PayrollDesk() {
   );
 
   return (
-    <Card className="min-w-0 overflow-hidden rounded-2xl border bg-card shadow-sm sm:rounded-xl">
-      <CardHeader className="p-4 sm:p-6">
+    <Card className="min-w-0 overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+      <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 p-4 sm:p-6 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
         <CardTitle className="flex items-center gap-2">
-          <Users className="h-5 w-5 text-primary" aria-hidden="true" />
+          <Users className="h-5 w-5 text-orange-600 dark:text-orange-400" aria-hidden="true" />
           Payroll &amp; compensation
         </CardTitle>
         <p className="text-sm text-muted-foreground">

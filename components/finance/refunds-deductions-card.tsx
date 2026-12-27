@@ -61,8 +61,8 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
   }, [filtered, safePage]);
 
   return (
-    <Card>
-      <CardHeader className="space-y-3">
+    <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+      <CardHeader className="space-y-3 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-4 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle>Refunds &amp; Deductions by Business Area</CardTitle>
@@ -72,7 +72,12 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
               from its originating business area and logged below.
             </p>
           </div>
-          <Button asChild variant="outline" size="sm">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70 dark:hover:bg-orange-950/30"
+          >
             <Link href="/refunds">Open Refund Management</Link>
           </Button>
         </div>
@@ -83,6 +88,11 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
               size="sm"
               variant={refundDeptFilter === "all" ? "default" : "outline"}
               onClick={() => onRefundDeptFilterChange("all")}
+              className={`rounded-xl ${
+                refundDeptFilter === "all"
+                  ? "border-0 bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+                  : "border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70"
+              }`}
             >
               All Areas (GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)})
             </Button>
@@ -95,6 +105,11 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
                   refundDeptFilter === dept.department ? "default" : "outline"
                 }
                 onClick={() => onRefundDeptFilterChange(dept.department)}
+                className={`rounded-xl ${
+                  refundDeptFilter === dept.department
+                    ? "border-0 bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+                    : "border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70"
+                }`}
               >
                 {departmentLabels[dept.department]} (-GHS{" "}
                 {dept.refundAmount.toFixed(2)})
@@ -112,13 +127,13 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search refunds..."
                 aria-label="Search refunds"
-                className="h-9 pl-8 text-sm"
+                className="h-9 rounded-xl border-orange-200 bg-white/90 pl-8 text-sm dark:border-orange-700 dark:bg-gray-900/70"
               />
             </div>
           )}
         </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="pt-4">
         {filtered.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {refundLogs.length === 0
@@ -127,9 +142,9 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
           </p>
         ) : (
           <div className="space-y-3">
-            <div className="max-h-72 overflow-auto rounded-md border">
+            <div className="vertical-scroll-panel max-h-72 rounded-xl border border-orange-200/80 dark:border-orange-700">
               <table className="w-full min-w-[780px] text-sm">
-                <thead className="sticky top-0 bg-background/95 backdrop-blur">
+                <thead className="sticky top-0 z-10 bg-orange-50/95 backdrop-blur dark:bg-gray-900/95">
                   <tr className="border-b text-left">
                     <th className="p-2.5">Reference</th>
                     <th className="p-2.5">Business Area</th>
@@ -185,6 +200,7 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
                     variant="outline"
                     disabled={safePage <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                     Prev
@@ -198,6 +214,7 @@ export const RefundsDeductionsCard = memo(function RefundsDeductionsCard({
                     variant="outline"
                     disabled={safePage >= totalPages}
                     onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70"
                   >
                     Next
                     <ChevronRight className="h-3.5 w-3.5" />

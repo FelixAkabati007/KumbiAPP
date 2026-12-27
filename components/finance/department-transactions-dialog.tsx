@@ -146,9 +146,9 @@ export function DepartmentTransactionsDialog({
       open={Boolean(selectedDepartment)}
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-4xl">
+      <DialogContent className="max-h-[85dvh] overflow-y-auto rounded-3xl border border-orange-200 bg-white/95 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/95 sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="text-orange-950 dark:text-orange-100">
             {selectedDepartment
               ? departmentLabels[selectedDepartment]
               : "Department"}{" "}
@@ -170,7 +170,7 @@ export function DepartmentTransactionsDialog({
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter department entries..."
               aria-label="Filter department transactions"
-              className="h-9 pl-8 text-sm"
+              className="h-9 rounded-xl border-orange-200 bg-white/90 pl-8 text-sm dark:border-orange-700 dark:bg-gray-900/70"
             />
           </div>
           <Button
@@ -180,19 +180,20 @@ export function DepartmentTransactionsDialog({
               selectedDepartment && onExportExcel(selectedDepartment, filtered)
             }
             disabled={!selectedDepartment || filtered.length === 0}
+            className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80"
           >
-            <Download className="mr-2 h-4 w-4" /> Download Excel
+            <Download className="mr-2 h-4 w-4 text-orange-600 dark:text-orange-400" /> Download Excel
           </Button>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-orange-200/80 bg-orange-50/70 px-3 py-2 text-sm dark:border-orange-800/60 dark:bg-orange-950/30">
           <span>Canonical ledger postings: {filtered.length}</span>
-          <span className="font-semibold">
+          <span className="font-semibold text-orange-900 dark:text-orange-200">
             Net revenue GHS {departmentRevenue.toFixed(2)}
           </span>
         </div>
-        <div className="max-h-[50vh] overflow-auto rounded-md border">
+        <div className="vertical-scroll-panel max-h-[50vh] rounded-xl border border-orange-200/80 dark:border-orange-700">
           <table className="w-full min-w-[760px] text-sm">
-            <thead className="sticky top-0 bg-background/95 backdrop-blur">
+            <thead className="sticky top-0 z-10 bg-orange-50/95 backdrop-blur dark:bg-gray-900/95">
               <tr className="border-b text-left">
                 <th className="p-3">Transaction</th>
                 <th className="p-3">Source</th>
@@ -280,6 +281,7 @@ export function DepartmentTransactionsDialog({
                 variant="outline"
                 disabled={safePage <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 Prev
@@ -293,6 +295,7 @@ export function DepartmentTransactionsDialog({
                 variant="outline"
                 disabled={safePage >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80"
               >
                 Next
                 <ChevronRight className="h-3.5 w-3.5" />

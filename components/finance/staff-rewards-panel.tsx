@@ -116,11 +116,11 @@ export function StaffRewardsPanel() {
   const activeQueue = claims.filter((c) => ["pending_manager", "approved_for_payroll"].includes(c.status));
 
   return (
-    <Card className="border-primary/20 bg-primary/[0.03]">
-      <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-start sm:justify-between">
+    <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+      <CardHeader className="flex flex-col gap-3 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 sm:flex-row sm:items-start sm:justify-between dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
         <div>
           <div className="flex items-center gap-2">
-            <Award className="h-5 w-5 text-primary" aria-hidden="true" />
+            <Award className="h-5 w-5 text-orange-600 dark:text-orange-400" aria-hidden="true" />
             <CardTitle>Staff Points &amp; Rewards</CardTitle>
           </div>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -128,44 +128,54 @@ export function StaffRewardsPanel() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" size="sm">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70 dark:hover:bg-orange-950/30"
+          >
             <Link href="/payroll">
-              Payroll integration <ArrowUpRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              Payroll integration <ArrowUpRight className="ml-1.5 h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
             </Link>
           </Button>
-          <Button asChild variant="outline" size="sm">
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70 dark:hover:bg-orange-950/30"
+          >
             <Link href="/performance">
-              Open performance dashboard <ArrowUpRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+              Open performance dashboard <ArrowUpRight className="ml-1.5 h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
             </Link>
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 pt-4">
         <div className="grid gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border bg-background p-3">
+          <div className="rounded-2xl border border-orange-200/80 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/50">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Staff measured</p>
             <p className="mt-1 text-xl font-semibold">{summary?.staff_count ?? 0}</p>
           </div>
-          <div className="rounded-lg border bg-background p-3">
+          <div className="rounded-2xl border border-orange-200/80 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/50">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Points this month</p>
-            <p className="mt-1 text-xl font-semibold">{Number(summary?.total_points ?? 0).toLocaleString()}</p>
+            <p className="mt-1 text-xl font-semibold text-orange-700 dark:text-orange-300">{Number(summary?.total_points ?? 0).toLocaleString()}</p>
           </div>
-          <div className="rounded-lg border bg-background p-3">
+          <div className="rounded-2xl border border-orange-200/80 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/50">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Pending approvals</p>
-            <p className="mt-1 text-xl font-semibold">{summaryCounts.pendingCount}</p>
+            <p className="mt-1 text-xl font-semibold text-amber-700 dark:text-amber-300">{summaryCounts.pendingCount}</p>
           </div>
-          <div className="rounded-lg border bg-background p-3">
+          <div className="rounded-2xl border border-orange-200/80 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/50">
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Queued for payroll</p>
-            <p className="mt-1 text-xl font-semibold">{summaryCounts.approvedPayrollCount}</p>
+            <p className="mt-1 text-xl font-semibold text-emerald-700 dark:text-emerald-300">{summaryCounts.approvedPayrollCount}</p>
           </div>
         </div>
 
         {topStaff.length > 0 ? (
-          <div className="divide-y rounded-lg border bg-background">
+          <div className="divide-y divide-orange-100 rounded-2xl border border-orange-200/80 bg-white/85 dark:divide-orange-900/40 dark:border-orange-800/60 dark:bg-gray-900/50">
             {topStaff.map((member, index) => (
               <div className="flex items-center justify-between gap-3 p-3" key={member.staff_id}>
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-orange-500 to-amber-500 text-sm font-semibold text-white shadow-sm">
                     {index + 1}
                   </div>
                   <div className="min-w-0">
@@ -179,7 +189,10 @@ export function StaffRewardsPanel() {
                       Avail: {Number(member.available_points).toLocaleString()} pts
                     </span>
                   )}
-                  <Badge variant={Number(member.points) >= 0 ? "default" : "destructive"}>
+                  <Badge
+                    variant={Number(member.points) >= 0 ? "default" : "destructive"}
+                    className={Number(member.points) >= 0 ? "border-0 bg-gradient-to-r from-orange-500 to-amber-500 text-white" : ""}
+                  >
                     {Number(member.points).toLocaleString()} pts
                   </Badge>
                 </div>
@@ -187,7 +200,7 @@ export function StaffRewardsPanel() {
             ))}
           </div>
         ) : (
-          <div className="flex items-center gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 rounded-2xl border border-dashed border-orange-200 p-4 text-sm text-muted-foreground dark:border-orange-800">
             <Users className="h-4 w-4" aria-hidden="true" />
             No verified points recorded this month.
           </div>
@@ -196,13 +209,13 @@ export function StaffRewardsPanel() {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <p className="flex items-center gap-1.5 text-sm font-semibold">
-              <Gift className="h-4 w-4 text-primary" aria-hidden="true" />
+              <Gift className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
               Reward Claims Queue
             </p>
             <span className="text-xs text-muted-foreground">{activeQueue.length} active</span>
           </div>
           {activeQueue.length > 0 ? (
-            <div className="vertical-scroll-panel max-h-60 divide-y rounded-lg border bg-background">
+            <div className="vertical-scroll-panel max-h-60 divide-y divide-orange-100 rounded-2xl border border-orange-200/80 bg-white/85 dark:divide-orange-900/40 dark:border-orange-800/60 dark:bg-gray-900/50">
               {activeQueue.map((claim) => (
                 <div key={claim.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
                   <div className="min-w-0 space-y-0.5">

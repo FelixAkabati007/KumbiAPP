@@ -456,7 +456,7 @@ export default function FinancePage() {
             </Button>
             <LogoDisplay size="sm" />
             <div className="min-w-0">
-              <p className="hidden sm:block truncate text-xs font-medium text-primary">
+              <p className="hidden sm:block truncate text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
                 Finance workspace
               </p>
               <h1 className="truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">
@@ -470,7 +470,7 @@ export default function FinancePage() {
               onValueChange={(value) => setDatePreset(value as DatePreset)}
             >
               <SelectTrigger
-                className="w-full sm:w-[140px]"
+                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[140px]"
                 aria-label="Reporting period"
               >
                 <SelectValue placeholder="All time" />
@@ -490,20 +490,20 @@ export default function FinancePage() {
                   value={customStartDate}
                   onChange={(e) => setCustomStartDate(e.target.value)}
                   aria-label="Report start date"
-                  className="h-10 rounded-md border bg-background px-2.5 text-sm"
+                  className="h-10 rounded-xl border border-orange-200 bg-white/85 px-2.5 text-sm dark:border-orange-700 dark:bg-gray-800/85"
                 />
                 <input
                   type="date"
                   value={customEndDate}
                   onChange={(e) => setCustomEndDate(e.target.value)}
                   aria-label="Report end date"
-                  className="h-10 rounded-md border bg-background px-2.5 text-sm"
+                  className="h-10 rounded-xl border border-orange-200 bg-white/85 px-2.5 text-sm dark:border-orange-700 dark:bg-gray-800/85"
                 />
               </>
             )}
             <Select value={source} onValueChange={setSource}>
               <SelectTrigger
-                className="w-full sm:w-[150px]"
+                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[150px]"
                 aria-label="Transaction source"
               >
                 <SelectValue placeholder="All sources" />
@@ -521,7 +521,7 @@ export default function FinancePage() {
             </Select>
             <Select value={department} onValueChange={setDepartment}>
               <SelectTrigger
-                className="w-full sm:w-[165px]"
+                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[165px]"
                 aria-label="Profit and loss department"
               >
                 <SelectValue placeholder="All departments" />
@@ -541,6 +541,7 @@ export default function FinancePage() {
               onClick={handleRefreshAll}
               disabled={loading || pnlLoading}
               aria-label="Refresh finance transactions"
+              className="rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
               title={
                 lastSyncedAt
                   ? `Last synced at ${lastSyncedAt.toLocaleTimeString()}`
@@ -548,17 +549,22 @@ export default function FinancePage() {
               }
             >
               <RefreshCw
-                className={`mr-2 h-4 w-4 ${loading || pnlLoading ? "animate-spin" : ""}`}
+                className={`mr-2 h-4 w-4 text-orange-600 dark:text-orange-400 ${loading || pnlLoading ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
               Refresh
             </Button>
-            <Button asChild variant="outline">
+            <Button
+              asChild
+              variant="outline"
+              className="rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
+            >
               <Link href="/expenses">Operating expenses</Link>
             </Button>
             <Button
               onClick={() => exportTransactionsToExcel(filteredTransactions)}
               disabled={filteredTransactions.length === 0}
+              className="rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
             >
               <Download className="mr-2 h-4 w-4" aria-hidden="true" /> Export
               Excel
@@ -579,11 +585,11 @@ export default function FinancePage() {
               <Link
                 key={area.title}
                 href={area.href}
-                className="group flex flex-col justify-between rounded-xl border bg-card/90 px-3.5 py-2.5 shadow-sm transition hover:border-primary hover:bg-card"
+                className="group flex flex-col justify-between rounded-2xl border border-orange-200/80 bg-white/80 px-3.5 py-2.5 shadow-sm backdrop-blur-sm transition hover:border-orange-400 hover:bg-orange-50/75 hover:shadow-md dark:border-orange-700 dark:bg-gray-800/75 dark:hover:border-orange-500"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold">{area.title}</span>
-                  <span className="text-xs font-medium text-primary group-hover:underline">
+                  <span className="text-sm font-semibold text-foreground">{area.title}</span>
+                  <span className="text-xs font-semibold text-orange-600 group-hover:underline dark:text-orange-400">
                     {area.cta}
                   </span>
                 </div>
@@ -595,7 +601,7 @@ export default function FinancePage() {
           </section>
 
           {authority?.actingAuthority && (
-            <Alert className="border-border bg-muted/50">
+            <Alert className="rounded-2xl border-orange-300 bg-orange-50/80 dark:border-orange-700 dark:bg-orange-950/30">
               <AlertTitle>Acting Finance Authority</AlertTitle>
               <AlertDescription>
                 No active Finance Manager is assigned. As General Manager, you
@@ -626,7 +632,7 @@ export default function FinancePage() {
           <section aria-labelledby="pnl-heading" className="space-y-4">
             <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <p className="text-sm font-medium text-primary">
+                <p className="text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
                   Departmental performance
                 </p>
                 <h2
@@ -652,7 +658,7 @@ export default function FinancePage() {
                   </Link>
                 )}
                 {lastSyncedAt && (
-                  <span className="rounded-md bg-background/80 px-2 py-0.5 font-medium">
+                  <span className="rounded-xl border border-orange-200/80 bg-white/85 px-2.5 py-0.5 font-medium text-orange-900 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200">
                     Synced {lastSyncedAt.toLocaleTimeString()}
                   </span>
                 )}
@@ -662,7 +668,7 @@ export default function FinancePage() {
             {pnlLoading && !pnl ? (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {Array.from({ length: 4 }).map((_, index) => (
-                  <Card key={index} className="h-36 animate-pulse bg-card/60" />
+                  <Card key={index} className="h-36 animate-pulse rounded-3xl border-orange-200 bg-white/60 dark:border-orange-700 dark:bg-gray-800/60" />
                 ))}
               </div>
             ) : (
@@ -679,9 +685,9 @@ export default function FinancePage() {
                         setSelectedDepartment(item.department);
                       }
                     }}
-                    className="cursor-pointer overflow-hidden transition hover:border-primary hover:shadow-md"
+                    className="cursor-pointer overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm transition hover:-translate-y-0.5 hover:border-orange-400 hover:shadow-md dark:border-orange-700 dark:bg-gray-800/75 dark:hover:border-orange-500"
                   >
-                    <CardHeader className="pb-2">
+                    <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                       <CardTitle className="text-base">
                         {departmentLabels[item.department]}
                       </CardTitle>
@@ -689,8 +695,8 @@ export default function FinancePage() {
                         {item.margin.toFixed(1)}% margin · View transactions
                       </p>
                     </CardHeader>
-                    <CardContent className="space-y-2">
-                      <p className="text-2xl font-bold">
+                    <CardContent className="space-y-2 pt-3">
+                      <p className="text-2xl font-bold text-orange-800 dark:text-orange-200">
                         GHS {item.profit.toFixed(2)}
                       </p>
                       <div className="flex justify-between text-xs text-muted-foreground">
@@ -709,9 +715,9 @@ export default function FinancePage() {
                           Refunds -GHS {item.refundAmount.toFixed(2)}
                         </span>
                       </div>
-                      <div className="h-2 overflow-hidden rounded-full bg-muted">
+                      <div className="h-2 overflow-hidden rounded-full bg-orange-100 dark:bg-orange-950/60">
                         <div
-                          className={`h-full ${item.profit >= 0 ? "bg-primary" : "bg-destructive"}`}
+                          className={`h-full ${item.profit >= 0 ? "bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500" : "bg-destructive"}`}
                           style={{
                             width: `${Math.min(Math.max(item.revenue ? Math.abs(item.profit / item.revenue) * 100 : 0, 0), 100)}%`,
                           }}
@@ -723,59 +729,59 @@ export default function FinancePage() {
               </div>
             )}
 
-            <Card>
-              <CardHeader className="pb-3">
+            <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle>Consolidated P&amp;L</CardTitle>
                 <p className="text-sm text-muted-foreground">
                   Use this view for management decisions; reconciliation remains
                   in the transaction register below.
                 </p>
               </CardHeader>
-              <CardContent>
+              <CardContent className="pt-4">
                 {pnlLoading && !pnl ? (
                   <p className="text-sm text-muted-foreground">
                     Calculating departmental results...
                   </p>
                 ) : (
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                    <div>
+                    <div className="rounded-2xl border border-orange-200/70 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/40">
                       <p className="text-xs uppercase tracking-wide text-muted-foreground">
                         Gross revenue
                       </p>
-                      <p className="text-xl font-semibold">
+                      <p className="mt-0.5 text-xl font-semibold">
                         GHS {(pnl?.totals.grossRevenue ?? 0).toFixed(2)}
                       </p>
                     </div>
-                    <div>
+                    <div className="rounded-2xl border border-orange-200/70 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/40">
                       <p className="text-xs uppercase tracking-wide text-muted-foreground">
                         Refunds
                       </p>
-                      <p className="text-xl font-semibold">
+                      <p className="mt-0.5 text-xl font-semibold text-destructive">
                         GHS {(pnl?.totals.refundAmount ?? 0).toFixed(2)}
                       </p>
                     </div>
-                    <div>
+                    <div className="rounded-2xl border border-orange-200/70 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/40">
                       <p className="text-xs uppercase tracking-wide text-muted-foreground">
                         Net revenue
                       </p>
-                      <p className="text-xl font-semibold">
+                      <p className="mt-0.5 text-xl font-semibold">
                         GHS {(pnl?.totals.revenue ?? 0).toFixed(2)}
                       </p>
                     </div>
-                    <div>
+                    <div className="rounded-2xl border border-orange-200/70 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-gray-900/40">
                       <p className="text-xs uppercase tracking-wide text-muted-foreground">
                         Total costs
                       </p>
-                      <p className="text-xl font-semibold">
+                      <p className="mt-0.5 text-xl font-semibold">
                         GHS {(pnl?.totals.expense ?? 0).toFixed(2)}
                       </p>
                     </div>
-                    <div>
-                      <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                    <div className="rounded-2xl border border-orange-300/80 bg-gradient-to-br from-orange-50 via-amber-50/80 to-yellow-50/70 p-3 dark:border-orange-700 dark:from-orange-950/40 dark:via-amber-950/30 dark:to-yellow-950/20">
+                      <p className="text-xs uppercase tracking-wide text-orange-900/80 dark:text-orange-200/80">
                         Net profit
                       </p>
                       <p
-                        className={`text-xl font-semibold ${(pnl?.totals.profit ?? 0) >= 0 ? "text-primary" : "text-destructive"}`}
+                        className={`mt-0.5 text-xl font-bold ${(pnl?.totals.profit ?? 0) >= 0 ? "text-orange-700 dark:text-orange-300" : "text-destructive"}`}
                       >
                         GHS {(pnl?.totals.profit ?? 0).toFixed(2)}{" "}
                         <span className="text-sm font-normal">
@@ -795,7 +801,7 @@ export default function FinancePage() {
               onRefundDeptFilterChange={setRefundDeptFilter}
             />
 
-            <div className="rounded-lg border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-5 text-muted-foreground">
+            <div className="rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50/90 via-amber-50/80 to-yellow-50/70 px-4 py-3 text-xs leading-5 text-muted-foreground dark:border-orange-800 dark:from-orange-950/40 dark:via-amber-950/30 dark:to-yellow-950/20">
               <span className="font-semibold text-foreground">
                 Finance terms:
               </span>{" "}
@@ -941,8 +947,11 @@ export default function FinancePage() {
             refreshKey={refreshKey}
           />
 
-          <Card aria-labelledby="exception-history-heading">
-            <CardHeader>
+          <Card
+            aria-labelledby="exception-history-heading"
+            className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75"
+          >
+            <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
               <CardTitle id="exception-history-heading">
                 Classification history
               </CardTitle>
@@ -951,16 +960,19 @@ export default function FinancePage() {
                 classification and reason.
               </p>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="space-y-4 pt-4">
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <input
                   value={historyResolver}
                   onChange={(event) => setHistoryResolver(event.target.value)}
                   placeholder="Filter by resolver"
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                  className="h-10 rounded-xl border border-orange-200 bg-white/90 px-3 text-sm dark:border-orange-700 dark:bg-gray-900/70"
                 />
                 <Select value={historySource} onValueChange={setHistorySource}>
-                  <SelectTrigger aria-label="Filter assigned source">
+                  <SelectTrigger
+                    aria-label="Filter assigned source"
+                    className="rounded-xl border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/70"
+                  >
                     <SelectValue placeholder="Assigned source" />
                   </SelectTrigger>
                   <SelectContent>
@@ -977,14 +989,14 @@ export default function FinancePage() {
                   value={historyFrom}
                   onChange={(event) => setHistoryFrom(event.target.value)}
                   aria-label="History from date"
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                  className="h-10 rounded-xl border border-orange-200 bg-white/90 px-3 text-sm dark:border-orange-700 dark:bg-gray-900/70"
                 />
                 <input
                   type="date"
                   value={historyTo}
                   onChange={(event) => setHistoryTo(event.target.value)}
                   aria-label="History to date"
-                  className="h-10 rounded-md border bg-background px-3 text-sm"
+                  className="h-10 rounded-xl border border-orange-200 bg-white/90 px-3 text-sm dark:border-orange-700 dark:bg-gray-900/70"
                 />
               </div>
               {exceptionHistory.length === 0 ? (
@@ -992,9 +1004,9 @@ export default function FinancePage() {
                   No resolved classifications match these filters.
                 </p>
               ) : (
-                <div className="max-h-72 overflow-auto rounded-md border">
+                <div className="vertical-scroll-panel max-h-72 rounded-xl border border-orange-200/80 dark:border-orange-700">
                   <table className="w-full min-w-[720px] text-sm">
-                    <thead className="sticky top-0 bg-background/95 backdrop-blur">
+                    <thead className="sticky top-0 z-10 bg-orange-50/95 backdrop-blur dark:bg-gray-900/95">
                       <tr className="border-b text-left">
                         <th className="p-2">Transaction</th>
                         <th className="p-2">Original</th>
@@ -1040,7 +1052,7 @@ export default function FinancePage() {
 
           <section aria-labelledby="people-costs-heading" className="space-y-4">
             <div>
-              <p className="text-sm font-medium text-primary">
+              <p className="text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
                 People costs and incentives
               </p>
               <h2
@@ -1061,54 +1073,54 @@ export default function FinancePage() {
             className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
             aria-label="Finance summary"
           >
-            <Card>
-              <CardHeader className="pb-2">
+            <Card className="overflow-hidden rounded-2xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle className="text-sm">Completed gross</CardTitle>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Revenue from completed hotel and restaurant transactions.
                 </p>
               </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-bold">
+              <CardContent className="pt-3">
+                <p className="text-2xl font-bold text-orange-800 dark:text-orange-200">
                   GHS {totals.gross.toFixed(2)}
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardHeader className="pb-2">
+            <Card className="overflow-hidden rounded-2xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle className="text-sm">Settled payments</CardTitle>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Completed payments included in the current finance review.
                 </p>
               </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-bold">{totals.count}</p>
+              <CardContent className="pt-3">
+                <p className="text-2xl font-bold text-amber-700 dark:text-amber-300">{totals.count}</p>
               </CardContent>
             </Card>
-            <Card>
-              <CardHeader className="pb-2">
+            <Card className="overflow-hidden rounded-2xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle className="text-sm">Refunds issued</CardTitle>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Count and value of refund postings in the current register.
                 </p>
               </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-bold">{totals.refunds}</p>
+              <CardContent className="pt-3">
+                <p className="text-2xl font-bold text-destructive">{totals.refunds}</p>
                 <p className="text-xs text-muted-foreground">
                   GHS {totals.refundValue.toFixed(2)} reversed
                 </p>
               </CardContent>
             </Card>
-            <Card>
-              <CardHeader className="pb-2">
+            <Card className="overflow-hidden rounded-2xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle className="text-sm">Complimentary waived</CardTitle>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Approved VIP/complimentary value used, sourced from
                   authorization usage.
                 </p>
               </CardHeader>
-              <CardContent>
-                <p className="text-2xl font-bold">
+              <CardContent className="pt-3">
+                <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
                   GHS {(pnl?.complimentary.waivedAmount ?? 0).toFixed(2)}
                 </p>
                 <p className="text-xs text-muted-foreground">
@@ -1118,13 +1130,16 @@ export default function FinancePage() {
             </Card>
           </section>
 
-          <Card id="transactions">
-            <CardHeader className="space-y-3">
+          <Card
+            id="transactions"
+            className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75"
+          >
+            <CardHeader className="space-y-3 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-4 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle className="flex items-center gap-2">
                     <CreditCard
-                      className="h-5 w-5 text-primary"
+                      className="h-5 w-5 text-orange-600 dark:text-orange-400"
                       aria-hidden="true"
                     />
                     Recent transactions
@@ -1143,8 +1158,9 @@ export default function FinancePage() {
                     variant="outline"
                     onClick={() => exportTransactionsToCsv(filteredTransactions)}
                     disabled={filteredTransactions.length === 0}
+                    className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70 dark:hover:bg-orange-950/30"
                   >
-                    <Download className="mr-1.5 h-3.5 w-3.5" />
+                    <Download className="mr-1.5 h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
                     Export CSV
                   </Button>
                 </div>
@@ -1160,7 +1176,7 @@ export default function FinancePage() {
                     placeholder="Quick search ref, guest, room..."
                     value={txSearch}
                     onChange={(event) => setTxSearch(event.target.value)}
-                    className="pl-8"
+                    className="rounded-xl border-orange-200 bg-white/90 pl-8 dark:border-orange-700 dark:bg-gray-900/70"
                   />
                 </div>
                 <Input
@@ -1168,12 +1184,14 @@ export default function FinancePage() {
                   placeholder="Menu item"
                   value={discountMenuItem}
                   onChange={(event) => setDiscountMenuItem(event.target.value)}
+                  className="rounded-xl border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/70"
                 />
                 <Input
                   aria-label="Filter by staff member"
                   placeholder="Staff member or email"
                   value={discountStaff}
                   onChange={(event) => setDiscountStaff(event.target.value)}
+                  className="rounded-xl border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/70"
                 />
                 <Input
                   aria-label="Minimum discount"
@@ -1183,6 +1201,7 @@ export default function FinancePage() {
                   placeholder="Min discount (GHS)"
                   value={minDiscount}
                   onChange={(event) => setMinDiscount(event.target.value)}
+                  className="rounded-xl border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/70"
                 />
                 <Input
                   aria-label="Maximum discount"
@@ -1192,10 +1211,11 @@ export default function FinancePage() {
                   placeholder="Max discount (GHS)"
                   value={maxDiscount}
                   onChange={(event) => setMaxDiscount(event.target.value)}
+                  className="rounded-xl border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/70"
                 />
               </div>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-3 pt-4">
               {loading && transactions.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Loading transactions...
@@ -1206,9 +1226,9 @@ export default function FinancePage() {
                 </p>
               ) : (
                 <>
-                  <div className="vertical-scroll-panel max-h-[24rem] rounded-md border">
+                  <div className="vertical-scroll-panel max-h-[24rem] rounded-xl border border-orange-200/80 dark:border-orange-700">
                     <table className="w-full min-w-[760px] text-sm">
-                      <thead className="sticky top-0 bg-background/95 backdrop-blur">
+                      <thead className="sticky top-0 z-10 bg-orange-50/95 backdrop-blur dark:bg-gray-900/95">
                         <tr className="border-b text-left">
                           <th className="p-3">Transaction</th>
                           <th className="p-3">Source</th>
@@ -1320,7 +1340,7 @@ export default function FinancePage() {
                         onValueChange={(value) => setTxPageSize(Number(value))}
                       >
                         <SelectTrigger
-                          className="h-8 w-[105px] text-xs"
+                          className="h-8 w-[105px] rounded-xl border-orange-200 bg-white/85 text-xs dark:border-orange-700 dark:bg-gray-900/70"
                           aria-label="Rows per page"
                         >
                           <SelectValue />
@@ -1337,6 +1357,7 @@ export default function FinancePage() {
                         variant="outline"
                         disabled={safeTxPage <= 1}
                         onClick={() => setTxPage((p) => Math.max(1, p - 1))}
+                        className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70"
                       >
                         <ChevronLeft className="h-3.5 w-3.5" />
                         Prev
@@ -1352,6 +1373,7 @@ export default function FinancePage() {
                         onClick={() =>
                           setTxPage((p) => Math.min(txTotalPages, p + 1))
                         }
+                        className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70"
                       >
                         Next
                         <ChevronRight className="h-3.5 w-3.5" />

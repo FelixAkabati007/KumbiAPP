@@ -163,16 +163,16 @@ export function GymFinanceQueuePanel({
   const pendingTotal = payments.length + refunds.length;
 
   return (
-    <Card>
+    <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
       <CardHeader
-        className={`flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between ${pendingTotal === 0 && !loading ? "py-3" : ""}`}
+        className={`flex flex-col gap-2 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 sm:flex-row sm:items-center sm:justify-between dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10 ${pendingTotal === 0 && !loading ? "py-3" : ""}`}
       >
         <div className="space-y-0.5">
           <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-            <Dumbbell className="h-4 w-4 text-primary" />
+            <Dumbbell className="h-4 w-4 text-orange-600 dark:text-orange-400" />
             Gym &amp; Fitness Settlements &amp; Refund Approvals
             {pendingTotal > 0 ? (
-              <Badge className="bg-orange-600 text-white">{pendingTotal} pending</Badge>
+              <Badge className="border-0 bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-sm">{pendingTotal} pending</Badge>
             ) : !loading ? (
               <span className="inline-flex items-center gap-1 text-xs font-normal text-muted-foreground">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
@@ -192,20 +192,26 @@ export function GymFinanceQueuePanel({
             variant="outline"
             onClick={() => void loadQueue(false)}
             disabled={loading}
+            className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70 dark:hover:bg-orange-950/30"
           >
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 text-orange-600 dark:text-orange-400 ${loading ? "animate-spin" : ""}`} />
             Sync
           </Button>
-          <Button asChild size="sm" variant="outline">
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="rounded-xl border-orange-200 bg-white/85 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/70 dark:hover:bg-orange-950/30"
+          >
             <Link href="/gym">
               Open Gym Desk
-              <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+              <ExternalLink className="ml-1.5 h-3.5 w-3.5 text-orange-600 dark:text-orange-400" />
             </Link>
           </Button>
         </div>
       </CardHeader>
       {(loading || pendingTotal > 0) && (
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 pt-4">
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading Gym Finance queue...</p>
         ) : (
@@ -213,7 +219,7 @@ export function GymFinanceQueuePanel({
             {payments.map((p) => (
               <div
                 key={p.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-200/80 bg-orange-50/40 p-3 text-sm dark:border-orange-800/60 dark:bg-gray-900/50"
               >
                 <div>
                   <div className="flex items-center gap-2">
@@ -237,6 +243,7 @@ export function GymFinanceQueuePanel({
                         size="sm"
                         disabled={busyId === p.id}
                         onClick={() => void handlePaymentAction(p.id, "approve_and_post")}
+                        className="rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                       >
                         <ShieldCheck className="mr-1 h-3.5 w-3.5" />
                         Verify &amp; Post
@@ -290,6 +297,7 @@ export function GymFinanceQueuePanel({
                         size="sm"
                         disabled={busyId === r.id}
                         onClick={() => void handleRefundAction(r.id, "approve")}
+                        className="rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                       >
                         Approve Refund
                       </Button>

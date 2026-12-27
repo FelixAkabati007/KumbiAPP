@@ -845,15 +845,19 @@ function GymWorkspace() {
             size="sm"
             onClick={() => void loadWorkspaceData(false)}
             disabled={loading}
-            className="rounded-xl border-orange-200 dark:border-orange-700"
+            className="rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
           >
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 text-orange-600 dark:text-orange-400 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
           {hasPermission(userRole, "finance") && (
-            <Button asChild size="sm" variant="outline" className="rounded-xl border-orange-300">
+            <Button
+              asChild
+              size="sm"
+              className="rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+            >
               <Link href="/finance">
-                <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-orange-600" />
+                <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
                 Finance Ledger
               </Link>
             </Button>
@@ -892,13 +896,13 @@ function GymWorkspace() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-orange-200/80 bg-white/80 dark:border-orange-800 dark:bg-gray-900/70">
+          <Card className="rounded-2xl border-orange-200/80 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
             <CardHeader className="pb-1 pt-4">
               <CardDescription className="flex items-center justify-between text-xs font-medium">
                 <span>Active Memberships</span>
-                <Users className="h-4 w-4 text-blue-600" />
+                <Users className="h-4 w-4 text-amber-600 dark:text-amber-400" />
               </CardDescription>
-              <CardTitle className="text-2xl font-bold text-blue-700 dark:text-blue-400">
+              <CardTitle className="text-2xl font-bold text-amber-700 dark:text-amber-300">
                 {summary.activeMemberships}
               </CardTitle>
             </CardHeader>
@@ -907,11 +911,11 @@ function GymWorkspace() {
             </CardContent>
           </Card>
 
-          <Card className="rounded-2xl border-orange-200/80 bg-white/80 dark:border-orange-800 dark:bg-gray-900/70">
+          <Card className="rounded-2xl border-orange-200/80 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
             <CardHeader className="pb-1 pt-4">
               <CardDescription className="flex items-center justify-between text-xs font-medium">
                 <span>Today&apos;s Gym Revenue</span>
-                <Banknote className="h-4 w-4 text-orange-600" />
+                <Banknote className="h-4 w-4 text-orange-600 dark:text-orange-400" />
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-orange-700 dark:text-orange-300">
                 GHS {summary.todaysRevenue.toFixed(2)}
@@ -926,12 +930,12 @@ function GymWorkspace() {
             role="button"
             tabIndex={0}
             onClick={() => setActiveTab("finance")}
-            className="cursor-pointer rounded-2xl border-orange-300/90 bg-orange-50/80 transition hover:shadow-md dark:border-orange-700 dark:bg-orange-950/40"
+            className="cursor-pointer rounded-2xl border-orange-300/90 bg-gradient-to-br from-orange-50/90 via-amber-50/80 to-yellow-50/75 shadow-sm transition hover:border-orange-400 hover:shadow-md dark:border-orange-700 dark:from-orange-950/45 dark:via-amber-950/35 dark:to-yellow-950/30"
           >
             <CardHeader className="pb-1 pt-4">
               <CardDescription className="flex items-center justify-between text-xs font-semibold text-orange-800 dark:text-orange-200">
                 <span>Finance Queue</span>
-                <ShieldCheck className="h-4 w-4 text-orange-600" />
+                <ShieldCheck className="h-4 w-4 text-orange-600 dark:text-orange-400" />
               </CardDescription>
               <CardTitle className="text-2xl font-bold text-orange-900 dark:text-orange-100">
                 {summary.pendingFinanceCount + summary.pendingRefundsCount}
@@ -945,25 +949,37 @@ function GymWorkspace() {
 
         {/* Main Operational Tabs */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1.5 rounded-2xl border border-orange-200 bg-white/80 p-1.5 dark:border-orange-800 dark:bg-gray-900/80">
-            <TabsTrigger value="bookings" className="rounded-xl px-4 py-2 text-xs sm:text-sm">
+          <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1.5 rounded-2xl border border-orange-200 bg-white/80 p-1.5 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+            <TabsTrigger
+              value="bookings"
+              className="rounded-xl px-4 py-2 text-xs sm:text-sm data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-sm"
+            >
               <CalendarDays className="mr-1.5 h-4 w-4" />
               Session Bookings &amp; Check-In
             </TabsTrigger>
-            <TabsTrigger value="members" className="rounded-xl px-4 py-2 text-xs sm:text-sm">
+            <TabsTrigger
+              value="members"
+              className="rounded-xl px-4 py-2 text-xs sm:text-sm data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-sm"
+            >
               <Users className="mr-1.5 h-4 w-4" />
               Members &amp; Subscriptions ({members.length})
             </TabsTrigger>
-            <TabsTrigger value="finance" className="rounded-xl px-4 py-2 text-xs sm:text-sm">
+            <TabsTrigger
+              value="finance"
+              className="rounded-xl px-4 py-2 text-xs sm:text-sm data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-sm"
+            >
               <CreditCard className="mr-1.5 h-4 w-4" />
               Finance Department Settlement &amp; Refunds
               {summary.pendingFinanceCount + summary.pendingRefundsCount > 0 && (
-                <Badge className="ml-2 bg-orange-600 text-white">
+                <Badge className="ml-2 border-0 bg-orange-600 text-white">
                   {summary.pendingFinanceCount + summary.pendingRefundsCount}
                 </Badge>
               )}
             </TabsTrigger>
-            <TabsTrigger value="plans" className="rounded-xl px-4 py-2 text-xs sm:text-sm">
+            <TabsTrigger
+              value="plans"
+              className="rounded-xl px-4 py-2 text-xs sm:text-sm data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-sm"
+            >
               <Dumbbell className="mr-1.5 h-4 w-4" />
               Gym Plans &amp; Rates
             </TabsTrigger>
@@ -973,16 +989,20 @@ function GymWorkspace() {
           <TabsContent value="bookings" className="space-y-4">
             <div className="grid gap-5 lg:grid-cols-12">
               {/* Book Session Card */}
-              <Card className="rounded-3xl border-orange-200 bg-white/85 shadow-sm dark:border-orange-800 dark:bg-gray-900/80 lg:col-span-4">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
+              <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75 lg:col-span-4">
+                <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
+                  <div className="flex items-center justify-between gap-2">
                     <CardTitle className="text-base font-bold">Book Gym Session</CardTitle>
                     <Button
                       type="button"
                       size="sm"
                       variant={quickWalkIn ? "default" : "outline"}
                       onClick={() => setQuickWalkIn((v) => !v)}
-                      className="h-7 rounded-xl text-xs"
+                      className={`h-7 rounded-xl text-xs ${
+                        quickWalkIn
+                          ? "bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+                          : "border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80"
+                      }`}
                     >
                       <UserPlus className="mr-1 h-3.5 w-3.5" />
                       {quickWalkIn ? "Existing Member" : "Quick Walk-In"}
@@ -992,7 +1012,7 @@ function GymWorkspace() {
                     Schedule a workout slot, personal training session, or hotel guest pass.
                   </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="pt-4">
                   <form onSubmit={handleCreateBooking} className="space-y-3">
                     {quickWalkIn ? (
                       <div className="space-y-2 rounded-2xl border border-orange-200/80 bg-orange-50/50 p-3 dark:border-orange-800 dark:bg-orange-950/30">
@@ -1180,8 +1200,8 @@ function GymWorkspace() {
               </Card>
 
               {/* Live Bookings Register */}
-              <Card className="rounded-3xl border-orange-200 bg-white/85 shadow-sm dark:border-orange-800 dark:bg-gray-900/80 lg:col-span-8">
-                <CardHeader className="pb-3">
+              <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75 lg:col-span-8">
+                <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                       <CardTitle className="text-base font-bold">
@@ -1199,11 +1219,11 @@ function GymWorkspace() {
                           placeholder="Search booking or member..."
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
-                          className="h-9 w-48 pl-8 text-xs"
+                          className="h-9 w-48 rounded-xl border-orange-200 bg-white/90 pl-8 text-xs dark:border-orange-700 dark:bg-gray-900/70"
                         />
                       </div>
                       <Select value={statusFilter} onValueChange={setStatusFilter}>
-                        <SelectTrigger className="h-9 w-36 text-xs">
+                        <SelectTrigger className="h-9 w-36 rounded-xl border-orange-200 bg-white/90 text-xs dark:border-orange-700 dark:bg-gray-900/70">
                           <SelectValue placeholder="All statuses" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1218,7 +1238,7 @@ function GymWorkspace() {
                     </div>
                   </div>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="pt-4">
                   {filteredBookings.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-orange-200 py-12 text-center text-sm text-muted-foreground dark:border-orange-800">
                       No gym bookings match your current filter. Use the form on the left to book a
@@ -1305,7 +1325,7 @@ function GymWorkspace() {
                                       setPaymentMethod(bk.reservation_id ? "room_charge" : "cash");
                                       setPaymentReservationId(bk.reservation_id || "");
                                     }}
-                                    className="h-8 rounded-xl bg-orange-600 text-xs text-white hover:bg-orange-700"
+                                    className="h-8 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-xs font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                                   >
                                     <CreditCard className="mr-1 h-3.5 w-3.5" />
                                     Settle
@@ -1333,7 +1353,7 @@ function GymWorkspace() {
                                   variant="outline"
                                   disabled={busyAction === `check_out-${bk.id}`}
                                   onClick={() => void handleBookingStatusAction(bk, "check_out")}
-                                  className="h-8 rounded-xl border-blue-300 text-xs text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300"
+                                  className="h-8 rounded-xl border-orange-300 bg-orange-50/70 text-xs text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-950/30 dark:text-orange-200 dark:hover:bg-orange-950/50"
                                 >
                                   <Clock3 className="mr-1 h-3.5 w-3.5" />
                                   Check Out
@@ -1381,14 +1401,14 @@ function GymWorkspace() {
           {/* TAB 2: MEMBERS & SUBSCRIPTIONS */}
           <TabsContent value="members" className="space-y-4">
             <div className="grid gap-5 lg:grid-cols-2">
-              <Card className="rounded-3xl border-orange-200 bg-white/85 dark:border-orange-800 dark:bg-gray-900/80">
-                <CardHeader className="pb-3">
+              <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+                <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                   <CardTitle className="text-base font-bold">Register Gym Member</CardTitle>
                   <CardDescription className="text-xs">
                     Create a permanent member profile for recurring gym passes or PT packages.
                   </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="pt-4">
                   <form onSubmit={handleRegisterMember} className="space-y-3">
                     <div className="grid grid-cols-2 gap-2">
                       <Input
@@ -1421,7 +1441,7 @@ function GymWorkspace() {
                     <Button
                       type="submit"
                       disabled={busyAction === "register-member"}
-                      className="rounded-2xl bg-orange-600 text-white hover:bg-orange-700"
+                      className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                     >
                       <UserPlus className="mr-1.5 h-4 w-4" />
                       Register Member
@@ -1430,8 +1450,8 @@ function GymWorkspace() {
                 </CardContent>
               </Card>
 
-              <Card className="rounded-3xl border-orange-200 bg-white/85 dark:border-orange-800 dark:bg-gray-900/80">
-                <CardHeader className="pb-3">
+              <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+                <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                   <CardTitle className="text-base font-bold">
                     Enroll in Membership Subscription
                   </CardTitle>
@@ -1439,7 +1459,7 @@ function GymWorkspace() {
                     Assign a Weekly, Monthly, Quarterly, or Annual pass and settle through Finance.
                   </CardDescription>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="pt-4">
                   <form onSubmit={handleCreateMembership} className="space-y-3">
                     <div className="grid gap-2 sm:grid-cols-2">
                       <Select value={subMemberId} onValueChange={setSubMemberId}>
@@ -1480,7 +1500,7 @@ function GymWorkspace() {
                       <Button
                         type="submit"
                         disabled={!subMemberId || !subPlanId || busyAction === "create-membership"}
-                        className="rounded-2xl bg-gradient-to-r from-orange-500 to-amber-500 text-white"
+                        className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                       >
                         Enroll &amp; Invoice
                       </Button>
@@ -1490,24 +1510,24 @@ function GymWorkspace() {
               </Card>
             </div>
 
-            <Card className="rounded-3xl border-orange-200 bg-white/85 dark:border-orange-800 dark:bg-gray-900/80">
-              <CardHeader className="pb-2">
+            <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle className="text-base font-bold">
                   Membership Subscriptions ({memberships.length})
                 </CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="pt-4">
                 {memberships.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted-foreground">
                     No recurring memberships enrolled yet.
                   </p>
                 ) : (
                   <div
-                    className="vertical-scroll-panel max-h-[min(56dvh,36rem)] rounded-xl border border-orange-200/70 dark:border-orange-800"
+                    className="vertical-scroll-panel max-h-[min(56dvh,36rem)] rounded-xl border border-orange-200/80 dark:border-orange-700"
                     aria-label="Gym membership subscriptions list"
                   >
                     <table className="w-full min-w-[720px] text-sm">
-                      <thead className="sticky top-0 z-10 bg-background/95 backdrop-blur">
+                      <thead className="sticky top-0 z-10 bg-orange-50/95 backdrop-blur dark:bg-gray-900/95">
                         <tr className="border-b text-left text-xs text-muted-foreground">
                           <th className="p-2.5">Subscription #</th>
                           <th className="p-2.5">Member</th>
@@ -1565,7 +1585,7 @@ function GymWorkspace() {
                                         setPaymentAmount(bal.toFixed(2));
                                         setPaymentMethod("cash");
                                       }}
-                                      className="h-7 rounded-xl bg-orange-600 text-xs text-white"
+                                      className="h-7 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-xs font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                                     >
                                       Pay
                                     </Button>
@@ -1600,10 +1620,10 @@ function GymWorkspace() {
 
           {/* TAB 3: FINANCE DEPARTMENT SETTLEMENT & REFUNDS */}
           <TabsContent value="finance" className="space-y-5">
-            <Card className="rounded-3xl border-orange-200 bg-white/85 dark:border-orange-800 dark:bg-gray-900/80">
-              <CardHeader className="pb-2">
+            <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle className="flex items-center gap-2 text-base font-bold">
-                  <ShieldCheck className="h-5 w-5 text-orange-600" />
+                  <ShieldCheck className="h-5 w-5 text-orange-600 dark:text-orange-400" />
                   Gym Payment Verification &amp; Finance Ledger Queue
                 </CardTitle>
                 <CardDescription className="text-xs">
@@ -1612,15 +1632,15 @@ function GymWorkspace() {
                   Bank transfers require Finance verification before activation.
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="pt-4">
                 {payments.length === 0 ? (
                   <p className="py-8 text-center text-sm text-muted-foreground">
                     No Gym payment transactions recorded yet.
                   </p>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="vertical-scroll-panel max-h-[min(52dvh,32rem)] rounded-xl border border-orange-200/80 dark:border-orange-700">
                     <table className="w-full min-w-[820px] text-sm">
-                      <thead>
+                      <thead className="sticky top-0 z-10 bg-orange-50/95 backdrop-blur dark:bg-gray-900/95">
                         <tr className="border-b text-left text-xs text-muted-foreground">
                           <th className="p-2.5">Payment Ref</th>
                           <th className="p-2.5">Order / Member</th>
@@ -1676,7 +1696,7 @@ function GymWorkspace() {
                                         onClick={() =>
                                           void handleFinancePaymentAction(p.id, "approve_and_post")
                                         }
-                                        className="h-7 rounded-xl bg-emerald-600 text-xs text-white hover:bg-emerald-700"
+                                        className="h-7 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-xs font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                                       >
                                         Approve &amp; Post
                                       </Button>
@@ -1737,8 +1757,8 @@ function GymWorkspace() {
               </CardContent>
             </Card>
 
-            <Card className="rounded-3xl border-orange-200 bg-white/85 dark:border-orange-800 dark:bg-gray-900/80">
-              <CardHeader className="pb-2">
+            <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+              <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                 <CardTitle className="text-base font-bold">
                   Gym Refund Requests ({refunds.length})
                 </CardTitle>
@@ -1746,7 +1766,7 @@ function GymWorkspace() {
                   Approved refunds create an audited debit reversal in `canonical_financial_ledger`.
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="pt-4">
                 {refunds.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted-foreground">
                     No Gym refund requests submitted.
@@ -1756,7 +1776,7 @@ function GymWorkspace() {
                     {refunds.map((r) => (
                       <div
                         key={r.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3 text-sm"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-200/80 bg-orange-50/40 p-3 text-sm dark:border-orange-800/60 dark:bg-gray-900/50"
                       >
                         <div>
                           <div className="flex items-center gap-2">
@@ -1779,7 +1799,7 @@ function GymWorkspace() {
                               <Button
                                 size="sm"
                                 onClick={() => void handleFinanceRefundDecision(r.id, "approve")}
-                                className="h-7 rounded-xl bg-emerald-600 text-xs text-white"
+                                className="h-7 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-xs font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                               >
                                 Approve Refund
                               </Button>
@@ -1805,11 +1825,11 @@ function GymWorkspace() {
           {/* TAB 4: GYM PLANS & RATES */}
           <TabsContent value="plans" className="space-y-4">
             {canManagePlans && (
-              <Card className="rounded-3xl border-orange-200 bg-white/85 dark:border-orange-800 dark:bg-gray-900/80">
-                <CardHeader className="pb-2">
+              <Card className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+                <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                   <CardTitle className="text-base font-bold">Add Custom Gym Plan</CardTitle>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="pt-4">
                   <form onSubmit={handleCreatePlan} className="grid gap-3 sm:grid-cols-5">
                     <Input
                       placeholder="Plan name *"
@@ -1845,7 +1865,10 @@ function GymWorkspace() {
                       onChange={(e) => setPlanPrice(e.target.value)}
                       required
                     />
-                    <Button type="submit" className="rounded-2xl bg-orange-600 text-white">
+                    <Button
+                      type="submit"
+                      className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+                    >
                       Save Plan
                     </Button>
                   </form>
@@ -1857,11 +1880,11 @@ function GymWorkspace() {
               {plans.map((p) => (
                 <Card
                   key={p.id}
-                  className="rounded-3xl border-orange-200 bg-white/85 dark:border-orange-800 dark:bg-gray-900/80"
+                  className="overflow-hidden rounded-3xl border border-orange-200 bg-white/80 shadow-sm backdrop-blur-sm transition hover:border-orange-400 hover:shadow-md dark:border-orange-700 dark:bg-gray-800/75"
                 >
-                  <CardHeader className="pb-2">
+                  <CardHeader className="rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
                     <div className="flex items-center justify-between">
-                      <Badge variant="outline" className="capitalize text-[11px]">
+                      <Badge variant="outline" className="border-orange-300 bg-white/80 capitalize text-[11px] dark:border-orange-700 dark:bg-gray-900/60">
                         {p.plan_type.replaceAll("_", " ")}
                       </Badge>
                       <span className="font-mono text-[11px] text-muted-foreground">{p.code}</span>
@@ -1869,7 +1892,7 @@ function GymWorkspace() {
                     <CardTitle className="pt-1 text-base font-bold">{p.name}</CardTitle>
                     <CardDescription className="text-xs">{p.description}</CardDescription>
                   </CardHeader>
-                  <CardContent className="flex items-end justify-between">
+                  <CardContent className="flex items-end justify-between pt-4">
                     <div>
                       <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
                         GHS {Number(p.base_price).toFixed(2)}
@@ -1896,9 +1919,11 @@ function GymWorkspace() {
         open={Boolean(paymentModal?.open)}
         onOpenChange={(open) => !open && setPaymentModal(null)}
       >
-        <DialogContent className="rounded-3xl sm:max-w-md">
+        <DialogContent className="rounded-3xl border border-orange-200 bg-white/95 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/95 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Settle Gym Payment ({paymentModal?.referenceNumber})</DialogTitle>
+            <DialogTitle className="text-orange-950 dark:text-orange-100">
+              Settle Gym Payment ({paymentModal?.referenceNumber})
+            </DialogTitle>
             <DialogDescription>
               Customer: {paymentModal?.customerName} · Balance Due: GHS{" "}
               {paymentModal?.balanceDue.toFixed(2)}
@@ -1977,7 +2002,7 @@ function GymWorkspace() {
               <Button
                 type="submit"
                 disabled={busyAction === "submit-payment"}
-                className="bg-orange-600 text-white hover:bg-orange-700"
+                className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
               >
                 {busyAction === "submit-payment" ? "Processing..." : "Confirm Settlement"}
               </Button>
@@ -1991,9 +2016,11 @@ function GymWorkspace() {
         open={Boolean(refundModal?.open)}
         onOpenChange={(open) => !open && setRefundModal(null)}
       >
-        <DialogContent className="rounded-3xl sm:max-w-md">
+        <DialogContent className="rounded-3xl border border-orange-200 bg-white/95 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/95 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Request Finance Refund ({refundModal?.paymentReference})</DialogTitle>
+            <DialogTitle className="text-orange-950 dark:text-orange-100">
+              Request Finance Refund ({refundModal?.paymentReference})
+            </DialogTitle>
             <DialogDescription>
               Submits a formal refund request to the Finance Department for approval and ledger
               reversal.
@@ -2029,7 +2056,7 @@ function GymWorkspace() {
               <Button
                 type="submit"
                 disabled={busyAction === "submit-refund"}
-                className="bg-orange-600 text-white"
+                className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
               >
                 Submit to Finance
               </Button>
