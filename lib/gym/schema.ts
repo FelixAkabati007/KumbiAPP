@@ -325,7 +325,7 @@ export async function ensureGymSchema(
     `CREATE TABLE IF NOT EXISTS canonical_receipts (
        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
        identity_key VARCHAR(255) UNIQUE NOT NULL,
-       source VARCHAR(50) NOT NULL,
+       source VARCHAR(50) NOT NULL CHECK (source IN ('restaurant', 'hotel', 'event', 'gym')),
        entity_id VARCHAR(255) NOT NULL,
        receipt_number VARCHAR(120) NOT NULL,
        version INTEGER NOT NULL DEFAULT 1,
@@ -334,6 +334,8 @@ export async function ensureGymSchema(
        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
      )`,
+    `ALTER TABLE canonical_receipts DROP CONSTRAINT IF EXISTS canonical_receipts_source_check`,
+    `ALTER TABLE canonical_receipts ADD CONSTRAINT canonical_receipts_source_check CHECK (source IN ('restaurant', 'hotel', 'event', 'gym'))`,
     `CREATE TABLE IF NOT EXISTS canonical_receipt_print_attempts (
        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
        receipt_id UUID NOT NULL REFERENCES canonical_receipts(id) ON DELETE CASCADE,

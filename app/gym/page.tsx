@@ -290,11 +290,34 @@ function GymWorkspace() {
     customerName: string;
     balanceDue: number;
     reservationId?: string | null;
+    attemptId: string;
   } | null>(null);
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentRefInput, setPaymentRefInput] = useState("");
   const [paymentReservationId, setPaymentReservationId] = useState("");
+
+  function openPaymentModal(opts: {
+    targetType: "booking" | "membership";
+    targetId: string;
+    referenceNumber: string;
+    customerName: string;
+    balanceDue: number;
+    reservationId?: string | null;
+  }) {
+    const attemptId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setPaymentModal({
+      open: true,
+      ...opts,
+      attemptId,
+    });
+    setPaymentAmount(opts.balanceDue.toFixed(2));
+    setPaymentMethod(opts.reservationId ? "room_charge" : "cash");
+    setPaymentReservationId(opts.reservationId || "");
+  }
 
   // Refund Request Modal State
   const [refundModal, setRefundModal] = useState<{
@@ -323,7 +346,13 @@ function GymWorkspace() {
         const d = await plansRes.json();
         const loadedPlans: GymPlan[] = d.plans ?? [];
         setPlans(loadedPlans);
-        setSelectedPlanId((prev) => prev || loadedPlans.find((p) => p.is_active)?.id || "");
+        setSelectedPlanId(
+          (prev) =>
+            prev ||
+            loadedPlans.find((p) => p.is_active && p.plan_type !== "membership")?.id ||
+            loadedPlans.find((p) => p.is_active)?.id ||
+            "",
+        );
         setSubPlanId(
           (prev) =>
             prev ||
@@ -497,8 +526,7 @@ function GymWorkspace() {
 
       // Automatically open payment modal if balance is due!
       if (Number(bk.balance_due) > 0.01) {
-        setPaymentModal({
-          open: true,
+        openPaymentModal({
           targetType: "booking",
           targetId: bk.id,
           referenceNumber: bk.booking_number,
@@ -509,9 +537,6 @@ function GymWorkspace() {
           balanceDue: Number(bk.balance_due),
           reservationId: selectedReservationId !== "none" ? selectedReservationId : null,
         });
-        setPaymentAmount(Number(bk.balance_due).toFixed(2));
-        setPaymentMethod(selectedReservationId !== "none" ? "room_charge" : "cash");
-        setPaymentReservationId(selectedReservationId !== "none" ? selectedReservationId : "");
       }
     } catch (err) {
       toast({
@@ -623,8 +648,7 @@ function GymWorkspace() {
       await loadWorkspaceData(true);
 
       if (Number(ms.balance_due) > 0.01) {
-        setPaymentModal({
-          open: true,
+        openPaymentModal({
           targetType: "membership",
           targetId: ms.id,
           referenceNumber: ms.membership_number,
@@ -633,8 +657,6 @@ function GymWorkspace() {
             : "Gym Member",
           balanceDue: Number(ms.balance_due),
         });
-        setPaymentAmount(Number(ms.balance_due).toFixed(2));
-        setPaymentMethod("cash");
       }
     } catch (err) {
       toast({
@@ -652,7 +674,7 @@ function GymWorkspace() {
     if (!paymentModal || busyAction) return;
     setBusyAction("submit-payment");
     try {
-      const idemKey = `gym-ui-pay:${paymentModal.targetId}:${paymentMethod}:${paymentAmount}`;
+      const idemKey = `gym-ui-pay:${paymentModal.targetId}:${paymentModal.attemptId}`;
       const res = await fetch("/api/gym/payments", {
         method: "POST",
         headers: {
@@ -1189,15 +1211,23 @@ function GymWorkspace() {
                             <SelectValue placeholder="Select session package" />
                           </SelectTrigger>
                           <SelectContent>
-                            {plans
-                              .filter((p) => p.is_active)
-                              .map((p) => (
-                                <SelectItem key={p.id} value={p.id}>
-                                  {p.name} — GHS {Number(p.base_price).toFixed(2)}
-                                </SelectItem>
-                              ))}
+                            {(plans.some((p) => p.is_active && p.plan_type !== "membership")
+                              ? plans.filter((p) => p.is_active && p.plan_type !== "membership")
+                              : plans.filter((p) => p.is_active)
+                            ).map((p) => (
+                              <SelectItem key={p.id} value={p.id}>
+                                {p.name} — GHS {Number(p.base_price).toFixed(2)}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab("members")}
+                          className="text-[11px] font-medium text-orange-700 underline-offset-2 hover:underline dark:text-orange-300"
+                        >
+                          Need a recurring pass (Weekly/Monthly/Annual)? Enroll in Subscriptions →
+                        </button>
                       </div>
                     )}
 
@@ -1428,8 +1458,7 @@ function GymWorkspace() {
                                   <Button
                                     size="sm"
                                     onClick={() => {
-                                      setPaymentModal({
-                                        open: true,
+                                      openPaymentModal({
                                         targetType: "booking",
                                         targetId: bk.id,
                                         referenceNumber: bk.booking_number,
@@ -1437,9 +1466,6 @@ function GymWorkspace() {
                                         balanceDue: balance,
                                         reservationId: bk.reservation_id,
                                       });
-                                      setPaymentAmount(balance.toFixed(2));
-                                      setPaymentMethod(bk.reservation_id ? "room_charge" : "cash");
-                                      setPaymentReservationId(bk.reservation_id || "");
                                     }}
                                     className="h-8 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-xs font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                                   >
@@ -1690,16 +1716,13 @@ function GymWorkspace() {
                                     <Button
                                       size="sm"
                                       onClick={() => {
-                                        setPaymentModal({
-                                          open: true,
+                                        openPaymentModal({
                                           targetType: "membership",
                                           targetId: ms.id,
                                           referenceNumber: ms.membership_number,
                                           customerName: `${ms.first_name} ${ms.last_name}`,
                                           balanceDue: bal,
                                         });
-                                        setPaymentAmount(bal.toFixed(2));
-                                        setPaymentMethod("cash");
                                       }}
                                       className="h-7 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-xs font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
                                     >

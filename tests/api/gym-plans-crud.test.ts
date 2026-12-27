@@ -267,4 +267,33 @@ describe("Gym Plans Audit: GET usage_count, full PATCH, safe DELETE & UI control
     expect(uiSrc).toContain("Delete Permanently");
     expect(uiSrc).toContain("Archive Plan");
   });
+
+  it("ensureGymSchema upgrades legacy canonical_receipts_source_check to allow 'gym' receipts", async () => {
+    const legacyDb = new PGlite();
+    await legacyDb.exec(`
+      CREATE TABLE canonical_receipts (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        identity_key VARCHAR(255) UNIQUE NOT NULL,
+        source VARCHAR(50) NOT NULL,
+        entity_id VARCHAR(255) NOT NULL,
+        receipt_number VARCHAR(120) NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        print_method VARCHAR(40) NOT NULL DEFAULT 'browser',
+        payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT canonical_receipts_source_check CHECK (source IN ('restaurant', 'hotel', 'event'))
+      );
+    `);
+
+    await ensureGymSchema(makeExecutor(legacyDb));
+
+    const ins = await legacyDb.query<{ source: string }>(
+      `INSERT INTO canonical_receipts (identity_key, source, entity_id, receipt_number, version, print_method, payload)
+       VALUES ('gym:1:GYM-BK-1:1', 'gym', '1', 'GYM-BK-1', 1, 'browser', '{}'::jsonb)
+       RETURNING source`,
+    );
+    expect(ins.rows[0]?.source).toBe("gym");
+    await legacyDb.close();
+  });
 });
