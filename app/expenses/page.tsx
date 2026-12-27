@@ -204,6 +204,7 @@ export default function ExpensesPage() {
   const [auditFlags, setAuditFlags] = useState<AuditFlag[]>([]);
   const [actingAuthority, setActingAuthority] = useState(false);
   const [readOnlyOversight, setReadOnlyOversight] = useState(false);
+  const [hasActiveFinanceUser, setHasActiveFinanceUser] = useState(false);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -248,6 +249,7 @@ export default function ExpensesPage() {
         setAuditFlags(data.auditFlags || []);
         setActingAuthority(Boolean(data.actingAuthority));
         setReadOnlyOversight(Boolean(data.readOnlyOversight));
+        setHasActiveFinanceUser(Boolean(data.hasActiveFinanceUser));
       } else {
         setMessage(data.error || "Unable to load expenses");
       }
@@ -357,7 +359,12 @@ export default function ExpensesPage() {
     }
   };
 
-  const updateStatus = async (expense: Expense, status: "approved" | "rejected" | "paid" | "cancelled", note = "") => {
+  const updateStatus = async (
+    expense: Expense,
+    status: "approved" | "rejected" | "paid" | "cancelled",
+    note = "",
+    adminOverride = false,
+  ) => {
     if (
       status === "paid" &&
       expense.category === "maintenance" &&
@@ -375,7 +382,7 @@ export default function ExpensesPage() {
       const response = await fetch("/api/expenses", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: expense.id, status, note }),
+        body: JSON.stringify({ id: expense.id, status, note, adminOverride }),
       });
       const data = await response.json().catch(() => null);
       const outcomeMsg = response.ok
@@ -413,7 +420,12 @@ export default function ExpensesPage() {
       const response = await fetch("/api/expenses", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: expense.id, status: "paid", receiptUrl: upData.url }),
+        body: JSON.stringify({
+          id: expense.id,
+          status: "paid",
+          receiptUrl: upData.url,
+          adminOverride: Boolean(user?.role === "admin" && expense.requested_by === user.id),
+        }),
       });
       const data = await response.json().catch(() => null);
       const msg = response.ok ? "Receipt attached and expense marked paid." : data?.error || "Unable to pay expense";
@@ -791,14 +803,37 @@ export default function ExpensesPage() {
                               <div className="flex flex-wrap items-center gap-2">
                                 {!readOnlyOversight && expense.status === "submitted" && (
                                   <>
-                                    {isSelfRequested ? (
+                                    {isSelfRequested && user?.role !== "admin" ? (
                                       <Badge variant="outline" className="text-[11px]">
                                         2nd reviewer needed to Approve
                                       </Badge>
                                     ) : (
-                                      <Button size="sm" disabled={isBusy} onClick={() => void updateStatus(expense, "approved")}>
-                                        <CheckCircle2 data-icon="inline-start" /> Approve
-                                      </Button>
+                                      <>
+                                        {isSelfRequested && user?.role === "admin" && (
+                                          <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[11px] text-amber-900">
+                                            {hasActiveFinanceUser ? "Admin override" : "Admin solo authority"}
+                                          </Badge>
+                                        )}
+                                        <Button
+                                          size="sm"
+                                          disabled={isBusy}
+                                          onClick={() =>
+                                            void updateStatus(
+                                              expense,
+                                              "approved",
+                                              isSelfRequested && user?.role === "admin"
+                                                ? hasActiveFinanceUser
+                                                  ? "Admin self-approval override"
+                                                  : "Approved under solo Admin authority"
+                                                : "",
+                                              Boolean(isSelfRequested && user?.role === "admin"),
+                                            )
+                                          }
+                                        >
+                                          <CheckCircle2 data-icon="inline-start" />{" "}
+                                          {isSelfRequested && user?.role === "admin" && hasActiveFinanceUser ? "Approve (Override)" : "Approve"}
+                                        </Button>
+                                      </>
                                     )}
                                     <Button
                                       size="sm"
@@ -828,7 +863,7 @@ export default function ExpensesPage() {
                                 )}
                                 {!readOnlyOversight && expense.status === "approved" && (
                                   <>
-                                    {isSelfRequested ? (
+                                    {isSelfRequested && user?.role !== "admin" ? (
                                       <Badge variant="outline" className="text-[11px]">
                                         2nd reviewer needed to Pay
                                       </Badge>
@@ -848,9 +883,32 @@ export default function ExpensesPage() {
                                         />
                                       </label>
                                     ) : (
-                                      <Button size="sm" disabled={isBusy} onClick={() => void updateStatus(expense, "paid")}>
-                                        <CheckCircle2 data-icon="inline-start" /> Mark paid
-                                      </Button>
+                                      <>
+                                        {isSelfRequested && user?.role === "admin" && (
+                                          <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[11px] text-amber-900">
+                                            {hasActiveFinanceUser ? "Admin override" : "Admin solo authority"}
+                                          </Badge>
+                                        )}
+                                        <Button
+                                          size="sm"
+                                          disabled={isBusy}
+                                          onClick={() =>
+                                            void updateStatus(
+                                              expense,
+                                              "paid",
+                                              isSelfRequested && user?.role === "admin"
+                                                ? hasActiveFinanceUser
+                                                  ? "Admin self-payout override"
+                                                  : "Paid under solo Admin authority"
+                                                : "",
+                                              Boolean(isSelfRequested && user?.role === "admin"),
+                                            )
+                                          }
+                                        >
+                                          <CheckCircle2 data-icon="inline-start" />{" "}
+                                          {isSelfRequested && user?.role === "admin" && hasActiveFinanceUser ? "Mark paid (Override)" : "Mark paid"}
+                                        </Button>
+                                      </>
                                     )}
                                   </>
                                 )}

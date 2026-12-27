@@ -62,7 +62,7 @@ describe("Expense Register Approve/Deny/Withdraw, Ledger Attribution & Inventory
     mockTransaction.mockImplementation(async (cb) => cb({ query: mockQuery }));
   });
 
-  it("allows denying (rejected) and withdrawing (cancelled) a submitted expense while preserving four-eyes on approved/paid", async () => {
+  it("allows solo Admin self-approval/payout (audited), requires override if active Finance exists, and enforces 403 four-eyes for non-Admin", async () => {
     const expenseRow = {
       id: "9ce5ae62-3362-4688-8188-eb8a257a3fc3",
       status: "submitted",
@@ -83,17 +83,61 @@ describe("Expense Register Approve/Deny/Withdraw, Ledger Attribution & Inventory
       requester_role: "admin",
     };
 
-    // 1) Self-approval stays blocked (403)
+    // 1) Non-admin finance user trying to self-approve -> 403 four-eyes
+    mockRequireFinanceAccess.mockResolvedValueOnce({
+      session: {
+        id: "2e2b8821-f3d9-40c9-8128-24c2203ebfb2",
+        email: "fin@kumbiapp.com",
+        name: "Finance Officer",
+        role: "finance",
+      },
+      error: null,
+      actingAuthority: false,
+    });
     mockQuery.mockResolvedValueOnce({ rows: [expenseRow], rowCount: 1 });
-    const selfApproveRes = await expensesPatch(
+    const nonAdminSelfRes = await expensesPatch(
       new Request("http://localhost/api/expenses", {
         method: "PATCH",
         body: JSON.stringify({ id: expenseRow.id, status: "approved" }),
       }),
     );
-    expect(selfApproveRes.status).toBe(403);
+    expect(nonAdminSelfRes.status).toBe(403);
 
-    // 2) Denying (rejected) succeeds even if the acting reviewer had submitted it
+    // 2) Active Finance user exists -> Admin self-approval without adminOverride -> 409
+    mockQuery
+      .mockResolvedValueOnce({ rows: [expenseRow], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ has_finance: true }], rowCount: 1 });
+    const overrideNeededRes = await expensesPatch(
+      new Request("http://localhost/api/expenses", {
+        method: "PATCH",
+        body: JSON.stringify({ id: expenseRow.id, status: "approved" }),
+      }),
+    );
+    expect(overrideNeededRes.status).toBe(409);
+
+    // 3) Solo Admin (no active Finance user) -> self-approval succeeds & audits override
+    mockQuery
+      .mockResolvedValueOnce({ rows: [expenseRow], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ has_finance: false }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ ...expenseRow, status: "approved" }], rowCount: 1 })
+      .mockResolvedValue({ rows: [], rowCount: 1 });
+    const soloAdminApproveRes = await expensesPatch(
+      new Request("http://localhost/api/expenses", {
+        method: "PATCH",
+        body: JSON.stringify({ id: expenseRow.id, status: "approved", note: "Approved solo" }),
+      }),
+    );
+    expect(soloAdminApproveRes.status).toBe(200);
+    const approvalLogCall = mockQuery.mock.calls.find((c) =>
+      String(c[0]).includes("INSERT INTO public.expense_approvals"),
+    );
+    expect(String(approvalLogCall?.[1]?.[3])).toContain("No Active Finance User");
+    const auditLogCall = mockQuery.mock.calls.find((c) =>
+      String(c[0]).includes("INSERT INTO public.audit_logs"),
+    );
+    expect(auditLogCall?.[1]?.[1]).toBe("expense_admin_override");
+
+    // 4) Denying (rejected) succeeds even if the acting reviewer had submitted it
     mockQuery
       .mockResolvedValueOnce({ rows: [expenseRow], rowCount: 1 }) // SELECT FOR UPDATE OF e
       .mockResolvedValueOnce({ rows: [{ ...expenseRow, status: "rejected" }], rowCount: 1 }) // UPDATE expenses
@@ -112,7 +156,7 @@ describe("Expense Register Approve/Deny/Withdraw, Ledger Attribution & Inventory
     const denyBody = await denyRes.json();
     expect(denyBody.expense.status).toBe("rejected");
 
-    // 3) Withdrawing (cancelled) succeeds for requester or admin
+    // 5) Withdrawing (cancelled) succeeds for requester or admin
     mockQuery
       .mockResolvedValueOnce({ rows: [expenseRow], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ ...expenseRow, status: "cancelled" }], rowCount: 1 })

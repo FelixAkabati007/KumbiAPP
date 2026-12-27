@@ -59,7 +59,7 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   const isRestaurantScoped = auth.departmentScope === "restaurant";
-  const [expResult, ticketResult] = await Promise.all([
+  const [expResult, ticketResult, financePresence] = await Promise.all([
     query(
       `SELECT e.*,
               requester.name AS requester_name,
@@ -101,6 +101,11 @@ export async function GET() {
        ORDER BY created_at DESC
        LIMIT 500`,
     ),
+    Promise.resolve(
+      query<{ has_finance: boolean }>(
+        `SELECT EXISTS (SELECT 1 FROM public.users u WHERE u.role::text = 'finance' AND ${activeFlagExpr("u")}) AS has_finance`,
+      ),
+    ).catch(() => ({ rows: [{ has_finance: false }] })),
   ]);
 
   const auditFlags = computeMaintenanceAuditFlags(
@@ -115,6 +120,7 @@ export async function GET() {
     actingAuthority: Boolean(auth.actingAuthority),
     readOnlyOversight: Boolean(auth.readOnlyOversight),
     departmentScope: auth.departmentScope ?? null,
+    hasActiveFinanceUser: Boolean(financePresence?.rows?.[0]?.has_finance),
   });
 }
 
@@ -254,6 +260,7 @@ export async function PATCH(request: Request) {
   }
 
   const rawNote = typeof body?.note === "string" ? body.note.trim().slice(0, 1000) : "";
+  const adminOverride = body?.adminOverride === true;
   const note =
     rawNote ||
     (status === "rejected"
@@ -299,6 +306,9 @@ export async function PATCH(request: Request) {
     const expense = current.rows[0];
     if (!expense) return { kind: "missing" as const };
 
+    let adminSelfOverride = false;
+    let hasActiveFinance = false;
+
     if (status === "cancelled") {
       if (expense.status !== "submitted") {
         return { kind: "conflict" as const };
@@ -307,8 +317,24 @@ export async function PATCH(request: Request) {
         return { kind: "cancel_forbidden" as const };
       }
     } else if ((status === "approved" || status === "paid") && expense.requested_by === auth.session.id) {
-      return { kind: "self_approval" as const };
+      if (auth.session.role !== "admin") {
+        return { kind: "self_approval" as const };
+      }
+      const financeCheck = await client
+        .query<{ has_finance: boolean }>(
+          `SELECT EXISTS (SELECT 1 FROM public.users u WHERE u.role::text = 'finance' AND ${activeFlagExpr("u")}) AS has_finance`,
+        )
+        .catch(() => ({ rows: [{ has_finance: false }] }));
+      hasActiveFinance = Boolean(financeCheck.rows[0]?.has_finance);
+      if (hasActiveFinance && !adminOverride) {
+        return { kind: "admin_override_required" as const };
+      }
+      adminSelfOverride = true;
     }
+
+    const auditNote = adminSelfOverride
+      ? `${note ? `${note} · ` : ""}[Admin Self-Review · ${hasActiveFinance ? "Explicit Override" : "No Active Finance User"}]`
+      : note;
 
     const effectiveReceiptUrl = uploadedReceiptUrl || expense.receipt_url;
     if (
@@ -343,7 +369,7 @@ export async function PATCH(request: Request) {
     await client.query(
       `INSERT INTO public.expense_approvals (expense_id, action, actor_id, note)
        VALUES ($1,$2,$3,$4)`,
-      [id, status, auth.session.id, note],
+      [id, status, auth.session.id, auditNote],
     );
 
     if (expense.maintenance_ticket_id && status === "paid") {
@@ -441,6 +467,8 @@ export async function PATCH(request: Request) {
       amount: Number(expense.amount),
       department: expense.department,
       maintenanceTicketId: expense.maintenance_ticket_id,
+      adminSelfOverride,
+      hasActiveFinance,
     };
   });
 
@@ -457,6 +485,12 @@ export async function PATCH(request: Request) {
     return NextResponse.json(
       { error: "The requester cannot approve or mark their own expense as paid" },
       { status: 403 },
+    );
+  }
+  if ("kind" in result && result.kind === "admin_override_required") {
+    return NextResponse.json(
+      { error: "An active Finance Manager exists. Confirm explicit Admin override or ask Finance to review." },
+      { status: 409 },
     );
   }
   if ("kind" in result && result.kind === "missing_receipt") {
@@ -501,11 +535,13 @@ export async function PATCH(request: Request) {
        VALUES ($1, $2, 'expense', $3, $4::jsonb)`,
       [
         auth.session.id,
-        `expense_${status}`,
+        result.adminSelfOverride ? "expense_admin_override" : `expense_${status}`,
         id,
         JSON.stringify({
           status,
           note,
+          adminSelfOverride: result.adminSelfOverride,
+          noActiveFinanceUser: result.adminSelfOverride ? !result.hasActiveFinance : undefined,
           amount: result.amount,
           department: result.department,
           maintenanceTicketId: result.maintenanceTicketId,
