@@ -511,13 +511,12 @@ function ReservationsPage() {
                                 <Button
                                   type="button"
                                   size="sm"
-                                  variant="outline"
                                   onClick={() =>
                                     router.push(
                                       `/hotels/check-in?tab=check-in&search=${encodeURIComponent(res.reservation_number)}`,
                                     )
                                   }
-                                  className="h-8 rounded-full border-orange-200 text-orange-800 hover:bg-orange-100"
+                                  className="h-8 rounded-2xl border-0 bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-md"
                                 >
                                   <DoorOpen className="mr-1 h-3.5 w-3.5" />
                                   Check In
@@ -525,12 +524,11 @@ function ReservationsPage() {
                                 <Button
                                   type="button"
                                   size="sm"
-                                  variant="outline"
                                   onClick={() => {
                                     setCancellingTarget(res);
                                     setCancelReason("");
                                   }}
-                                  className="h-8 rounded-full border-red-200 text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300"
+                                  className="h-8 rounded-2xl border-0 bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-md"
                                 >
                                   <XCircle className="mr-1 h-3.5 w-3.5" />
                                   Cancel
