@@ -42,7 +42,13 @@ import {
   X,
   Clock,
   ShieldCheck,
+  Users,
+  ChevronDown,
 } from "lucide-react";
+import {
+  filterRecipientsByIssueDepartment,
+  type InventoryStaffRecipient,
+} from "@/lib/inventory-staff-recipients";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -184,6 +190,11 @@ function InventoryContent() {
   const [issueUnit, setIssueUnit] = useState("unit");
   const [issueDepartment, setIssueDepartment] = useState("Housekeeping");
   const [issueRecipientName, setIssueRecipientName] = useState("");
+  const [issueRecipientUserId, setIssueRecipientUserId] = useState<string | null>(null);
+  const [issueStaffList, setIssueStaffList] = useState<InventoryStaffRecipient[]>([]);
+  const [loadingIssueStaff, setLoadingIssueStaff] = useState(false);
+  const [issueStaffPickerOpen, setIssueStaffPickerOpen] = useState(false);
+  const [issueStaffShowAllDepts, setIssueStaffShowAllDepts] = useState(false);
   const [issueRoomNumber, setIssueRoomNumber] = useState("");
   const [issueReason, setIssueReason] = useState("");
   const [isSubmittingIssue, setIsSubmittingIssue] = useState(false);
@@ -997,6 +1008,7 @@ function InventoryContent() {
           unit: issueUnit || issueItem.unit || "unit",
           department: issueDepartment,
           recipientName: issueRecipientName.trim(),
+          recipientUserId: issueRecipientUserId,
           roomNumber: issueRoomNumber.trim() || null,
           reason: issueReason.trim() || null,
         }),
@@ -1012,6 +1024,8 @@ function InventoryContent() {
       setIssueItem(null);
       setIssueQuantity("1");
       setIssueRecipientName("");
+      setIssueRecipientUserId(null);
+      setIssueStaffPickerOpen(false);
       setIssueRoomNumber("");
       setIssueReason("");
       await loadInventory();
@@ -1594,6 +1608,10 @@ function InventoryContent() {
                               setIssueItem(item);
                               setIssueQuantity("1");
                               setIssueUnit(item.unit || "unit");
+                              setIssueRecipientName("");
+                              setIssueRecipientUserId(null);
+                              setIssueStaffPickerOpen(false);
+                              setIssueStaffShowAllDepts(false);
                               setIssueDepartment(
                                 user?.role === "kitchen" || user?.role === "restaurantFrontDesk"
                                   ? "Kitchen"
@@ -1603,7 +1621,9 @@ function InventoryContent() {
                                       ? "Housekeeping"
                                       : item.departmentScope === "kitchen" || item.departmentScope === "restaurant"
                                         ? "Kitchen"
-                                        : "Housekeeping",
+                                        : user?.role === "operationsManager"
+                                          ? "Technical Operations"
+                                          : "Housekeeping",
                               );
                             }}
                             className="h-8 w-8 text-orange-600 hover:bg-orange-50 hover:text-orange-700 dark:text-orange-400 dark:hover:bg-orange-900/20"
@@ -1751,8 +1771,30 @@ function InventoryContent() {
           </Card>
         )}
 
-        <Dialog open={Boolean(issueItem)} onOpenChange={(open) => !open && setIssueItem(null)}>
-          <DialogContent className="max-w-lg rounded-3xl">
+        <Dialog
+          open={Boolean(issueItem)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setIssueItem(null);
+              setIssueStaffPickerOpen(false);
+            }
+          }}
+        >
+          <DialogContent
+            className="max-w-lg rounded-3xl"
+            onOpenAutoFocus={() => {
+              if (issueStaffList.length === 0 && !loadingIssueStaff) {
+                setLoadingIssueStaff(true);
+                void fetch("/api/inventory/staff-recipients", { cache: "no-store" })
+                  .then((r) => (r.ok ? r.json() : { staff: [] }))
+                  .then((d: { staff?: InventoryStaffRecipient[] }) => {
+                    setIssueStaffList(Array.isArray(d?.staff) ? d.staff : []);
+                  })
+                  .catch(() => undefined)
+                  .finally(() => setLoadingIssueStaff(false));
+              }
+            }}
+          >
             <DialogHeader>
               <DialogTitle>Issue Stock to Department</DialogTitle>
               <DialogDescription>
@@ -1761,10 +1803,23 @@ function InventoryContent() {
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-3 py-2">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="grid gap-1.5">
                   <Label>Department</Label>
-                  <Select value={issueDepartment} onValueChange={setIssueDepartment}>
+                  <Select
+                    value={issueDepartment}
+                    onValueChange={(nextDept) => {
+                      setIssueDepartment(nextDept);
+                      setIssueStaffShowAllDepts(false);
+                      if (issueRecipientUserId) {
+                        const selected = issueStaffList.find((s) => s.id === issueRecipientUserId);
+                        if (selected && !selected.issueDepartments.includes(nextDept)) {
+                          setIssueRecipientUserId(null);
+                          setIssueRecipientName("");
+                        }
+                      }
+                    }}
+                  >
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {(!user?.role || !["kitchen", "restaurantFrontDesk"].includes(user.role)) && (
@@ -1788,14 +1843,155 @@ function InventoryContent() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="grid gap-1.5">
+                <div className="relative grid gap-1.5">
                   <Label htmlFor="issue-recipient">Issued To (Staff Name)</Label>
-                  <Input
-                    id="issue-recipient"
-                    value={issueRecipientName}
-                    onChange={(e) => setIssueRecipientName(e.target.value)}
-                    placeholder="e.g. Victoria Nyarko"
-                  />
+                  <div className="relative">
+                    <Input
+                      id="issue-recipient"
+                      role="combobox"
+                      aria-expanded={issueStaffPickerOpen}
+                      aria-controls="issue-recipient-listbox"
+                      aria-autocomplete="list"
+                      autoComplete="off"
+                      value={issueRecipientName}
+                      onFocus={() => setIssueStaffPickerOpen(true)}
+                      onClick={() => setIssueStaffPickerOpen(true)}
+                      onChange={(e) => {
+                        setIssueRecipientName(e.target.value);
+                        setIssueRecipientUserId(null);
+                        setIssueStaffPickerOpen(true);
+                      }}
+                      placeholder={`Select or type ${issueDepartment} staff...`}
+                      className="pr-14"
+                    />
+                    <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+                      {issueRecipientName && (
+                        <button
+                          type="button"
+                          aria-label="Clear staff name"
+                          onClick={() => {
+                            setIssueRecipientName("");
+                            setIssueRecipientUserId(null);
+                            setIssueStaffPickerOpen(true);
+                          }}
+                          className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label="Toggle department staff list"
+                        onClick={() => setIssueStaffPickerOpen((open) => !open)}
+                        className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      >
+                        <ChevronDown
+                          className={`h-4 w-4 transition-transform ${issueStaffPickerOpen ? "rotate-180" : ""}`}
+                        />
+                      </button>
+                    </div>
+                  </div>
+                  {issueStaffPickerOpen && (() => {
+                    const deptMatched = filterRecipientsByIssueDepartment(
+                      issueStaffList,
+                      issueDepartment,
+                      issueStaffShowAllDepts,
+                    );
+                    const q = issueRecipientUserId ? "" : issueRecipientName.trim().toLowerCase();
+                    const visibleStaff = q
+                      ? deptMatched.filter((s) =>
+                          `${s.name} ${s.roleLabel} ${s.classification} ${s.department}`
+                            .toLowerCase()
+                            .includes(q),
+                        )
+                      : deptMatched;
+
+                    return (
+                      <div
+                        id="issue-recipient-listbox"
+                        role="listbox"
+                        aria-label={`${issueDepartment} staff recipients`}
+                        className="absolute left-0 right-0 top-full z-50 mt-1 overflow-hidden rounded-2xl border border-orange-200 bg-popover shadow-xl dark:border-orange-800"
+                      >
+                        <div className="flex items-center justify-between gap-2 border-b border-orange-100 bg-orange-50/70 px-3 py-1.5 text-[11px] dark:border-orange-900/50 dark:bg-orange-950/30">
+                          <span className="flex items-center gap-1 font-semibold text-orange-900 dark:text-orange-200">
+                            <Users className="h-3 w-3 shrink-0" />
+                            {issueStaffShowAllDepts
+                              ? `All Staff (${visibleStaff.length})`
+                              : `${issueDepartment} (${visibleStaff.length})`}
+                          </span>
+                          {issueDepartment !== "General" && (
+                            <button
+                              type="button"
+                              onClick={() => setIssueStaffShowAllDepts((v) => !v)}
+                              className="font-medium text-orange-700 underline-offset-2 hover:underline dark:text-orange-300"
+                            >
+                              {issueStaffShowAllDepts ? `Only ${issueDepartment}` : `All depts (${issueStaffList.length})`}
+                            </button>
+                          )}
+                        </div>
+                        <div className="vertical-scroll-panel max-h-52 p-1">
+                          {loadingIssueStaff ? (
+                            <div className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Loading department staff...
+                            </div>
+                          ) : visibleStaff.length === 0 ? (
+                            <div className="space-y-1.5 px-2 py-3 text-center text-xs text-muted-foreground">
+                              <p>
+                                {issueStaffList.length === 0
+                                  ? "No eligible operational staff found."
+                                  : `No staff matched${issueStaffShowAllDepts ? "" : ` in ${issueDepartment}`}.`}
+                              </p>
+                              {!issueStaffShowAllDepts && issueStaffList.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setIssueStaffShowAllDepts(true)}
+                                  className="font-semibold text-orange-700 underline dark:text-orange-300"
+                                >
+                                  Browse all operational staff ({issueStaffList.length})
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            visibleStaff.map((member) => {
+                              const isSelected = issueRecipientUserId === member.id;
+                              return (
+                                <button
+                                  key={member.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    setIssueRecipientName(member.name);
+                                    setIssueRecipientUserId(member.id);
+                                    setIssueStaffPickerOpen(false);
+                                  }}
+                                  className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                                    isSelected
+                                      ? "bg-orange-100 text-orange-950 dark:bg-orange-900/40 dark:text-orange-100"
+                                      : "hover:bg-orange-50 dark:hover:bg-orange-950/30"
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate font-semibold text-foreground">
+                                      {member.name}
+                                    </p>
+                                    <p className="truncate text-[11px] text-muted-foreground">
+                                      {member.classification || member.roleLabel} · {member.department}
+                                    </p>
+                                  </div>
+                                  {isSelected && (
+                                    <Check className="h-3.5 w-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
+                                  )}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
