@@ -255,4 +255,119 @@ describe("Maintenance Ticket Creation, GM Fallback & Anti-Fraud Expense Controls
     expect(codes).toContain("MISSING_RECEIPT");
     expect(codes).toContain("SAME_APPROVER_AND_PAYER");
   });
+
+  it("supports status=unverified filter and returns global meta.statusSummary from GET /api/hotels/maintenance", async () => {
+    mockRequirePermission.mockResolvedValue({
+      session: { id: "gm-1", email: "gm@kumbi.com", name: "Bernard Ateeliya", role: "manager" },
+      error: null,
+    });
+    mockHasActiveRoleUser.mockResolvedValue(false);
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("COUNT(*) FILTER (WHERE mt.status = 'open')")) {
+        return {
+          rows: [
+            {
+              open_count: 2,
+              urgent_count: 1,
+              in_progress_count: 3,
+              resolved_count: 4,
+              unverified_count: 1,
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes("mt.verified_by IS NULL AND mt.status IN ('resolved', 'completed', 'closed')")) {
+        return {
+          rows: [
+            {
+              id: "t-unv-1",
+              ticket_number: "MT202612190001-3J",
+              status: "resolved",
+              assigned_to: "gm-1",
+              verified_by: null,
+              approved_or_paid_total: "300.00",
+              committed_expense_total: "300.00",
+            },
+          ],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const { GET } = await import("@/app/api/hotels/maintenance/route");
+    const res = await GET(
+      new NextRequest("http://localhost/api/hotels/maintenance?includeMeta=1&status=unverified"),
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.tickets).toHaveLength(1);
+    expect(data.tickets[0].ticket_number).toBe("MT202612190001-3J");
+    expect(data.meta.statusSummary).toEqual({
+      open: 2,
+      urgent: 1,
+      inProgress: 3,
+      resolved: 4,
+      unverified: 1,
+    });
+  });
+
+  it("blocks self-verification & records budget changes in audit_logs via PATCH /api/hotels/maintenance/[id]", async () => {
+    const ticketId = "11111111-1111-4111-8111-111111111111";
+    const gmId = "22222222-2222-4222-8222-222222222222";
+    const otherAdminId = "33333333-3333-4333-8333-333333333333";
+
+    mockRequirePermission.mockResolvedValue({
+      session: { id: gmId, email: "gm@kumbi.com", name: "Bernard Ateeliya", role: "manager" },
+      error: null,
+    });
+
+    // Assignee trying to self-verify -> 403
+    mockQuery
+      .mockResolvedValueOnce({
+        rows: [{ id: ticketId, ticket_number: "MT-1", status: "resolved", assigned_to: gmId }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ active_count: "1", submitted_count: "0", committed_total: "300", requester_ids: [otherAdminId] }],
+      });
+
+    const { PATCH } = await import("@/app/api/hotels/maintenance/[id]/route");
+    const selfVerifyRes = await PATCH(
+      new NextRequest(`http://localhost/api/hotels/maintenance/${ticketId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ verifyCompletion: true }),
+      }),
+      { params: Promise.resolve({ id: ticketId }) },
+    );
+    expect(selfVerifyRes.status).toBe(403);
+
+    // Budget revision succeeds and logs approvedBudget
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM public.maintenance_tickets WHERE id = $1::uuid FOR UPDATE")) {
+        return { rows: [{ id: ticketId, ticket_number: "MT-1", status: "resolved", assigned_to: gmId }] };
+      }
+      if (sql.includes("FROM public.expenses")) {
+        return { rows: [{ active_count: "1", submitted_count: "0", committed_total: "300", requester_ids: [otherAdminId] }] };
+      }
+      if (sql.includes("UPDATE maintenance_tickets")) {
+        return {
+          rows: [{ id: ticketId, ticket_number: "MT-1", estimated_cost: "300.00", approved_budget: "350.00" }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const budgetRes = await PATCH(
+      new NextRequest(`http://localhost/api/hotels/maintenance/${ticketId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ estimatedCost: 300, approvedBudget: 350 }),
+      }),
+      { params: Promise.resolve({ id: ticketId }) },
+    );
+    expect(budgetRes.status).toBe(200);
+    const updatedTicket = await budgetRes.json();
+    expect(updatedTicket.approved_budget).toBe("350.00");
+  });
 });

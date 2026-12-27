@@ -142,6 +142,22 @@ interface OperationsMeta {
   assignableStaff: AssignableStaff[];
   expenses: TicketExpense[];
   auditFlags: AuditFlag[];
+  statusSummary?: {
+    open: number;
+    urgent: number;
+    inProgress: number;
+    resolved: number;
+    unverified: number;
+  } | null;
+}
+
+interface OperationsOverviewMetrics {
+  openTickets: number;
+  urgentTickets: number;
+  pendingVerificationTickets: number;
+  pendingRepairExpenses: number;
+  approvedUnpaidExpenses: number;
+  lowStockOpsSupplies: number;
 }
 
 const SHARED_AREAS: Record<string, string> = {
@@ -210,6 +226,12 @@ export function OperationsWorkspace() {
   const [uploadingProof, setUploadingProof] = useState(false);
   const [completionProofUrl, setCompletionProofUrl] = useState("");
 
+  // Budget approval / revision dialog state
+  const [overview, setOverview] = useState<OperationsOverviewMetrics | null>(null);
+  const [budgetTicket, setBudgetTicket] = useState<Ticket | null>(null);
+  const [savingBudget, setSavingBudget] = useState(false);
+  const [budgetForm, setBudgetForm] = useState({ estimatedCost: "", approvedBudget: "" });
+
   // Scoped Maintenance Spare-Parts / Stock Deduction state
   const [supplies, setSupplies] = useState<MaintenanceSupplyOption[]>([]);
   const [supplyMovements, setSupplyMovements] = useState<MaintenanceSupplyMovement[]>([]);
@@ -250,6 +272,18 @@ export function OperationsWorkspace() {
     }
   }, []);
 
+  const loadOverview = useCallback(async () => {
+    try {
+      const response = await fetch("/api/operations/overview", { cache: "no-store" });
+      if (response.ok) {
+        const data = await response.json();
+        if (data?.metrics) setOverview(data.metrics);
+      }
+    } catch {
+      // ignore if role has maintenance-only view
+    }
+  }, []);
+
   const loadTickets = useCallback(async (filterStatus = status) => {
     try {
       const params = new URLSearchParams({ includeMeta: "1" });
@@ -276,15 +310,22 @@ export function OperationsWorkspace() {
   useEffect(() => {
     void loadTickets(status);
     void loadSupplies();
-  }, [status, loadTickets, loadSupplies]);
+    void loadOverview();
+  }, [status, loadTickets, loadSupplies, loadOverview]);
 
   useEffect(() => {
-    if (lastEvent?.topic === "maintenance.updated" || lastEvent?.topic === "rooms.updated" || lastEvent?.topic === "inventory.updated") {
+    if (
+      lastEvent?.topic === "maintenance.updated" ||
+      lastEvent?.topic === "expenses.updated" ||
+      lastEvent?.topic === "rooms.updated" ||
+      lastEvent?.topic === "inventory.updated"
+    ) {
       void loadTickets(status);
       void loadRooms();
       void loadSupplies();
+      void loadOverview();
     }
-  }, [lastEvent, status, loadTickets, loadRooms, loadSupplies]);
+  }, [lastEvent, status, loadTickets, loadRooms, loadSupplies, loadOverview]);
 
   useEffect(() => {
     void loadRooms();
@@ -462,6 +503,8 @@ export function OperationsWorkspace() {
       assignedTo?: string | null;
       verifyCompletion?: boolean;
       completionProofUrl?: string | null;
+      estimatedCost?: number | null;
+      approvedBudget?: number | null;
     },
     successMessage: string,
   ) => {
@@ -477,7 +520,7 @@ export function OperationsWorkspace() {
     }
     toast({ title: successMessage });
     setEditingNotesId(null);
-    await Promise.all([loadTickets(status), loadRooms()]);
+    await Promise.all([loadTickets(status), loadRooms(), loadOverview()]);
     return true;
   };
 
@@ -611,6 +654,35 @@ export function OperationsWorkspace() {
     }
   };
 
+  const submitBudgetUpdate = async () => {
+    if (!budgetTicket) return;
+    const estVal = budgetForm.estimatedCost.trim() === "" ? null : Number(budgetForm.estimatedCost);
+    const appVal = budgetForm.approvedBudget.trim() === "" ? null : Number(budgetForm.approvedBudget);
+    if (
+      (estVal !== null && (!Number.isFinite(estVal) || estVal < 0)) ||
+      (appVal !== null && (!Number.isFinite(appVal) || appVal < 0))
+    ) {
+      toast({ title: "Enter valid non-negative GHS budget amounts", variant: "destructive" });
+      return;
+    }
+    setSavingBudget(true);
+    try {
+      const ok = await updateTicket(
+        budgetTicket.id,
+        {
+          estimatedCost: estVal,
+          approvedBudget: appVal,
+        },
+        `Budget updated for ${budgetTicket.ticket_number}`,
+      );
+      if (ok) {
+        setBudgetTicket(null);
+      }
+    } finally {
+      setSavingBudget(false);
+    }
+  };
+
   const deleteTicket = async (ticket: Ticket) => {
     const response = await fetch(`/api/hotels/maintenance/${ticket.id}`, {
       method: "DELETE",
@@ -625,6 +697,9 @@ export function OperationsWorkspace() {
   };
 
   const metrics = useMemo(() => {
+    if (meta?.statusSummary) {
+      return meta.statusSummary;
+    }
     const open = tickets.filter((t) => t.status === "open").length;
     const urgent = tickets.filter(
       (t) =>
@@ -633,8 +708,14 @@ export function OperationsWorkspace() {
     ).length;
     const inProgress = tickets.filter((t) => t.status === "in_progress").length;
     const resolved = tickets.filter((t) => ["resolved", "closed", "completed"].includes(t.status)).length;
-    return { open, urgent, inProgress, resolved };
-  }, [tickets]);
+    const unverified = tickets.filter(
+      (t) =>
+        !t.verified_by &&
+        ["resolved", "closed", "completed"].includes(t.status) &&
+        Number(t.committed_expense_total ?? 0) > 0,
+    ).length;
+    return { open, urgent, inProgress, resolved, unverified };
+  }, [meta?.statusSummary, tickets]);
 
   const filteredTickets = useMemo(() => {
     return tickets.filter((ticket) => {
@@ -677,6 +758,9 @@ export function OperationsWorkspace() {
   const canDeleteTickets = ["admin", "manager", "operationsManager"].includes(
     meta?.currentUser.role || "",
   );
+  const canSetBudget = ["admin", "manager", "operationsManager"].includes(
+    meta?.currentUser.role || "",
+  );
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
@@ -707,7 +791,7 @@ export function OperationsWorkspace() {
                 : "Reports to General Manager"}
           </Badge>
           <Button onClick={() => setShowNewTicketDialog(true)} size="sm" className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-md font-semibold"><Plus className="mr-1.5 h-4 w-4" />New Ticket</Button>
-          <Select value={status} onValueChange={setStatus}><SelectTrigger className="h-9 w-36 sm:w-44"><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="open">Open</SelectItem><SelectItem value="urgent">Urgent / High</SelectItem><SelectItem value="assigned">Assigned</SelectItem><SelectItem value="in_progress">In progress</SelectItem><SelectItem value="resolved">Resolved</SelectItem></SelectContent></Select>
+          <Select value={status} onValueChange={setStatus}><SelectTrigger className="h-9 w-36 sm:w-44"><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="open">Open</SelectItem><SelectItem value="urgent">Urgent / High</SelectItem><SelectItem value="assigned">Assigned</SelectItem><SelectItem value="in_progress">In progress</SelectItem><SelectItem value="resolved">Resolved</SelectItem><SelectItem value="unverified">Needs Verification</SelectItem></SelectContent></Select>
         </div>
       </header>
 
@@ -746,10 +830,23 @@ export function OperationsWorkspace() {
             </CardHeader>
             <CardContent className="space-y-1.5 text-xs text-red-950 dark:text-red-100">
               {meta?.auditFlags.map((flag, idx) => (
-                <div key={`${flag.ticketId}-${flag.code}-${idx}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-red-200/80 bg-white/70 px-3 py-1.5 dark:border-red-800/60 dark:bg-gray-900/50">
-                  <Badge variant={flag.severity === "high" ? "destructive" : "secondary"}>{flag.code}</Badge>
-                  <span>{flag.message}</span>
-                </div>
+                <button
+                  key={`${flag.ticketId}-${flag.code}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    setStatus(flag.code === "UNVERIFIED_COMPLETION" ? "unverified" : "all");
+                    if (flag.ticketNumber) setSearchQuery(flag.ticketNumber);
+                  }}
+                  className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200/80 bg-white/75 px-3 py-1.5 text-left transition-colors hover:bg-white dark:border-red-800/60 dark:bg-gray-900/50 dark:hover:bg-gray-900"
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    <Badge variant={flag.severity === "high" ? "destructive" : "secondary"}>{flag.code}</Badge>
+                    <span>{flag.message}</span>
+                  </span>
+                  <span className="font-semibold text-red-700 underline-offset-2 hover:underline dark:text-red-300">
+                    Inspect ticket →
+                  </span>
+                </button>
               ))}
             </CardContent>
           </Card>
@@ -788,6 +885,56 @@ export function OperationsWorkspace() {
             );
           })}
         </section>
+
+        {overview && (
+          <section
+            aria-label="Operations cost and control metrics"
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <button
+              type="button"
+              onClick={() => setStatus((current) => (current === "unverified" ? "all" : "unverified"))}
+              className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left text-xs transition-colors ${
+                status === "unverified"
+                  ? "border-blue-500 bg-blue-50/90 dark:border-blue-400 dark:bg-blue-950/40"
+                  : "border-orange-200/80 bg-white/70 hover:bg-white dark:border-orange-800/70 dark:bg-gray-800/50"
+              }`}
+            >
+              <div>
+                <p className="text-muted-foreground">Awaiting Verification</p>
+                <p className="mt-0.5 text-lg font-bold text-foreground">{overview.pendingVerificationTickets}</p>
+              </div>
+              <ShieldCheck className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            </button>
+            <div className="flex items-center justify-between rounded-2xl border border-orange-200/80 bg-white/70 px-4 py-3 text-xs dark:border-orange-800/70 dark:bg-gray-800/50">
+              <div>
+                <p className="text-muted-foreground">Submitted Expense Claims</p>
+                <p className="mt-0.5 text-lg font-bold text-foreground">{overview.pendingRepairExpenses}</p>
+              </div>
+              <CircleDollarSign className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            </div>
+            <div className="flex items-center justify-between rounded-2xl border border-orange-200/80 bg-white/70 px-4 py-3 text-xs dark:border-orange-800/70 dark:bg-gray-800/50">
+              <div>
+                <p className="text-muted-foreground">Approved / Unpaid Repair Spend</p>
+                <p className="mt-0.5 text-lg font-bold text-foreground">
+                  GHS {Number(overview.approvedUnpaidExpenses ?? 0).toFixed(2)}
+                </p>
+              </div>
+              {canViewFinanceLink && (
+                <Link href="/expenses" className="font-semibold text-orange-700 underline dark:text-orange-300">
+                  Settle →
+                </Link>
+              )}
+            </div>
+            <div className="flex items-center justify-between rounded-2xl border border-orange-200/80 bg-white/70 px-4 py-3 text-xs dark:border-orange-800/70 dark:bg-gray-800/50">
+              <div>
+                <p className="text-muted-foreground">Low-Stock Maintenance Supplies</p>
+                <p className="mt-0.5 text-lg font-bold text-foreground">{overview.lowStockOpsSupplies}</p>
+              </div>
+              <PackageMinus className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+            </div>
+          </section>
+        )}
 
         <Card className="rounded-3xl border border-orange-200 bg-white/70 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/70">
           <CardHeader className="flex flex-col gap-3 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 sm:flex-row sm:items-center sm:justify-between">
@@ -835,10 +982,24 @@ export function OperationsWorkspace() {
                   const committed = Number(ticket.committed_expense_total ?? 0);
                   const paid = Number(ticket.paid_expense_total ?? 0);
                   const currentUserId = meta?.currentUser.id;
-                  const canVerify =
-                    Boolean(currentUserId) &&
-                    ticket.assigned_to !== currentUserId &&
-                    !linkedExpenses.some((e) => !["rejected", "cancelled"].includes(e.status) && e.requested_by === currentUserId);
+                  const activeRequesters = new Set(
+                    linkedExpenses
+                      .filter((e) => !["rejected", "cancelled"].includes(e.status) && e.requested_by)
+                      .map((e) => String(e.requested_by)),
+                  );
+                  const isAssignee = Boolean(currentUserId && ticket.assigned_to === currentUserId);
+                  const isExpenseRequester = Boolean(currentUserId && activeRequesters.has(currentUserId));
+                  const canVerify = Boolean(currentUserId) && !isAssignee && !isExpenseRequester;
+                  const eligibleVerifiers = (meta?.assignableStaff ?? []).filter(
+                    (staff) =>
+                      ["admin", "manager", "hotelManager", "operationsManager"].includes(staff.role) &&
+                      staff.id !== ticket.assigned_to &&
+                      !activeRequesters.has(staff.id),
+                  );
+                  const canReviseThisBudget =
+                    canSetBudget &&
+                    (meta?.currentUser.role !== "operationsManager" ||
+                      linkedExpenses.filter((e) => !["rejected", "cancelled"].includes(e.status)).length === 0);
 
                   return (
                     <article
@@ -984,6 +1145,30 @@ export function OperationsWorkspace() {
                             </Button>
                           )}
 
+                          {canReviseThisBudget && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="min-h-9 rounded-xl border-orange-200 hover:bg-orange-50 dark:border-orange-700"
+                              onClick={() => {
+                                setBudgetTicket(ticket);
+                                setBudgetForm({
+                                  estimatedCost:
+                                    ticket.estimated_cost !== null && ticket.estimated_cost !== undefined
+                                      ? String(ticket.estimated_cost)
+                                      : "",
+                                  approvedBudget:
+                                    ticket.approved_budget !== null && ticket.approved_budget !== undefined
+                                      ? String(ticket.approved_budget)
+                                      : "",
+                                });
+                              }}
+                            >
+                              <CircleDollarSign className="mr-1 h-3.5 w-3.5" />
+                              {estimate > 0 ? "Revise Budget" : "Set Budget"}
+                            </Button>
+                          )}
+
                           {isClosed && (
                             <Button
                               variant="outline"
@@ -998,15 +1183,20 @@ export function OperationsWorkspace() {
 
                           {canAssignTickets && (meta?.assignableStaff?.length ?? 0) > 0 && !isClosed && (
                             <Select
-                              value={ticket.assigned_to || ""}
+                              value={ticket.assigned_to || "__unassigned__"}
                               onValueChange={(assigneeId) =>
-                                void updateTicket(ticket.id, { assignedTo: assigneeId }, "Ticket assignee updated")
+                                void updateTicket(
+                                  ticket.id,
+                                  { assignedTo: assigneeId === "__unassigned__" ? null : assigneeId },
+                                  "Ticket assignee updated",
+                                )
                               }
                             >
-                              <SelectTrigger className="h-9 w-40 rounded-xl text-xs">
+                              <SelectTrigger className="h-9 w-44 rounded-xl text-xs">
                                 <SelectValue placeholder="Reassign..." />
                               </SelectTrigger>
                               <SelectContent>
+                                <SelectItem value="__unassigned__">Unassigned</SelectItem>
                                 {meta?.assignableStaff.map((staff) => (
                                   <SelectItem key={staff.id} value={staff.id}>
                                     {staff.name} ({staff.role})
@@ -1045,6 +1235,25 @@ export function OperationsWorkspace() {
                           )}
                         </div>
                       </div>
+
+                      {!ticket.verified_by && (isClosed || committed > 0) && !canVerify && (
+                        <div className="rounded-xl border border-amber-300/80 bg-amber-50/75 px-3 py-2 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-100">
+                          <span className="font-semibold">Independent Verification Lock: </span>
+                          {isAssignee && isExpenseRequester
+                            ? "You are both assigned to this ticket and requested its expense."
+                            : isAssignee
+                              ? "You are assigned to this ticket, so four-eyes control requires an independent reviewer."
+                              : "You submitted a repair expense on this ticket, so another manager/admin must sign off."}{" "}
+                          {eligibleVerifiers.length > 0 ? (
+                            <span>
+                              Eligible sign-off account(s):{" "}
+                              <strong>{eligibleVerifiers.map((v) => v.name).join(", ")}</strong>.
+                            </span>
+                          ) : (
+                            <span>An independent Admin or Hotel Manager must sign off.</span>
+                          )}
+                        </div>
+                      )}
 
                       {linkedExpenses.length > 0 && (
                         <div className="rounded-xl border border-orange-200/70 bg-orange-50/40 p-2.5 text-xs dark:border-orange-800/60 dark:bg-gray-900/40">
@@ -1087,6 +1296,19 @@ export function OperationsWorkspace() {
                                     </Button>
                                   )}
                                 </span>
+                                {exp.status === "approved" && Number(exp.amount) > 100 && !exp.receipt_url && (
+                                  <p className="w-full text-[11px] font-medium text-amber-800 dark:text-amber-200">
+                                    Approved — awaiting vendor receipt upload &amp; payout settlement
+                                    {canViewFinanceLink ? (
+                                      <>
+                                        {" "}in{" "}
+                                        <Link href="/expenses" className="underline">
+                                          Repair Expenses
+                                        </Link>
+                                      </>
+                                    ) : "."}
+                                  </p>
+                                )}
                                 {exp.status === "rejected" && exp.rejection_reason && (
                                   <p className="w-full text-[11px] font-medium text-red-700 dark:text-red-300">
                                     Rejection reason: {exp.rejection_reason}
@@ -1766,6 +1988,51 @@ export function OperationsWorkspace() {
               <Button variant="outline" onClick={() => setSupplyTicket(null)}>Cancel</Button>
               <Button onClick={submitSupplyDeduction} disabled={deductingSupply || supplies.length === 0 || !supplyForm.inventoryId}>
                 {deductingSupply ? "Deducting…" : "Confirm Stock Deduction"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Set / Revise Maintenance Ticket Budget Dialog */}
+        <Dialog open={Boolean(budgetTicket)} onOpenChange={(open) => { if (!open) setBudgetTicket(null); }}>
+          <DialogContent className="w-[calc(100vw-1.25rem)] sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Update Ticket Budget ({budgetTicket?.ticket_number})</DialogTitle>
+              <DialogDescription>
+                Set an estimate and approved budget ceiling. Committed claims currently total GHS{" "}
+                {Number(budgetTicket?.committed_expense_total ?? 0).toFixed(2)}.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3">
+              <div>
+                <Label htmlFor="maint-budget-est">Estimated Cost (GHS)</Label>
+                <Input
+                  id="maint-budget-est"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={budgetForm.estimatedCost}
+                  onChange={(e) => setBudgetForm((prev) => ({ ...prev, estimatedCost: e.target.value }))}
+                  placeholder="e.g. 300.00"
+                />
+              </div>
+              <div>
+                <Label htmlFor="maint-budget-app">Approved Budget Ceiling (GHS)</Label>
+                <Input
+                  id="maint-budget-app"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={budgetForm.approvedBudget}
+                  onChange={(e) => setBudgetForm((prev) => ({ ...prev, approvedBudget: e.target.value }))}
+                  placeholder="e.g. 350.00"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 pt-2">
+              <Button variant="outline" onClick={() => setBudgetTicket(null)}>Cancel</Button>
+              <Button onClick={submitBudgetUpdate} disabled={savingBudget}>
+                {savingBudget ? "Saving…" : "Save Budget"}
               </Button>
             </div>
           </DialogContent>

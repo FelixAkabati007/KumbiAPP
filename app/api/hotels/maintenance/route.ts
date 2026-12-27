@@ -79,6 +79,7 @@ export async function GET(request: NextRequest) {
              COALESCE(exp.submitted_expense_count, 0)::int as submitted_expense_count,
              COALESCE(exp.approved_expense_count, 0)::int as approved_expense_count,
              COALESCE(exp.paid_expense_total, 0)::numeric as paid_expense_total,
+             COALESCE(exp.approved_or_paid_total, 0)::numeric as approved_or_paid_total,
              COALESCE(exp.committed_expense_total, 0)::numeric as committed_expense_total
       FROM maintenance_tickets mt
       LEFT JOIN rooms r ON mt.room_id = r.id
@@ -92,6 +93,7 @@ export async function GET(request: NextRequest) {
           COUNT(*) FILTER (WHERE e.status = 'submitted') AS submitted_expense_count,
           COUNT(*) FILTER (WHERE e.status = 'approved') AS approved_expense_count,
           COALESCE(SUM(e.amount) FILTER (WHERE e.status = 'paid'), 0) AS paid_expense_total,
+          COALESCE(SUM(e.amount) FILTER (WHERE e.status IN ('approved', 'paid')), 0) AS approved_or_paid_total,
           COALESCE(SUM(e.amount) FILTER (WHERE e.status NOT IN ('rejected', 'cancelled')), 0) AS committed_expense_total
         FROM public.expenses e
         WHERE e.maintenance_ticket_id = mt.id
@@ -104,6 +106,10 @@ export async function GET(request: NextRequest) {
       if (status === "assigned") {
         conditions.push(
           `(mt.status = 'assigned' OR (mt.assigned_to IS NOT NULL AND mt.status NOT IN ('resolved', 'closed', 'completed')))`,
+        );
+      } else if (status === "unverified") {
+        conditions.push(
+          `(mt.verified_by IS NULL AND mt.status IN ('resolved', 'completed', 'closed') AND COALESCE(exp.approved_or_paid_total, 0) > 0)`,
         );
       } else {
         conditions.push(`mt.status = $${params.length + 1}`);
@@ -137,7 +143,7 @@ export async function GET(request: NextRequest) {
       return response;
     }
 
-    const [hasActiveOpsManager, hasActiveFinanceManager, staffRes, expensesRes] = await Promise.all([
+    const [hasActiveOpsManager, hasActiveFinanceManager, staffRes, expensesRes, summaryRes] = await Promise.all([
       hasActiveRoleUser("operationsManager"),
       hasActiveRoleUser("finance"),
       query<{ id: string; name: string; role: string }>(
@@ -169,6 +175,36 @@ export async function GET(request: NextRequest) {
          ORDER BY e.created_at DESC
          LIMIT 250`,
       ),
+      query<{
+        open_count: number;
+        urgent_count: number;
+        in_progress_count: number;
+        resolved_count: number;
+        unverified_count: number;
+      }>(
+        `SELECT
+           COUNT(*) FILTER (WHERE mt.status = 'open')::int AS open_count,
+           COUNT(*) FILTER (WHERE mt.severity IN ('urgent', 'high') AND mt.status NOT IN ('resolved', 'closed', 'completed'))::int AS urgent_count,
+           COUNT(*) FILTER (WHERE mt.status = 'in_progress')::int AS in_progress_count,
+           COUNT(*) FILTER (WHERE mt.status IN ('resolved', 'closed', 'completed'))::int AS resolved_count,
+           COUNT(*) FILTER (
+             WHERE mt.verified_by IS NULL
+               AND mt.status IN ('resolved', 'closed', 'completed')
+               AND EXISTS (
+                 SELECT 1 FROM public.expenses e
+                 WHERE e.maintenance_ticket_id = mt.id AND e.status IN ('approved', 'paid')
+               )
+           )::int AS unverified_count
+         FROM public.maintenance_tickets mt`,
+      ).catch(() => ({
+        rows: [] as Array<{
+          open_count: number;
+          urgent_count: number;
+          in_progress_count: number;
+          resolved_count: number;
+          unverified_count: number;
+        }>,
+      })),
     ]);
 
     const auditFlags = computeMaintenanceAuditFlags(
@@ -177,6 +213,7 @@ export async function GET(request: NextRequest) {
     );
     const actingAsOperationsManager = session.role === "manager" && !hasActiveOpsManager;
     const actingAsFinanceManager = session.role === "manager" && !hasActiveFinanceManager;
+    const sRow = summaryRes.rows[0];
 
     const response = NextResponse.json({
       tickets: result.rows,
@@ -194,6 +231,15 @@ export async function GET(request: NextRequest) {
         assignableStaff: staffRes.rows,
         expenses: expensesRes.rows,
         auditFlags,
+        statusSummary: sRow
+          ? {
+              open: Number(sRow.open_count ?? 0),
+              urgent: Number(sRow.urgent_count ?? 0),
+              inProgress: Number(sRow.in_progress_count ?? 0),
+              resolved: Number(sRow.resolved_count ?? 0),
+              unverified: Number(sRow.unverified_count ?? 0),
+            }
+          : null,
       },
     });
     response.headers.set("Cache-Control", "private, no-store");

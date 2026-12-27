@@ -228,6 +228,8 @@ export async function PATCH(
             severity,
             verifyCompletion,
             budgetChanged,
+            estimatedCost: ticket.estimated_cost ?? null,
+            approvedBudget: ticket.approved_budget ?? null,
           }),
         ],
       );

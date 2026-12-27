@@ -37,7 +37,7 @@ export async function GET() {
       `SELECT COUNT(*)::int AS count FROM maintenance_tickets WHERE severity IN ('urgent', 'high') AND status NOT IN ('resolved', 'closed', 'completed')`,
     ),
     safeNumber(
-      `SELECT COUNT(*)::int AS count FROM maintenance_tickets mt WHERE mt.verified_by IS NULL AND mt.status IN ('resolved', 'completed') AND EXISTS (SELECT 1 FROM public.expenses e WHERE e.maintenance_ticket_id = mt.id AND e.status NOT IN ('rejected', 'cancelled'))`,
+      `SELECT COUNT(*)::int AS count FROM maintenance_tickets mt WHERE mt.verified_by IS NULL AND mt.status IN ('resolved', 'completed', 'closed') AND EXISTS (SELECT 1 FROM public.expenses e WHERE e.maintenance_ticket_id = mt.id AND e.status IN ('approved', 'paid'))`,
     ),
     safeNumber(
       `SELECT COUNT(*)::int AS count FROM public.expenses WHERE maintenance_ticket_id IS NOT NULL AND status = 'submitted'`,
