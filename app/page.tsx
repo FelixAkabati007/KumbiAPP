@@ -728,7 +728,6 @@ function DashboardContent() {
               className="flex min-w-0 items-center gap-1.5 sm:gap-2.5 hover:opacity-90 transition-opacity"
             >
               <LogoDisplay size="sm" />
-              <Utensils className="h-5 w-5 sm:h-6 sm:w-6 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />
               <div className="flex flex-col min-w-0">
                 <span className="inline-block min-w-0 truncate font-bold text-sm sm:text-base lg:text-lg text-gray-800 dark:text-gray-200 leading-tight">
                   {/* Suppress hydration warnings for text that can differ between SSR default and client-saved settings */}

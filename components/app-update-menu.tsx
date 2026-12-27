@@ -14,7 +14,6 @@ import {
   Loader2,
   RefreshCw,
   ShieldAlert,
-  Sparkles,
   Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -440,15 +439,14 @@ export function AppUpdateMenu({
                 onClick={() => onOpenChange(!isOpen)}
                 aria-label={`Software updates${isAvailable ? " (Update available)" : ""}`}
                 title="Software updates"
-                className="relative h-9 w-9 shrink-0 rounded-full border-orange-200 bg-orange-50/80 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/30 dark:text-orange-300 dark:hover:bg-orange-900/50 transition-colors"
+                className="relative h-10 w-10 shrink-0 rounded-full border-orange-200 bg-orange-50/80 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/30 dark:text-orange-300 dark:hover:bg-orange-900/50 transition-colors"
               >
-                {isChecking ? (
-                  <Loader2 className="h-4 w-4 animate-spin text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                ) : isAvailable ? (
-                  <Download className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                )}
+                <RefreshCw
+                  className={`h-4 w-4 text-orange-600 dark:text-orange-400 ${
+                    isChecking ? "animate-spin" : ""
+                  }`}
+                  aria-hidden="true"
+                />
 
                 {isAvailable && (
                   <span className="absolute -top-0.5 -right-0.5 flex h-3 w-3" aria-label="Update ready">
@@ -477,7 +475,7 @@ export function AppUpdateMenu({
           {/* Header */}
           <div className="flex items-center justify-between border-b border-orange-100 bg-orange-50/60 px-3.5 py-2.5 dark:border-orange-900/50 dark:bg-orange-950/40">
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+              <RefreshCw className="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" aria-hidden="true" />
               <DropdownMenuLabel className="p-0 font-semibold text-foreground text-sm">
                 Software Updates
               </DropdownMenuLabel>

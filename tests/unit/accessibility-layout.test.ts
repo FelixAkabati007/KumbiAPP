@@ -88,4 +88,14 @@ describe("UI responsiveness, low-vision typography, and runtime performance guar
     expect(read("app/inventory/page.tsx")).toContain("vertical-scroll-panel");
     expect(read("app/pos/page.tsx")).toContain("vertical-scroll-panel");
   });
+
+  it("removes the utensil icon before the dashboard title and uses a cycle symbol for software updates", () => {
+    const dash = read("app/page.tsx");
+    expect(dash).not.toContain(
+      '<Utensils className="h-5 w-5 sm:h-6 sm:w-6 text-orange-600 dark:text-orange-400 shrink-0" aria-hidden="true" />',
+    );
+    const updateMenu = read("components/app-update-menu.tsx");
+    expect(updateMenu).toContain("<RefreshCw");
+    expect(updateMenu).not.toContain("<Sparkles");
+  });
 });
