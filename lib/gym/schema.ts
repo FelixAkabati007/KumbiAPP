@@ -189,7 +189,7 @@ export async function ensureGymSchema(
        finance_status VARCHAR(40) NOT NULL DEFAULT 'unpaid'
          CHECK (finance_status IN ('unpaid', 'pending_verification', 'partially_paid', 'settled', 'waived', 'refunded')),
        notes TEXT,
-       receipt_id UUID,
+       receipt_id VARCHAR(120),
        created_by VARCHAR(255),
        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -225,7 +225,7 @@ export async function ensureGymSchema(
        cancellation_reason TEXT,
        cancelled_by VARCHAR(255),
        cancelled_at TIMESTAMPTZ,
-       receipt_id UUID,
+       receipt_id VARCHAR(120),
        created_by VARCHAR(255),
        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -256,7 +256,7 @@ export async function ensureGymSchema(
        reversed_at TIMESTAMPTZ,
        reversal_reason TEXT,
        ledger_entry_id VARCHAR(255),
-       receipt_id UUID,
+       receipt_id VARCHAR(120),
        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
      )`,
@@ -336,6 +336,9 @@ export async function ensureGymSchema(
      )`,
     `ALTER TABLE canonical_receipts DROP CONSTRAINT IF EXISTS canonical_receipts_source_check`,
     `ALTER TABLE canonical_receipts ADD CONSTRAINT canonical_receipts_source_check CHECK (source IN ('restaurant', 'hotel', 'event', 'gym'))`,
+    `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'gym_memberships' AND column_name = 'receipt_id' AND data_type = 'uuid') THEN ALTER TABLE gym_memberships ALTER COLUMN receipt_id TYPE VARCHAR(120) USING receipt_id::text; END IF; END $$`,
+    `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'gym_bookings' AND column_name = 'receipt_id' AND data_type = 'uuid') THEN ALTER TABLE gym_bookings ALTER COLUMN receipt_id TYPE VARCHAR(120) USING receipt_id::text; END IF; END $$`,
+    `DO $$ BEGIN IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'gym_payments' AND column_name = 'receipt_id' AND data_type = 'uuid') THEN ALTER TABLE gym_payments ALTER COLUMN receipt_id TYPE VARCHAR(120) USING receipt_id::text; END IF; END $$`,
     `CREATE TABLE IF NOT EXISTS canonical_receipt_print_attempts (
        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
        receipt_id UUID NOT NULL REFERENCES canonical_receipts(id) ON DELETE CASCADE,

@@ -985,7 +985,7 @@ export async function processGymPaymentTx(
              payment_status = CASE WHEN $4::numeric <= 0.005 THEN 'charged_to_room' ELSE 'partially_paid' END,
              finance_status = 'settled',
              status = CASE WHEN status = 'booked' AND $4::numeric <= 0.005 THEN 'confirmed' ELSE status END,
-             receipt_id = COALESCE($5::uuid, receipt_id),
+             receipt_id = COALESCE($5::varchar, receipt_id),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $1::uuid`,
         [targetId, bookingReservationId, newPaid, newBalance, receiptId],
@@ -997,7 +997,7 @@ export async function processGymPaymentTx(
              balance_due = $3::numeric,
              status = CASE WHEN $3::numeric <= 0.005 THEN 'active' ELSE status END,
              finance_status = CASE WHEN $3::numeric <= 0.005 THEN 'settled' ELSE 'partially_paid' END,
-             receipt_id = COALESCE($4::uuid, receipt_id),
+             receipt_id = COALESCE($4::varchar, receipt_id),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $1::uuid`,
         [targetId, newPaid, newBalance, receiptId],
@@ -1013,7 +1013,7 @@ export async function processGymPaymentTx(
        VALUES (
          $1::varchar, $2::uuid, $3::uuid, $4::uuid, $5::numeric, 'GHS',
          'room_charge', $6::varchar, $7::varchar, 'completed', 'pending_reconciliation',
-         $8::varchar, $9::varchar, $10::text, $11::uuid
+         $8::varchar, $9::varchar, $10::text, $11::varchar
        )
        RETURNING *`,
       [
@@ -1180,7 +1180,7 @@ export async function processGymPaymentTx(
            payment_status = $4::varchar,
            finance_status = $5::varchar,
            status = CASE WHEN status = 'booked' AND $6::boolean THEN 'confirmed' ELSE status END,
-           receipt_id = COALESCE($7::uuid, receipt_id),
+           receipt_id = COALESCE($7::varchar, receipt_id),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $1::uuid`,
       [
@@ -1200,7 +1200,7 @@ export async function processGymPaymentTx(
            balance_due = $3::numeric,
            status = CASE WHEN $4::boolean THEN 'active' ELSE status END,
            finance_status = $5::varchar,
-           receipt_id = COALESCE($6::uuid, receipt_id),
+           receipt_id = COALESCE($6::varchar, receipt_id),
            updated_at = CURRENT_TIMESTAMP
        WHERE id = $1::uuid`,
       [
@@ -1223,7 +1223,7 @@ export async function processGymPaymentTx(
      VALUES (
        $1::varchar, $2::uuid, $3::uuid, $4::uuid, $5::numeric, 'GHS',
        $6::varchar, $7::varchar, $8::varchar, 'completed', 'pending_reconciliation',
-       $9::varchar, $10::varchar, $11::text, $12::varchar, $13::uuid
+       $9::varchar, $10::varchar, $11::text, $12::varchar, $13::varchar
      )
      RETURNING *`,
     [
@@ -1442,7 +1442,7 @@ export async function reviewGymPaymentByFinanceTx(
              payment_status = $4::varchar,
              finance_status = $5::varchar,
              status = CASE WHEN status = 'booked' AND $6::boolean THEN 'confirmed' ELSE status END,
-             receipt_id = COALESCE($7::uuid, receipt_id),
+             receipt_id = COALESCE($7::varchar, receipt_id),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $1::uuid`,
         [
@@ -1508,7 +1508,7 @@ export async function reviewGymPaymentByFinanceTx(
              balance_due = $3::numeric,
              status = CASE WHEN $4::boolean THEN 'active' ELSE status END,
              finance_status = $5::varchar,
-             receipt_id = COALESCE($6::uuid, receipt_id),
+             receipt_id = COALESCE($6::varchar, receipt_id),
              updated_at = CURRENT_TIMESTAMP
          WHERE id = $1::uuid`,
         [

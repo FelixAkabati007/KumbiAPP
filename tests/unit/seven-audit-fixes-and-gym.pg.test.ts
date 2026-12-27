@@ -710,4 +710,186 @@ describe("Seven Production Fixes & Gym Finance Workflow (Real PostgreSQL + Unit)
     expect(normalizeInventoryUnit("pt")).toBe("pt");
     expect(normalizeInventoryUnit("cup")).toBe("unit");
   });
+
+  it("Gym settlement handles bigint canonical_receipts.id (legacy/Neon schema) & upgrades legacy UUID receipt_id columns", async () => {
+    const db = new PGlite();
+    await db.exec(`
+      CREATE TABLE users (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        email VARCHAR(255) UNIQUE,
+        name VARCHAR(255),
+        role VARCHAR(50)
+      );
+      CREATE TABLE canonical_receipts (
+        id BIGSERIAL PRIMARY KEY,
+        identity_key TEXT UNIQUE NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('restaurant', 'hotel', 'event')),
+        entity_id TEXT NOT NULL,
+        receipt_number TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        print_method TEXT NOT NULL DEFAULT 'browser',
+        payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      SELECT setval('canonical_receipts_id_seq', 9, true);
+      CREATE TABLE gym_plans (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        code VARCHAR(60) UNIQUE NOT NULL,
+        name VARCHAR(160) NOT NULL,
+        description TEXT,
+        plan_type VARCHAR(40) NOT NULL DEFAULT 'walk_in_session',
+        duration_days INTEGER NOT NULL DEFAULT 1,
+        max_sessions INTEGER,
+        base_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        currency VARCHAR(10) NOT NULL DEFAULT 'GHS',
+        includes_trainer BOOLEAN NOT NULL DEFAULT false,
+        max_capacity_per_slot INTEGER NOT NULL DEFAULT 30,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_by VARCHAR(255),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE gym_members (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        member_number VARCHAR(60) UNIQUE NOT NULL,
+        guest_id UUID,
+        first_name VARCHAR(120) NOT NULL,
+        last_name VARCHAR(120) NOT NULL,
+        email VARCHAR(255),
+        phone VARCHAR(50) NOT NULL,
+        emergency_contact_name VARCHAR(160),
+        emergency_contact_phone VARCHAR(50),
+        health_notes TEXT,
+        status VARCHAR(30) NOT NULL DEFAULT 'active',
+        created_by VARCHAR(255),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE gym_memberships (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        membership_number VARCHAR(60) UNIQUE NOT NULL,
+        member_id UUID NOT NULL REFERENCES gym_members(id) ON DELETE RESTRICT,
+        plan_id UUID NOT NULL REFERENCES gym_plans(id) ON DELETE RESTRICT,
+        start_date DATE NOT NULL,
+        end_date DATE NOT NULL,
+        sessions_total INTEGER,
+        sessions_used INTEGER NOT NULL DEFAULT 0,
+        subtotal NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        tax_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        total_invoiced NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        total_paid NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        balance_due NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        status VARCHAR(40) NOT NULL DEFAULT 'pending_payment',
+        finance_status VARCHAR(40) NOT NULL DEFAULT 'unpaid',
+        notes TEXT,
+        receipt_id UUID,
+        created_by VARCHAR(255),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE gym_bookings (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        booking_number VARCHAR(60) UNIQUE NOT NULL,
+        member_id UUID NOT NULL REFERENCES gym_members(id) ON DELETE RESTRICT,
+        membership_id UUID REFERENCES gym_memberships(id) ON DELETE SET NULL,
+        plan_id UUID REFERENCES gym_plans(id) ON DELETE SET NULL,
+        reservation_id UUID,
+        trainer_name VARCHAR(160),
+        session_date DATE NOT NULL,
+        starts_at TIMESTAMPTZ NOT NULL,
+        ends_at TIMESTAMPTZ NOT NULL,
+        attendee_count INTEGER NOT NULL DEFAULT 1,
+        status VARCHAR(40) NOT NULL DEFAULT 'booked',
+        check_in_at TIMESTAMPTZ,
+        check_out_at TIMESTAMPTZ,
+        checked_in_by VARCHAR(255),
+        subtotal NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        tax_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        total_invoiced NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        total_paid NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        balance_due NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        payment_status VARCHAR(40) NOT NULL DEFAULT 'unpaid',
+        finance_status VARCHAR(40) NOT NULL DEFAULT 'not_required',
+        notes TEXT,
+        cancellation_reason TEXT,
+        cancelled_by VARCHAR(255),
+        cancelled_at TIMESTAMPTZ,
+        receipt_id UUID,
+        created_by VARCHAR(255),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE gym_payments (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        payment_reference VARCHAR(100) UNIQUE NOT NULL,
+        booking_id UUID REFERENCES gym_bookings(id) ON DELETE SET NULL,
+        membership_id UUID REFERENCES gym_memberships(id) ON DELETE SET NULL,
+        member_id UUID NOT NULL REFERENCES gym_members(id) ON DELETE RESTRICT,
+        amount NUMERIC(12, 2) NOT NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'GHS',
+        method VARCHAR(50) NOT NULL,
+        provider_reference VARCHAR(160),
+        idempotency_key VARCHAR(160) UNIQUE NOT NULL,
+        status VARCHAR(40) NOT NULL DEFAULT 'completed',
+        verification_status VARCHAR(40) NOT NULL DEFAULT 'pending_reconciliation',
+        recorded_by VARCHAR(255) NOT NULL,
+        recorded_by_name VARCHAR(160),
+        recorded_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        verified_by VARCHAR(255),
+        verified_by_name VARCHAR(160),
+        verified_at TIMESTAMPTZ,
+        finance_note TEXT,
+        reversed_by VARCHAR(255),
+        reversed_at TIMESTAMPTZ,
+        reversal_reason TEXT,
+        ledger_entry_id VARCHAR(255),
+        receipt_id UUID,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
+    const exec = makeExecutor(db);
+    await ensureGymSchema(exec);
+
+    const staffRes = await db.query<{ id: string }>(
+      `INSERT INTO users (email, name, role) VALUES ('desk2@kumbi.test', 'Ama Desk', 'frontDesk') RETURNING id::text AS id`,
+    );
+    const deskActor = { id: staffRes.rows[0].id, name: "Ama Desk", role: "frontDesk" };
+    const client = { query: exec } as unknown as Parameters<typeof createGymMemberTx>[0];
+
+    const plansRes = await db.query<{ id: string; code: string }>(
+      `SELECT id::text AS id, code FROM gym_plans WHERE code = 'GYM-MONTHLY-STD'`,
+    );
+    const member = await createGymMemberTx(client, {
+      firstName: "Andy",
+      lastName: "Cole",
+      phone: "0244027477",
+      actor: deskActor,
+    });
+    const bkCreated = await createGymBookingTx(client, {
+      memberId: String(member.id),
+      planId: plansRes.rows[0].id,
+      sessionDate: "2026-12-27",
+      actor: deskActor,
+    });
+
+    const cashPaid = await processGymPaymentTx(client, {
+      bookingId: String(bkCreated.booking.id),
+      method: "cash",
+      idempotencyKey: "test-bigint-receipt-10",
+      actor: deskActor,
+    });
+
+    expect(cashPaid.payment.receipt_id).toBe("10");
+    const bkAfter = await db.query<{ receipt_id: string; payment_status: string }>(
+      `SELECT receipt_id, payment_status FROM gym_bookings WHERE id = $1::uuid`,
+      [String(bkCreated.booking.id)],
+    );
+    expect(bkAfter.rows[0]).toEqual({ receipt_id: "10", payment_status: "paid" });
+    await db.close();
+  });
 });
