@@ -264,6 +264,33 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: txResult.error }, { status: txResult.statusCode });
     }
 
+    if (nextStatus === "completed") {
+      const assignedRes = await query<{ staff_id: string }>(
+        `SELECT staff_id::text FROM event_staff_assignments WHERE event_id = $1::uuid`,
+        [eventId],
+      ).catch(() => ({ rows: [] as Array<{ staff_id: string }> }));
+
+      const { recordWorkforcePerformanceEvent } = await import("@/lib/performance-service");
+      const targets =
+        assignedRes.rows.length > 0
+          ? assignedRes.rows.map((r) => ({ id: r.staff_id, srcId: `${eventId}:${r.staff_id}` }))
+          : session.role !== "admin"
+            ? [{ id: session.id, srcId: eventId }]
+            : [];
+
+      for (const target of targets) {
+        await recordWorkforcePerformanceEvent({
+          staffOrUserId: target.id,
+          sourceType: "event_completed",
+          sourceId: target.srcId,
+          points: 2,
+          verifiedBy: session.id,
+          category: "Events Operations",
+          reason: `Completed event ${txResult.event?.name || eventId}`,
+        }).catch(() => undefined);
+      }
+    }
+
     return NextResponse.json({
       event: txResult.event,
       refund: txResult.refund,

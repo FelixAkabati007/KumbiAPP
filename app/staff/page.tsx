@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Award, CalendarDays, Clock3, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Award, CalendarDays, Clock3, Gift, LogIn, LogOut, ShieldCheck } from "lucide-react";
+import { REWARD_STATUS_LABELS, REWARD_TYPE_LABELS } from "@/lib/performance-utils";
 import { useAuth } from "@/components/auth-provider";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock, usePropertyTime } from "@/components/property-clock";
@@ -19,6 +20,8 @@ import { getRoleDisplayName, managementRoles, type UserRole } from "@/lib/roles"
 
 interface PersonalPointsData {
   totalPoints: number;
+  availablePoints: number;
+  redeemedPoints: number;
   eventCount: number;
   events: Array<{
     id: string;
@@ -27,6 +30,25 @@ interface PersonalPointsData {
     completed_at: string;
     metadata?: { reason?: string; category?: string } | null;
   }>;
+}
+
+interface StaffRewardCatalogItem {
+  id: string;
+  title: string;
+  description: string;
+  reward_type: string;
+  points_cost: string | number;
+  monetary_value_ghs: string | number;
+}
+
+interface StaffRewardClaimItem {
+  id: string;
+  reward_title: string;
+  points_cost: string | number;
+  monetary_value_ghs: string | number;
+  status: string;
+  rejection_reason?: string | null;
+  created_at: string;
 }
 
 interface AttendanceRecord {
@@ -71,7 +93,16 @@ export default function StaffPage() {
   const { currentTime } = usePropertyTime();
   const [record, setRecord] = useState<AttendanceRecord | null>(null);
   const [schedule, setSchedule] = useState<WorkSchedule | null>(null);
-  const [personalPoints, setPersonalPoints] = useState<PersonalPointsData>({ totalPoints: 0, eventCount: 0, events: [] });
+  const [personalPoints, setPersonalPoints] = useState<PersonalPointsData>({
+    totalPoints: 0,
+    availablePoints: 0,
+    redeemedPoints: 0,
+    eventCount: 0,
+    events: [],
+  });
+  const [rewardCatalog, setRewardCatalog] = useState<StaffRewardCatalogItem[]>([]);
+  const [rewardClaims, setRewardClaims] = useState<StaffRewardClaimItem[]>([]);
+  const [rewardBusyId, setRewardBusyId] = useState<string | null>(null);
   const [exceptions, setExceptions] = useState<AttendanceException[]>([]);
   const [permissionRequests, setPermissionRequests] = useState<PermissionRequest[]>([]);
   const [permissionForm, setPermissionForm] = useState({ startDate: "", endDate: "", reason: "", handoverNotes: "" });
@@ -87,11 +118,12 @@ export default function StaffPage() {
   const [featurePermissions, setFeaturePermissions] = useState<FeaturePermissions>({ leave_requests_enabled: true, planned_absence_enabled: true, attendance_exceptions_enabled: true });
 
   const load = useCallback(async () => {
-    const [attendanceResponse, scheduleResponse, featureResponse, pointsResponse] = await Promise.all([
+    const [attendanceResponse, scheduleResponse, featureResponse, pointsResponse, rewardsResponse] = await Promise.all([
       fetch("/api/v2/attendance", { cache: "no-store" }),
       fetch("/api/workforce/schedule", { cache: "no-store" }),
       fetch("/api/attendance/feature-permissions", { cache: "no-store" }),
       fetch("/api/performance?scope=me", { cache: "no-store" }),
+      fetch("/api/performance/rewards?scope=me", { cache: "no-store" }),
     ]);
     if (attendanceResponse.ok) {
       const attendance = await attendanceResponse.json();
@@ -102,11 +134,25 @@ export default function StaffPage() {
     if (featureResponse.ok) setFeaturePermissions((await featureResponse.json()).permissions ?? { leave_requests_enabled: true, planned_absence_enabled: true, attendance_exceptions_enabled: true });
     if (pointsResponse.ok) {
       const pts = await pointsResponse.json();
-      setPersonalPoints({
+      setPersonalPoints((prev) => ({
+        ...prev,
         totalPoints: Number(pts.summary?.total_points ?? 0),
+        availablePoints: Number(pts.summary?.available_points ?? pts.summary?.total_points ?? 0),
         eventCount: Number(pts.summary?.event_count ?? 0),
-        events: Array.isArray(pts.events) ? pts.events.slice(0, 5) : [],
-      });
+        events: Array.isArray(pts.events) ? pts.events.slice(0, 8) : [],
+      }));
+    }
+    if (rewardsResponse.ok) {
+      const rw = await rewardsResponse.json();
+      setRewardCatalog(Array.isArray(rw.catalog) ? rw.catalog : []);
+      setRewardClaims(Array.isArray(rw.claims) ? rw.claims : []);
+      if (rw.balance) {
+        setPersonalPoints((prev) => ({
+          ...prev,
+          availablePoints: Number(rw.balance.availablePoints ?? prev.availablePoints),
+          redeemedPoints: Number(rw.balance.redeemedPoints ?? 0),
+        }));
+      }
     }
     const exceptionResponse = await fetch("/api/attendance/exceptions", { cache: "no-store" });
     if (exceptionResponse.ok) setExceptions((await exceptionResponse.json()).exceptions ?? []);
@@ -362,11 +408,108 @@ export default function StaffPage() {
                 </p>
               </div>
             </div>
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-2 text-right dark:border-amber-800 dark:bg-amber-950/40">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Total Points</p>
-              <p className="text-2xl font-bold text-amber-700 dark:text-amber-300">{personalPoints.totalPoints.toLocaleString()}</p>
+            <div className="flex flex-wrap gap-2">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-2 text-right dark:border-amber-800 dark:bg-amber-950/40">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Total Earned</p>
+                <p className="text-2xl font-bold text-amber-700 dark:text-amber-300">{personalPoints.totalPoints.toLocaleString()}</p>
+              </div>
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-2 text-right dark:border-emerald-800 dark:bg-emerald-950/40">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Available Balance</p>
+                <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300">{personalPoints.availablePoints.toLocaleString()} pts</p>
+              </div>
             </div>
           </div>
+          {rewardCatalog.length > 0 && (
+            <div className="mt-4 space-y-2 border-t border-border pt-4">
+              <p className="flex items-center gap-1.5 text-sm font-semibold">
+                <Gift className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                Redeem Points for Rewards
+              </p>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {rewardCatalog.map((item) => {
+                  const cost = Number(item.points_cost);
+                  const canAfford = personalPoints.availablePoints >= cost;
+                  return (
+                    <div key={item.id} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">{item.title}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {cost} pts · {REWARD_TYPE_LABELS[item.reward_type] ?? item.reward_type}
+                          {Number(item.monetary_value_ghs) > 0 ? ` · GHS ${Number(item.monetary_value_ghs).toFixed(2)}` : ""}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canAfford || rewardBusyId === item.id}
+                        onClick={async () => {
+                          setRewardBusyId(item.id);
+                          setMessage("");
+                          const res = await fetch("/api/performance/rewards", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ mode: "claim", rewardId: item.id }),
+                          });
+                          const d = await res.json().catch(() => ({}));
+                          setRewardBusyId(null);
+                          if (!res.ok) {
+                            setMessageTone("error");
+                            setMessage(d.error || "Unable to claim reward");
+                            return;
+                          }
+                          setMessageTone("success");
+                          setMessage(`Submitted reward claim for ${item.title}.`);
+                          await load();
+                        }}
+                        className="shrink-0 rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-45"
+                      >
+                        {rewardBusyId === item.id ? "Claiming..." : canAfford ? "Claim" : `Need ${(cost - personalPoints.availablePoints).toFixed(1)}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {rewardClaims.length > 0 && (
+                <div className="vertical-scroll-panel mt-2 max-h-40 space-y-1.5 pr-1" aria-label="My reward claims">
+                  {rewardClaims.map((claim) => (
+                    <div key={claim.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background px-3 py-2 text-xs">
+                      <div className="min-w-0">
+                        <span className="font-semibold">{claim.reward_title}</span>
+                        <span className="mx-1.5 text-muted-foreground">·</span>
+                        <span>{Number(claim.points_cost)} pts</span>
+                        {claim.rejection_reason && (
+                          <p className="text-destructive">{claim.rejection_reason}</p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="rounded-full border px-2 py-0.5 font-medium">
+                          {REWARD_STATUS_LABELS[claim.status] ?? claim.status}
+                        </span>
+                        {claim.status === "pending_manager" && (
+                          <button
+                            type="button"
+                            disabled={rewardBusyId === claim.id}
+                            onClick={async () => {
+                              setRewardBusyId(claim.id);
+                              await fetch("/api/performance/rewards", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ mode: "decide", claimId: claim.id, action: "cancel" }),
+                              });
+                              setRewardBusyId(null);
+                              await load();
+                            }}
+                            className="text-destructive underline"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {personalPoints.events.length > 0 ? (
             <div
               className="vertical-scroll-panel mt-4 max-h-72 space-y-2 pr-1"

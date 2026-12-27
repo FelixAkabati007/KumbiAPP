@@ -16,9 +16,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AlertCircle, Calculator, CheckCircle2, Printer, RefreshCw, Users } from "lucide-react";
+import { AlertCircle, Award, Calculator, CheckCircle2, Printer, RefreshCw, Users } from "lucide-react";
 
 type Staff = { id: string; first_name: string; last_name: string; position?: string };
+type ApprovedRewardItem = {
+  id: string;
+  staff_profile_id: string;
+  staff_name: string;
+  reward_title: string;
+  points_cost: string | number;
+  monetary_value_ghs: string | number;
+};
 type Profile = {
   id: string;
   staff_profile_id: string;
@@ -40,6 +48,7 @@ type RecordItem = {
   deductions: string;
   net_amount: string;
   status: string;
+  compensation_snapshot?: { rewardBonus?: number; rewardClaimIds?: string[] } | null;
 };
 
 const money = (value: string | number) => `GHS ${Number(value || 0).toFixed(2)}`;
@@ -93,6 +102,9 @@ export function PayrollDesk() {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [records, setRecords] = useState<RecordItem[]>([]);
+  const [approvedRewards, setApprovedRewards] = useState<ApprovedRewardItem[]>([]);
+  const [includeApprovedRewards, setIncludeApprovedRewards] = useState(true);
+  const [attachingRewards, setAttachingRewards] = useState(false);
   const [period, setPeriod] = useState({
     start: new Date().toISOString().slice(0, 8) + "01",
     end: new Date().toISOString().slice(0, 10),
@@ -128,6 +140,7 @@ export function PayrollDesk() {
       setProfiles(data.profiles ?? []);
       setRecords(data.records ?? []);
       setStaff(data.staff ?? []);
+      setApprovedRewards(data.approvedRewards ?? []);
       setReadOnlyOversight(Boolean(data.readOnlyOversight));
     } catch (error) {
       setMessage({
@@ -184,6 +197,7 @@ export function PayrollDesk() {
         mode: "generate",
         payPeriodStart: period.start,
         payPeriodEnd: period.end,
+        includeApprovedRewards,
       }),
     });
     const data = await response.json().catch(() => ({}));
@@ -192,9 +206,33 @@ export function PayrollDesk() {
       response.ok
         ? {
             kind: "success",
-            text: `${data.created ?? 0} draft payroll record(s) prepared. Existing periods were not duplicated.`,
+            text: `${data.created ?? 0} draft payroll record(s) prepared${Number(data.rewardsAttached ?? 0) > 0 ? ` (${data.rewardsAttached} approved reward bonus(es) totaling GHS ${Number(data.rewardsTotalAmount ?? 0).toFixed(2)} included)` : ""}. Existing periods were not duplicated.`,
           }
         : { kind: "error", text: data.error ?? "Unable to prepare payroll." },
+    );
+    if (response.ok) void load();
+  };
+
+  const attachApprovedRewardsToDrafts = async () => {
+    setAttachingRewards(true);
+    setMessage(null);
+    const response = await fetch("/api/payroll", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "attach_rewards" }),
+    });
+    const data = await response.json().catch(() => ({}));
+    setAttachingRewards(false);
+    setMessage(
+      response.ok
+        ? {
+            kind: "success",
+            text:
+              Number(data.attached ?? 0) > 0
+                ? `Attached ${data.attached} approved staff reward bonus(es) (GHS ${Number(data.totalAmount ?? 0).toFixed(2)}) to draft payroll records.`
+                : "No matching draft payroll records found for the queued staff reward bonuses.",
+          }
+        : { kind: "error", text: data.error ?? "Unable to attach approved rewards." },
     );
     if (response.ok) void load();
   };
@@ -435,6 +473,36 @@ export function PayrollDesk() {
           </div>
         </section>
 
+        {approvedRewards.length > 0 && (
+          <Alert className="border-emerald-300 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/30">
+            <Award className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
+            <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {approvedRewards.length} Approved Staff Reward Bonus{approvedRewards.length > 1 ? "es" : ""} Ready for Payroll
+              </span>
+              {!readOnlyOversight && records.some((r) => r.status === "draft") && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={attachingRewards}
+                  onClick={() => void attachApprovedRewardsToDrafts()}
+                >
+                  {attachingRewards ? "Attaching..." : "Attach to Draft Records"}
+                </Button>
+              )}
+            </AlertTitle>
+            <AlertDescription className="mt-1 text-xs">
+              {approvedRewards
+                .map(
+                  (r) =>
+                    `${r.staff_name}: ${r.reward_title} (+GHS ${Number(r.monetary_value_ghs).toFixed(2)})`,
+                )
+                .join(" · ")}
+            </AlertDescription>
+          </Alert>
+        )}
+
         {!readOnlyOversight && (
           <section className="space-y-3" aria-labelledby="prepare-payroll-heading">
             <div>
@@ -445,6 +513,18 @@ export function PayrollDesk() {
                 Creates draft records from active profiles without duplicating an existing period.
               </p>
             </div>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                checked={includeApprovedRewards}
+                onChange={(e) => setIncludeApprovedRewards(e.target.checked)}
+                className="h-4 w-4 rounded border"
+              />
+              <span>
+                Automatically include queued approved staff reward bonuses ({approvedRewards.length} waiting · GHS{" "}
+                {approvedRewards.reduce((s, r) => s + Number(r.monetary_value_ghs || 0), 0).toFixed(2)})
+              </span>
+            </label>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
               <div className="space-y-2">
                 <Label>Period start</Label>
@@ -507,7 +587,14 @@ export function PayrollDesk() {
                         <td className="p-3">
                           {item.pay_period_start} – {item.pay_period_end}
                         </td>
-                        <td className="p-3">{money(item.gross_amount)}</td>
+                        <td className="p-3">
+                          <div>{money(item.gross_amount)}</div>
+                          {Number(item.compensation_snapshot?.rewardBonus ?? 0) > 0 && (
+                            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                              Incl. +{money(item.compensation_snapshot?.rewardBonus ?? 0)} reward bonus
+                            </span>
+                          )}
+                        </td>
                         <td className="p-3">{money(item.deductions)}</td>
                         <td className="p-3">{money(item.net_amount)}</td>
                         <td className="p-3 capitalize">{item.status}</td>
@@ -592,6 +679,12 @@ export function PayrollDesk() {
                   <span className="text-muted-foreground">Gross Earnings</span>
                   <span>{money(payslipRecord.gross_amount)}</span>
                 </div>
+                {Number(payslipRecord.compensation_snapshot?.rewardBonus ?? 0) > 0 && (
+                  <div className="flex justify-between text-xs text-emerald-700 dark:text-emerald-300">
+                    <span>Approved Performance Reward Bonus</span>
+                    <span>+ {money(payslipRecord.compensation_snapshot?.rewardBonus ?? 0)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-destructive">
                   <span>Statutory / Deductions</span>
                   <span>- {money(payslipRecord.deductions)}</span>

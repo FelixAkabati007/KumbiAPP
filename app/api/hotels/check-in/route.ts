@@ -208,6 +208,19 @@ export async function POST(request: NextRequest) {
 
     });
 
+    if (session?.id && session.role !== "admin") {
+      const { recordWorkforcePerformanceEvent } = await import("@/lib/performance-service");
+      await recordWorkforcePerformanceEvent({
+        staffOrUserId: String(session.id),
+        sourceType: "hotel_guest_checkin",
+        sourceId: String(reservationId),
+        points: 1,
+        verifiedBy: session.id,
+        category: "Front Desk Check-In",
+        reason: `Checked in guest for reservation ${result.orderNumber || reservationId}${result.roomNumber ? ` (Room ${result.roomNumber})` : ""}`,
+      }).catch(() => undefined);
+    }
+
     return NextResponse.json(result, { status: 200 });
   } catch (error) {
     console.error("Error checking in guest:", error);
