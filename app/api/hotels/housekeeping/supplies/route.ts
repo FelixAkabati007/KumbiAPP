@@ -82,9 +82,17 @@ export async function GET() {
          FROM public.inventory_movements im
          INNER JOIN public.inventory i ON i.id = im.inventory_id
          LEFT JOIN public.users u ON u.id = im.actor_id
-         WHERE (im.source_type = 'housekeeping_usage' OR (im.source_type = 'supply_issue' AND LOWER(COALESCE(im.metadata->>'department', '')) = 'housekeeping'))
+         WHERE LOWER(COALESCE(i.category, '')) = 'supply'
+           AND COALESCE(i.department_scope, 'shared') IN ('housekeeping', 'hotel', 'shared')
+           AND (
+             im.source_type = 'housekeeping_usage'
+             OR (
+               im.source_type = 'supply_issue'
+               AND LOWER(COALESCE(im.metadata->>'department', '')) IN ('housekeeping', 'front desk / rooms')
+             )
+           )
          ORDER BY im.created_at DESC
-         LIMIT 40`,
+         LIMIT 60`,
       ),
       query(
         `SELECT u.id, COALESCE(NULLIF(TRIM(u.name), ''), u.email) AS name, u.role::text AS role

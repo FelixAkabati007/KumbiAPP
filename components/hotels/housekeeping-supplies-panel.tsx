@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { PackageCheck, PackageMinus, Plus, Settings2, Sparkles, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Clock3, PackageCheck, PackageMinus, Plus, Search, Settings2, Sparkles, Trash2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -49,6 +49,7 @@ export interface SupplyMovement {
   stock_unit: string;
   quantity_delta: string | number;
   source_type: string;
+  source_id?: string | null;
   reason?: string | null;
   actor_name?: string | null;
   metadata?: {
@@ -98,6 +99,8 @@ export function HousekeepingSuppliesPanel({
   const [kits, setKits] = useState<RoomKitItem[]>([]);
   const [movements, setMovements] = useState<SupplyMovement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [movementSearch, setMovementSearch] = useState("");
+  const [movementView, setMovementView] = useState<"grouped" | "items">("grouped");
 
   const [deductOpen, setDeductOpen] = useState(false);
   const [deductTaskId, setDeductTaskId] = useState("");
@@ -317,6 +320,48 @@ export function HousekeepingSuppliesPanel({
 
   const supplyMap = new Map(supplies.map((s) => [s.id, s]));
 
+  const filteredMovements = useMemo(() => {
+    const q = movementSearch.trim().toLowerCase();
+    if (!q) return movements;
+    return movements.filter((m) =>
+      `${m.item_name} ${m.metadata?.roomNumber ? `room ${m.metadata.roomNumber}` : ""} ${m.reason || ""} ${m.actor_name || ""}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [movements, movementSearch]);
+
+  const groupedMovements = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        roomNumber: string | null;
+        reason: string;
+        actorName: string;
+        createdAt: string;
+        items: SupplyMovement[];
+      }
+    >();
+    for (const m of filteredMovements) {
+      const minuteBucket = m.created_at ? m.created_at.slice(0, 16) : "";
+      const key = m.source_id || `${m.metadata?.roomNumber || "shift"}:${m.actor_name || "staff"}:${minuteBucket}`;
+      const existing = groups.get(key);
+      if (existing) {
+        existing.items.push(m);
+      } else {
+        groups.set(key, {
+          key,
+          roomNumber: m.metadata?.roomNumber ?? null,
+          reason: m.reason || "Housekeeping supply deduction",
+          actorName: m.actor_name || "Staff",
+          createdAt: m.created_at,
+          items: [m],
+        });
+      }
+    }
+    return Array.from(groups.values());
+  }, [filteredMovements]);
+
   return (
     <div className="space-y-4">
       <Card className="rounded-3xl border border-orange-200 bg-white/75 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
@@ -420,29 +465,127 @@ export function HousekeepingSuppliesPanel({
       </Card>
 
       {movements.length > 0 && (
-        <Card className="rounded-3xl border border-orange-200 bg-white/70 dark:border-orange-700 dark:bg-gray-800/70">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Recent Housekeeping Supply Deductions</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            {movements.slice(0, 12).map((m) => (
-              <div
-                key={m.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-orange-100 bg-white/80 px-3 py-2 dark:border-orange-800/60 dark:bg-gray-900/50"
-              >
-                <div>
-                  <span className="font-semibold">{m.item_name}</span>:{" "}
-                  <span className="font-medium text-rose-600">
-                    {Number(m.quantity_delta)} {m.stock_unit}
-                  </span>
-                  {m.metadata?.roomNumber ? ` · Room ${m.metadata.roomNumber}` : ""}
-                  {m.reason ? ` · ${m.reason}` : ""}
-                </div>
-                <div className="text-muted-foreground">
-                  {m.actor_name || "Staff"} · {new Date(m.created_at).toLocaleString()}
-                </div>
+        <Card className="rounded-3xl border border-orange-200 bg-white/75 shadow-sm backdrop-blur-sm dark:border-orange-700 dark:bg-gray-800/75">
+          <CardHeader className="flex flex-col gap-3 rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-3 sm:flex-row sm:items-center sm:justify-between dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Clock3 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                Recent Housekeeping Supply Deductions
+                <Badge variant="outline" className="border-orange-300 bg-white/80 text-xs dark:border-orange-700 dark:bg-gray-900/60">
+                  {filteredMovements.length}
+                </Badge>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Grouped by room cleaning or shift log so multiple supplies stay organized and easy to audit.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative w-full sm:w-52">
+                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={movementSearch}
+                  onChange={(e) => setMovementSearch(e.target.value)}
+                  placeholder="Filter room, supply, staff..."
+                  className="h-8 rounded-xl border-orange-200 bg-white/90 pl-8 text-xs dark:border-orange-700 dark:bg-gray-900/70"
+                />
               </div>
-            ))}
+              <div className="inline-flex rounded-xl border border-orange-200 bg-white/80 p-0.5 text-xs dark:border-orange-700 dark:bg-gray-900/60">
+                <button
+                  type="button"
+                  onClick={() => setMovementView("grouped")}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                    movementView === "grouped"
+                      ? "bg-orange-500 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Grouped ({groupedMovements.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMovementView("items")}
+                  className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                    movementView === "items"
+                      ? "bg-orange-500 text-white shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Line items ({filteredMovements.length})
+                </button>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {filteredMovements.length === 0 ? (
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                No deductions match &ldquo;{movementSearch}&rdquo;.
+              </p>
+            ) : movementView === "grouped" ? (
+              <div
+                className="vertical-scroll-panel max-h-[min(52dvh,28rem)] space-y-2.5 pr-1.5"
+                aria-label="Recent housekeeping supply deductions grouped list"
+              >
+                {groupedMovements.map((group) => (
+                  <div
+                    key={group.key}
+                    className="rounded-2xl border border-orange-200/80 bg-orange-50/40 p-3 text-xs shadow-sm dark:border-orange-800/60 dark:bg-gray-900/50"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200/60 pb-2 dark:border-orange-800/50">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge className="border-0 bg-orange-600 text-[11px] text-white">
+                          {group.roomNumber ? `Room ${group.roomNumber}` : "Shift Usage"}
+                        </Badge>
+                        <span className="font-semibold text-foreground">{group.reason}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                        <span>{group.actorName}</span>
+                        <span>·</span>
+                        <time dateTime={group.createdAt}>
+                          {new Date(group.createdAt).toLocaleString()}
+                        </time>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {group.items.map((item) => (
+                        <span
+                          key={item.id}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-orange-200/80 bg-white/90 px-2.5 py-1 text-xs dark:border-orange-800/60 dark:bg-gray-800/80"
+                        >
+                          <span className="font-medium text-foreground">{item.item_name}</span>
+                          <span className="font-semibold text-rose-600 dark:text-rose-400">
+                            {Number(item.quantity_delta)} {item.stock_unit}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div
+                className="vertical-scroll-panel max-h-[min(52dvh,28rem)] divide-y divide-orange-100 rounded-2xl border border-orange-200/80 bg-white/80 dark:divide-orange-900/50 dark:border-orange-800/60 dark:bg-gray-900/50"
+                aria-label="Recent housekeeping supply deductions items list"
+              >
+                {filteredMovements.map((m) => (
+                  <div
+                    key={m.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <span className="font-semibold text-foreground">{m.item_name}</span>:{" "}
+                      <span className="font-medium text-rose-600 dark:text-rose-400">
+                        {Number(m.quantity_delta)} {m.stock_unit}
+                      </span>
+                      {m.metadata?.roomNumber ? ` · Room ${m.metadata.roomNumber}` : ""}
+                      {m.reason ? ` · ${m.reason}` : ""}
+                    </div>
+                    <div className="shrink-0 text-[11px] text-muted-foreground">
+                      {m.actor_name || "Staff"} · {new Date(m.created_at).toLocaleString()}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
