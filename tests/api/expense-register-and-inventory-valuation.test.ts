@@ -338,7 +338,7 @@ describe("Expense Register Approve/Deny/Withdraw, Ledger Attribution & Inventory
 
   it("keeps the Expense Register vertically scrollable with sticky headers and modal denial controls", () => {
     const uiSrc = readFileSync(join(process.cwd(), "app/expenses/page.tsx"), "utf8");
-    expect(uiSrc).toContain("max-h-[28rem] overflow-auto");
+    expect(uiSrc).toContain("vertical-scroll-panel max-h-[min(46dvh,22rem)]");
     expect(uiSrc).toContain("sticky top-0 z-10");
     expect(uiSrc).not.toContain("window.prompt");
     expect(uiSrc).toContain("Deny Operating Expense");

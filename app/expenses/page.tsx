@@ -706,17 +706,20 @@ export default function ExpensesPage() {
                   {expenses.length === 0 ? "No operating expenses recorded." : "No operating expenses match the selected filters."}
                 </p>
               ) : (
-                <div className="max-h-[28rem] overflow-auto rounded-md border">
-                  <table className="w-full min-w-[980px] text-sm">
-                    <thead className="sticky top-0 z-10 bg-background/95 backdrop-blur">
+                <div
+                  className="vertical-scroll-panel max-h-[min(46dvh,22rem)] rounded-md border"
+                  aria-label="Expense register list"
+                >
+                  <table className="w-full min-w-[1040px] text-sm">
+                    <thead className="sticky top-0 z-10 bg-background/95 shadow-[0_1px_0_0_hsl(var(--border))] backdrop-blur">
                       <tr className="border-b text-left">
-                        <th className="p-3">Expense &amp; Ticket</th>
-                        <th className="p-3">Category / Method</th>
-                        <th className="p-3">Department</th>
-                        <th className="p-3">Amount</th>
-                        <th className="p-3">Proof</th>
-                        <th className="p-3">Status &amp; Audit</th>
-                        <th className="p-3">Actions</th>
+                        <th className="whitespace-nowrap p-3">Expense &amp; Ticket</th>
+                        <th className="whitespace-nowrap p-3">Category / Method</th>
+                        <th className="whitespace-nowrap p-3">Department</th>
+                        <th className="whitespace-nowrap p-3">Amount</th>
+                        <th className="whitespace-nowrap p-3">Proof</th>
+                        <th className="whitespace-nowrap p-3">Status &amp; Audit</th>
+                        <th className="whitespace-nowrap p-3">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -752,18 +755,20 @@ export default function ExpensesPage() {
                               <p>{categoryLabels[expense.category] || expense.category}</p>
                               <p className="text-xs text-muted-foreground">{(expense.payment_method || "cash").replace("_", " ")}</p>
                             </td>
-                            <td className="p-3 align-top capitalize">{departmentLabels[expense.department] || expense.department}</td>
+                            <td className="whitespace-nowrap p-3 align-top capitalize">
+                              {departmentLabels[expense.department] || expense.department}
+                            </td>
                             <td className="p-3 align-top font-medium whitespace-nowrap">GHS {Number(expense.amount).toFixed(2)}</td>
-                            <td className="p-3 align-top text-xs">
+                            <td className="whitespace-nowrap p-3 align-top text-xs">
                               <div className="flex flex-col gap-1">
                                 {expense.receipt_url && (
-                                  <a href={expense.receipt_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-emerald-700 underline">
-                                    <Paperclip className="h-3 w-3" /> Receipt
+                                  <a href={expense.receipt_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 whitespace-nowrap text-emerald-700 underline">
+                                    <Paperclip className="h-3 w-3 shrink-0" /> Receipt
                                   </a>
                                 )}
                                 {expense.quote_url && (
-                                  <a href={expense.quote_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-orange-700 underline">
-                                    <Paperclip className="h-3 w-3" /> Quote
+                                  <a href={expense.quote_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 whitespace-nowrap text-orange-700 underline">
+                                    <Paperclip className="h-3 w-3 shrink-0" /> Quote
                                   </a>
                                 )}
                                 {!expense.receipt_url && !expense.quote_url && (
