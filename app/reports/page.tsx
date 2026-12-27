@@ -14,6 +14,7 @@ import {
   ShoppingCart,
   Calendar,
   Download,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
@@ -29,26 +30,18 @@ import {
 import { LogoDisplay } from "@/components/logo-display";
 import type { SalesData, OrderItem, RefundRequest } from "@/lib/types";
 import { useAuth } from "@/components/auth-provider";
+import { useOptionalRealtime } from "@/components/realtime-provider";
 import { RoleGuard } from "@/components/role-guard";
 import { useSettings } from "@/components/settings-provider";
 import { calculateTaxes } from "@/lib/tax-calc";
 import { downloadExcelWorkbook } from "@/lib/excel-export";
-import { classifyRefundDepartment } from "@/lib/refund-scope";
-
-function getPropertyDateBoundaries() {
-  const todayIso = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Africa/Accra",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-  const startOfToday = new Date(`${todayIso}T00:00:00.000Z`);
-  const dayOfWeek = startOfToday.getUTCDay();
-  const startOfWeek = new Date(startOfToday.getTime() - dayOfWeek * 86_400_000);
-  const [year, month] = todayIso.split("-");
-  const startOfMonth = new Date(`${year}-${month}-01T00:00:00.000Z`);
-  return { startOfToday, startOfWeek, startOfMonth };
-}
+import {
+  formatPaymentMethodLabel,
+  getPropertyDateBoundaries,
+  normalizeSalesDepartment,
+  resolveSalesItemCategoryKey,
+  summarizeSalesWorkspace,
+} from "@/lib/sales-report";
 
 const SalesCharts = dynamic(() => import("@/components/reports/sales-charts"), {
   loading: () => (
@@ -85,6 +78,7 @@ interface Transaction {
   created_at: string;
   items: OrderItem[];
   payment_method: string;
+  source?: string;
   metadata?: {
     orderNumber?: string;
     receiptNumber?: string;
@@ -101,6 +95,7 @@ interface Transaction {
 
 function ReportsPage() {
   const { user } = useAuth();
+  const realtime = useOptionalRealtime();
   const { settings: appSettings } = useSettings();
   const scopedSource =
     user?.role === "hotelManager"
@@ -113,8 +108,10 @@ function ReportsPage() {
   const [dateFilter, setDateFilter] = useState<string>("today");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const loadData = useCallback(async () => {
+    setIsRefreshing(true);
     try {
       const activeSource = scopedSource ?? sourceFilter;
       const [txRes, refRes] = await Promise.all([
@@ -169,33 +166,55 @@ function ReportsPage() {
         }) => {
           const metadata = tx.metadata ?? {};
           const rawTotal = tx.total ?? tx.amount;
+          const resolvedOrderNumber =
+            tx.orderNumber || metadata.receiptNumber || metadata.orderNumber || tx.transaction_id || tx.id;
+          const resolvedSource = normalizeSalesDepartment(
+            tx.source ?? metadata.businessUnit,
+            tx.orderType ?? metadata.orderType,
+            resolvedOrderNumber,
+          );
           return {
           id: tx.id,
-          orderNumber: tx.orderNumber || metadata.receiptNumber || metadata.orderNumber || tx.transaction_id || tx.id,
+          orderNumber: resolvedOrderNumber,
           orderId: metadata.orderId,
           date: tx.date || tx.created_at,
+          source: resolvedSource,
           items: Array.isArray(tx.items)
             ? tx.items.map((rawItem, index: number) => {
                 const item = rawItem as unknown as Record<string, unknown>;
                 const quantity = Number(item.quantity) || 1;
-                const rawCategory = String(item.category ?? metadata.category ?? "sides");
-                const category = (["ghanaian", "continental", "beverages", "desserts", "sides"] as const).includes(rawCategory as "ghanaian" | "continental" | "beverages" | "desserts" | "sides")
-                  ? rawCategory as OrderItem["category"]
+                const rawCategoryStr = String(item.category ?? metadata.category ?? "sides");
+                const category: OrderItem["category"] = (
+                  ["ghanaian", "continental", "beverages", "desserts", "sides"] as const
+                ).includes(rawCategoryStr as OrderItem["category"])
+                  ? (rawCategoryStr as OrderItem["category"])
                   : "sides";
+                const reportCategory = resolveSalesItemCategoryKey(
+                  item.category ?? metadata.category,
+                  tx.orderType ?? metadata.orderType,
+                  resolvedSource,
+                  resolvedOrderNumber,
+                );
+                const rawPrice = Number(item.price ?? 0);
+                const derivedUnitPrice =
+                  rawPrice > 0
+                    ? rawPrice
+                    : Number(item.total_amount ?? item.total ?? 0) / quantity;
                 return {
                   ...rawItem,
                   id: String(item.id ?? `${tx.id}-item-${index}`),
                   name: String(item.name ?? item.description ?? "Uncategorized item"),
                   category,
+                  reportCategory,
                   quantity,
-                  price: Number(item.price ?? item.total_amount ?? item.total ?? 0) / quantity,
+                  price: Number.isFinite(derivedUnitPrice) ? derivedUnitPrice : 0,
                   description: String(item.description ?? item.name ?? ""),
                   inStock: item.inStock !== false,
                 };
               })
             : [],
           total: typeof rawTotal === "string" ? Number.parseFloat(rawTotal) : Number(rawTotal) || 0,
-          orderType: tx.orderType || metadata.orderType || "dine-in",
+          orderType: tx.orderType || metadata.orderType || resolvedSource,
           tableNumber: metadata.tableNumber,
           customerName: tx.customerName || metadata.guestName || metadata.customerName || tx.customer_id,
           paymentMethod: tx.paymentMethod || tx.payment_method || "unknown",
@@ -213,6 +232,8 @@ function ReportsPage() {
     } catch (error) {
       console.error("Failed to load data:", error);
       setData([]);
+    } finally {
+      setIsRefreshing(false);
     }
   }, [scopedSource, sourceFilter]);
 
@@ -225,6 +246,22 @@ function ReportsPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    const topic = realtime?.lastEvent?.topic;
+    if (
+      topic === "orders.updated" ||
+      topic === "pos.updated" ||
+      topic === "hotel.updated" ||
+      topic === "payments.updated" ||
+      topic === "refunds.updated" ||
+      topic === "events.updated" ||
+      topic === "finance.updated" ||
+      topic === "gym.updated"
+    ) {
+      void loadData();
+    }
+  }, [realtime?.lastEvent, loadData]);
 
   const filteredData = useMemo(() => {
     let filtered = [...data];
@@ -261,182 +298,63 @@ function ReportsPage() {
     return filtered;
   }, [data, dateFilter, searchQuery]);
 
+  const activeSourceFilter = scopedSource ?? sourceFilter;
+
   const analytics = useMemo(() => {
-    const totalRevenue = filteredData.reduce(
-      (sum, item) => sum + item.total,
-      0
-    );
-    const totalOrders = filteredData.length;
-    const averageOrderValue = totalOrders > 0 ? totalRevenue / totalOrders : 0;
-
-    // Refund analytics filtered by the same date, source, and search criteria
-    const { startOfToday, startOfWeek, startOfMonth } = getPropertyDateBoundaries();
-    const queryLower = searchQuery.trim().toLowerCase();
-
-    const approvedRefunds = refunds.filter((r) => {
-      if (r.status !== "approved" && r.status !== "completed") return false;
-      const refundDate = new Date(r.completedAt ?? r.requestedAt);
-      switch (dateFilter) {
-        case "today":
-          if (refundDate < startOfToday) return false;
-          break;
-        case "week":
-          if (refundDate < startOfWeek) return false;
-          break;
-        case "month":
-          if (refundDate < startOfMonth) return false;
-          break;
-        default:
-          break;
-      }
-      if (sourceFilter !== "all") {
-        const inferredSource = classifyRefundDepartment({
-          orderNumber: r.orderNumber,
-          transactionId: r.transactionId,
-          additionalNotes: r.additionalNotes,
-        });
-        if (inferredSource !== sourceFilter) return false;
-      }
-      if (queryLower) {
-        const hay = `${r.orderNumber || ""} ${r.customerName || ""}`.toLowerCase();
-        if (!hay.includes(queryLower)) return false;
-      }
-      return true;
+    return summarizeSalesWorkspace({
+      sales: filteredData,
+      refunds,
+      dateFilter,
+      sourceFilter: activeSourceFilter,
+      searchQuery,
+      taxConfig: appSettings.system.taxConfiguration,
     });
-    const totalRefunded = approvedRefunds.reduce(
-      (sum, r) => sum + r.refundAmount,
-      0
-    );
-    const refundCount = approvedRefunds.length;
-
-    // Category breakdown (with payment/channel fallback for non-itemized hotel/event/gym settlements)
-    const categoryBreakdown: Record<
-      string,
-      { count: number; revenue: number }
-    > = {};
-    filteredData.forEach((order) => {
-      if (order.items.length === 0) {
-        const channelKey = order.paymentMethod
-          ? `${order.orderType || "service"} · ${order.paymentMethod}`
-          : order.orderType || "hotel";
-        if (!categoryBreakdown[channelKey]) {
-          categoryBreakdown[channelKey] = { count: 0, revenue: 0 };
-        }
-        categoryBreakdown[channelKey].count += 1;
-        categoryBreakdown[channelKey].revenue += order.total;
-        return;
-      }
-      order.items.forEach((item) => {
-        if (!categoryBreakdown[item.category]) {
-          categoryBreakdown[item.category] = { count: 0, revenue: 0 };
-        }
-        categoryBreakdown[item.category].count += item.quantity;
-        categoryBreakdown[item.category].revenue += item.price * item.quantity;
-      });
-    });
-
-    // Top selling items (falls back to top hotel/service settlements when no line items exist)
-    const itemSales: Record<
-      string,
-      { name: string; quantity: number; revenue: number; isRental: boolean }
-    > = {};
-    filteredData.forEach((order) => {
-      if (order.items.length === 0) {
-        const label = order.customerName
-          ? `${order.orderNumber} (${order.customerName})`
-          : order.orderNumber;
-        itemSales[order.id] = {
-          name: label,
-          quantity: 1,
-          revenue: order.total,
-          isRental: order.orderType === "hotel" || order.orderType === "event",
-        };
-        return;
-      }
-      order.items.forEach((item) => {
-        const isRental =
-          order.orderType === "event" ||
-          /venue|hire|rental|rent|sound system|premises|chair/i.test(item.name);
-        if (!itemSales[item.id]) {
-          itemSales[item.id] = { name: item.name, quantity: 0, revenue: 0, isRental };
-        }
-        itemSales[item.id].isRental ||= isRental;
-        itemSales[item.id].quantity += item.quantity;
-        itemSales[item.id].revenue += item.price * item.quantity;
-      });
-    });
-
-    const topItems = Object.values(itemSales)
-      .sort((a, b) => b.revenue - a.revenue || b.quantity - a.quantity)
-      .slice(0, 5);
-
-    // Payment method breakdown
-    const paymentMethods: Record<string, number> = {};
-    filteredData.forEach((order) => {
-      paymentMethods[order.paymentMethod] =
-        (paymentMethods[order.paymentMethod] || 0) + 1;
-    });
-
-    // Statutory GRA Tax & Levies aggregation
-    const netRevenue = Math.max(0, totalRevenue - totalRefunded);
-    const taxSummary = calculateTaxes(netRevenue, appSettings.system.taxConfiguration, "pos");
-
-    return {
-      totalRevenue,
-      netRevenue,
-      totalOrders,
-      averageOrderValue,
-      totalRefunded,
-      refundCount,
-      categoryBreakdown,
-      topItems,
-      paymentMethods,
-      taxSummary,
-    };
-  }, [filteredData, refunds, dateFilter, sourceFilter, searchQuery, appSettings.system.taxConfiguration]);
-
-  const getCategoryColor = (category: string) => {
-    switch (category) {
-      case "ghanaian":
-        return "bg-red-100 text-red-800 border-red-200 dark:bg-red-900/20 dark:text-red-300 dark:border-red-700";
-      case "continental":
-        return "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-700";
-      case "beverages":
-        return "bg-cyan-100 text-cyan-800 border-cyan-200 dark:bg-cyan-900/20 dark:text-cyan-300 dark:border-cyan-700";
-      case "desserts":
-        return "bg-pink-100 text-pink-800 border-pink-200 dark:bg-pink-900/20 dark:text-pink-300 dark:border-pink-700";
-      case "sides":
-        return "bg-green-100 text-green-800 border-green-200 dark:bg-green-900/20 dark:text-green-300 dark:border-green-700";
-      default:
-        return "bg-gray-100 text-gray-800 border-gray-200 dark:bg-gray-900/20 dark:text-gray-300 dark:border-gray-700";
-    }
-  };
+  }, [filteredData, refunds, dateFilter, activeSourceFilter, searchQuery, appSettings.system.taxConfiguration]);
 
   const exportData = async () => {
     const rows = filteredData.map((order) => {
-      const orderTax = calculateTaxes(order.total, appSettings.system.taxConfiguration, "pos");
+      const dept = normalizeSalesDepartment(order.source, order.orderType, order.orderNumber);
+      const moduleKey =
+        dept === "hotel"
+          ? "rooms"
+          : dept === "event"
+            ? "events"
+            : dept === "gym"
+              ? "gym"
+              : "pos";
+      const orderTax = calculateTaxes(
+        order.total,
+        { ...appSettings.system.taxConfiguration, pricingMode: "inclusive" },
+        moduleKey,
+      );
       return {
         "Order Number": order.orderNumber,
+        Department: dept.toUpperCase(),
         Date: order.date,
         Customer: order.customerName || order.tableNumber || "N/A",
-        Items: order.items.map((item) => `${item.name} (${item.quantity})`).join("; "),
+        Items:
+          order.items.length > 0
+            ? order.items.map((item) => `${item.name} (${item.quantity})`).join("; ")
+            : `${dept.toUpperCase()} settlement`,
         "Taxable Base (₵)": orderTax.breakdown.taxableBase,
         "NHIL 2.5% (₵)": orderTax.breakdown.nhil,
-        "GETFund 2.5% (₵)": orderTax.breakdown.getfund,
+        "GETFund 2.5% (₵)": orderTax.breakdown.getFund,
         "Tourism Levy 1% (₵)": orderTax.breakdown.tourism,
         "Standard VAT 15% (₵)": orderTax.breakdown.standardVat,
         "Total Tax & Levies (₵)": orderTax.breakdown.totalTax,
         "Total (₵)": order.total,
-        "Payment Method": order.paymentMethod,
+        "Payment Method": formatPaymentMethodLabel(order.paymentMethod),
       };
     });
 
     const taxRows = [
       { Parameter: "Taxpayer Identification Number (TIN)", Value: appSettings.system.taxConfiguration?.tin || "C0029384756" },
       { Parameter: "Tax Filing Period", Value: dateFilter.toUpperCase() },
-      { Parameter: "Pricing Mode", Value: appSettings.system.taxConfiguration?.pricingMode || "exclusive" },
+      { Parameter: "Configured Pricing Mode", Value: appSettings.system.taxConfiguration?.pricingMode || "exclusive" },
       { Parameter: "Total Gross Revenue (₵)", Value: analytics.totalRevenue.toFixed(2) },
-      { Parameter: "Total Approved Refunds (₵)", Value: analytics.totalRefunded.toFixed(2) },
+      { Parameter: "Completed Refunds Deducted (₵)", Value: analytics.totalRefunded.toFixed(2) },
+      { Parameter: "Pending / Unpaid Refunds (₵)", Value: analytics.pendingRefundAmount.toFixed(2) },
+      { Parameter: "Net Revenue After Completed Refunds (₵)", Value: analytics.netRevenue.toFixed(2) },
       { Parameter: "Net Taxable Turnover (₵)", Value: analytics.taxSummary.breakdown.taxableBase.toFixed(2) },
       { Parameter: "NHIL 2.5% (Act 857) (₵)", Value: analytics.taxSummary.breakdown.nhil.toFixed(2) },
       { Parameter: "GETFund 2.5% (Act 581) (₵)", Value: analytics.taxSummary.breakdown.getFund.toFixed(2) },
@@ -471,6 +389,16 @@ function ReportsPage() {
             </h1>
           </Link>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <Button
+              onClick={() => void loadData()}
+              variant="outline"
+              size="sm"
+              disabled={isRefreshing}
+              className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 bg-transparent"
+            >
+              <RefreshCw className={`mr-1.5 sm:mr-2 h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
             <Button
               onClick={exportData}
               variant="outline"
@@ -585,7 +513,10 @@ function ReportsPage() {
                   ₵{analytics.totalRefunded.toFixed(2)}
                 </div>
                 <p className="text-xs text-red-600 dark:text-red-400">
-                  {analytics.refundCount} refunded orders
+                  {analytics.refundCount} completed {analytics.refundCount === 1 ? "refund" : "refunds"}
+                  {analytics.pendingRefundAmount > 0
+                    ? ` · ₵${analytics.pendingRefundAmount.toFixed(2)} awaiting payout`
+                    : ""}
                 </p>
               </CardContent>
             </Card>
@@ -600,13 +531,10 @@ function ReportsPage() {
               </CardHeader>
               <CardContent className="relative z-10">
                 <div className="text-2xl font-bold text-amber-700 dark:text-amber-300">
-                  ₵
-                  {(analytics.totalRevenue - analytics.totalRefunded).toFixed(
-                    2
-                  )}
+                  ₵{analytics.netRevenue.toFixed(2)}
                 </div>
                 <p className="text-xs text-amber-600 dark:text-amber-400">
-                  After refunds
+                  After completed refunds
                 </p>
               </CardContent>
             </Card>
@@ -727,7 +655,16 @@ function ReportsPage() {
           </Card>
 
           {/* Charts */}
-          <SalesCharts data={filteredData} />
+          <SalesCharts
+            categoryRows={analytics.categoryRows}
+            paymentRows={analytics.paymentRows}
+            trendSeries={analytics.trendSeries}
+            totalRevenue={analytics.totalRevenue}
+            netRevenue={analytics.netRevenue}
+            totalRefunded={analytics.totalRefunded}
+            totalOrders={analytics.totalOrders}
+            dateFilter={dateFilter}
+          />
 
           <div className="grid gap-6 md:grid-cols-2">
             {/* Category Breakdown */}
@@ -739,31 +676,33 @@ function ReportsPage() {
                   Category Breakdown
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 relative z-10">
-                {Object.entries(analytics.categoryBreakdown).map(
-                  ([category, data]) => (
-                    <div
-                      key={category}
-                      className="flex items-center justify-between p-3 bg-gradient-to-r from-white/60 to-orange-50/60 dark:from-gray-800/60 dark:to-orange-900/20 rounded-2xl border border-orange-200 dark:border-orange-700"
-                    >
-                      <div className="flex items-center gap-3">
-                        <Badge
-                          className={`rounded-full text-xs ${getCategoryColor(
-                            category
-                          )}`}
-                        >
-                          {category}
-                        </Badge>
-                        <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                          {data.count} items
+              <CardContent className="relative z-10">
+                <div className="vertical-scroll-panel max-h-[300px] space-y-3 pr-1">
+                  {analytics.categoryRows.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-4 text-center">
+                      No categorized sales for this filter.
+                    </p>
+                  ) : (
+                    analytics.categoryRows.map((cat) => (
+                      <div
+                        key={cat.categoryKey}
+                        className="flex items-center justify-between p-3 bg-gradient-to-r from-white/60 to-orange-50/60 dark:from-gray-800/60 dark:to-orange-900/20 rounded-2xl border border-orange-200 dark:border-orange-700"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Badge className={`rounded-full text-xs shrink-0 ${cat.badgeClass}`}>
+                            {cat.label}
+                          </Badge>
+                          <span className="text-sm font-medium text-gray-700 dark:text-gray-300 truncate">
+                            {cat.count} {cat.count === 1 ? "item" : "items"} ({cat.sharePercent.toFixed(0)}%)
+                          </span>
+                        </div>
+                        <span className="text-sm font-bold text-orange-700 dark:text-orange-300 shrink-0 font-mono">
+                          ₵{cat.revenue.toFixed(2)}
                         </span>
                       </div>
-                      <span className="text-sm font-bold text-orange-700 dark:text-orange-300">
-                        ₵{data.revenue.toFixed(2)}
-                      </span>
-                    </div>
-                  )
-                )}
+                    ))
+                  )}
+                </div>
               </CardContent>
             </Card>
 
@@ -773,33 +712,46 @@ function ReportsPage() {
               <CardHeader className="relative z-10">
                 <CardTitle className="text-lg font-bold text-orange-800 dark:text-orange-200 flex items-center gap-2">
                   <TrendingUp className="h-5 w-5" />
-                  Top Selling & Rented Items
+                  Top Selling &amp; Rented Items
                 </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 relative z-10">
-                {analytics.topItems.map((item, index) => (
-                  <div
-                    key={item.name}
-                    className="flex items-center justify-between p-3 bg-gradient-to-r from-white/60 to-orange-50/60 dark:from-gray-800/60 dark:to-orange-900/20 rounded-2xl border border-orange-200 dark:border-orange-700"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex items-center justify-center w-6 h-6 bg-gradient-to-r from-orange-500 to-amber-500 text-white text-xs font-bold rounded-full">
-                        {index + 1}
+              <CardContent className="relative z-10">
+                <div className="vertical-scroll-panel max-h-[300px] space-y-3 pr-1">
+                  {analytics.topItems.length === 0 ? (
+                    <p className="text-sm text-muted-foreground py-4 text-center">
+                      No top-selling items for this filter.
+                    </p>
+                  ) : (
+                    analytics.topItems.map((item, index) => (
+                      <div
+                        key={`${item.categoryLabel}-${item.name}`}
+                        className="flex items-center justify-between gap-3 p-3 bg-gradient-to-r from-white/60 to-orange-50/60 dark:from-gray-800/60 dark:to-orange-900/20 rounded-2xl border border-orange-200 dark:border-orange-700"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex items-center justify-center w-6 h-6 shrink-0 bg-gradient-to-r from-orange-500 to-amber-500 text-white text-xs font-bold rounded-full">
+                            {index + 1}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium text-gray-800 dark:text-gray-200 truncate">
+                              {item.name}
+                            </div>
+                            <div className="text-xs text-muted-foreground truncate">
+                              {item.categoryLabel}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-sm font-bold text-orange-700 dark:text-orange-300">
+                            {item.quantity} {item.isRental ? "rented" : "sold"}
+                          </div>
+                          <div className="text-xs text-gray-600 dark:text-gray-400 font-mono">
+                            ₵{item.revenue.toFixed(2)}
+                          </div>
+                        </div>
                       </div>
-                      <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                        {item.name}
-                      </span>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-sm font-bold text-orange-700 dark:text-orange-300">
-                        {item.quantity} {item.isRental ? "rented" : "sold"}
-                      </div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
-                        ₵{item.revenue.toFixed(2)}
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                    ))
+                  )}
+                </div>
               </CardContent>
             </Card>
           </div>
@@ -843,8 +795,8 @@ function ReportsPage() {
                         </div>
                       </div>
                       <div className="text-sm text-gray-600 dark:text-gray-400">
-                        {order.customerName || `Table ${order.tableNumber}`} •{" "}
-                        {order.paymentMethod}
+                        {order.customerName || (order.tableNumber ? `Table ${order.tableNumber}` : "Walk-in Customer")} •{" "}
+                        {formatPaymentMethodLabel(order.paymentMethod)}
                       </div>
                       <div className="text-xs text-gray-500 dark:text-gray-500 mt-1">
                         {order.items.length > 0

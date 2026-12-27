@@ -31,6 +31,7 @@ export interface OrderItem extends MenuItem {
   discountReason?: string;
   approvedBy?: string;
   approvalToken?: string;
+  reportCategory?: string;
 }
 
 export interface InventoryItem {
@@ -58,6 +59,10 @@ export interface InventoryItem {
   conversionRuleMissing?: boolean;
   lastUpdated?: string;
   }
+
+export type SalesLineItem = OrderItem & {
+  reportCategory?: string;
+};
 
 export interface SalesData {
   id: string;
