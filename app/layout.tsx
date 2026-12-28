@@ -94,13 +94,16 @@ export default function RootLayout({
                     document.documentElement.setAttribute('data-text-scale', scale);
                   }
                   var purgeForeignNodes = function() {
-                    var children = document.body ? document.body.children : [];
-                    for (var i = 0; i < children.length; i++) {
-                      var node = children[i];
-                      if (node.hasAttribute && node.hasAttribute('data-kumbi-app')) continue;
+                    var els = document.querySelectorAll('h1, h2, h3, h4, p, body > div, html > div');
+                    for (var i = 0; i < els.length; i++) {
+                      var node = els[i];
+                      if (!node || node === document.body || node === document.documentElement) continue;
+                      if (node.id === 'kumbi-app-root' || (node.closest && node.closest('[role="dialog"], [role="alert"], [role="alertdialog"]'))) continue;
                       var txt = node.textContent || '';
-                      if (txt.indexOf('blocked your access') !== -1 || txt.indexOf('Error 403 - Forbidden') !== -1) {
-                        node.remove();
+                      if (txt.indexOf('The web app you have attempted to reach has blocked your access') !== -1 || txt.indexOf('Error 403 - Forbidden') !== -1) {
+                        if (!node.querySelector || !node.querySelector('form, input, button, main, header')) {
+                          node.remove();
+                        }
                       }
                     }
                   };
@@ -115,8 +118,9 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className="font-sans antialiased bg-background text-foreground min-h-screen relative text-[15px] sm:text-base leading-relaxed" suppressHydrationWarning data-kumbi-app="root">
+      <body className="font-sans antialiased bg-background text-foreground min-h-screen relative text-[15px] sm:text-base leading-relaxed" suppressHydrationWarning data-kumbi-shell="body">
         <DomSanitizer />
+        <div id="kumbi-app-root" data-kumbi-app="root" className="min-h-screen w-full">
         <AuthProvider>
           <GlobalErrorHandler />
           <ServiceWorkerRegister />
@@ -144,6 +148,7 @@ export default function RootLayout({
             </Suspense>
           </ThemeProvider>
         </AuthProvider>
+        </div>
       </body>
     </html>
   );

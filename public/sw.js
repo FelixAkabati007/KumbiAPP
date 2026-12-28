@@ -1,4 +1,4 @@
-const CACHE_NAME = "kumbi-offline-v6";
+const CACHE_NAME = "kumbi-offline-v7";
 const APP_SHELL = [
   "/",
   "/pos",
@@ -43,8 +43,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Never intercept or cache auth, session, realtime SSE, or notifications endpoints
+  // Never intercept Next.js RSC flight requests, auth, session, realtime SSE, or notifications endpoints
   if (
+    event.request.headers.get("RSC") === "1" ||
+    url.searchParams.has("_rsc") ||
     url.pathname.startsWith("/api/auth") ||
     url.pathname.startsWith("/api/notifications") ||
     url.pathname.startsWith("/api/realtime") ||
@@ -107,18 +109,34 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3. Navigation / HTML Pages
+  // 3. Navigation / HTML Pages (only genuine HTML page navigations)
   event.respondWith(
     fetch(event.request)
       .then(async (response) => {
-        // Intercept 403 Forbidden pages from gateways or proxies and fall back to app shell
+        // Intercept 403 Forbidden HTML pages from external gateways/proxies and recover cleanly
         if (!response.ok && response.status === 403) {
           const cached = await caches.match(event.request);
           if (cached) return cached;
           const shell = await caches.match("/");
           if (shell) return shell;
+          return new Response("", { status: 204 });
         }
-        if (response.ok) {
+        const contentType = response.headers.get("content-type") || "";
+        if (response.ok && contentType.includes("text/html")) {
+          const cloneForCheck = response.clone();
+          const htmlPreview = await cloneForCheck.text().catch(() => "");
+          if (
+            htmlPreview.includes("The web app you have attempted to reach has blocked your access") ||
+            htmlPreview.includes("Error 403 - Forbidden")
+          ) {
+            const cached = await caches.match(event.request);
+            if (cached) return cached;
+            const shell = await caches.match("/");
+            if (shell) return shell;
+          }
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        } else if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }
