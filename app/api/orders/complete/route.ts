@@ -292,11 +292,20 @@ export async function POST(req: Request) {
       };
 
       for (const item of pricedItems) {
+        let resolvedMenuItemId = toSafeUuid(item.id);
+        if (!resolvedMenuItemId && item.name) {
+          const matchedMenu = await client.query(
+            `SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM($1::text)) LIMIT 1`,
+            [item.name],
+          );
+          resolvedMenuItemId = toSafeUuid(matchedMenu.rows[0]?.id);
+        }
         await client.query(
-          `INSERT INTO kitchen_orderitems (kitchenorderid, name, price, category, quantity, status, preptime, notes)
-           VALUES ($1,$2,$3,$4,$5,'pending',$6,$7)`,
+          `INSERT INTO kitchen_orderitems (kitchenorderid, menuitemid, name, price, category, quantity, status, preptime, notes)
+           VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8)`,
           [
             orderId,
+            resolvedMenuItemId,
             item.name,
             item.price,
             item.category || "other",

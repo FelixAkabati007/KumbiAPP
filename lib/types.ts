@@ -19,6 +19,9 @@ export interface MenuItem {
 }
 
 export interface OrderItem extends MenuItem {
+  menuItemId?: string;
+  recipeIngredientCount?: number;
+  hasRecipeSteps?: boolean;
   quantity: number;
   status?: "pending" | "preparing" | "ready" | "served"; // Item-level status
   prepTime?: number; // Estimated preparation time in minutes

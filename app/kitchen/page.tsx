@@ -26,12 +26,16 @@ import {
 import {
   Archive,
   ArrowLeft,
+  BookOpen,
   ChefHat,
+  Columns2,
   Filter,
+  Flame,
   RefreshCw,
   Search,
   SortAsc,
   SortDesc,
+  StickyNote,
   Users,
   Utensils,
   CheckCircle,
@@ -41,10 +45,14 @@ import {
   Grid3X3,
   Package,
   UtensilsCrossed,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
+import { OrderPrepSheetDialog } from "@/components/kitchen/order-prep-sheet-dialog";
+import { isKitchenFoodCategory } from "@/lib/kitchen-prep";
 import {
   OrderProvider,
   useOrders,
@@ -101,14 +109,24 @@ function WaitTimer({ createdAt }: { createdAt: string }) {
 function KitchenContent() {
   const { toast } = useToast();
   const { user } = useAuth();
-  const { orders, updateOrderItemStatus, getOrdersByClient, refreshOrders } =
-    useOrders();
+  const {
+    orders,
+    updateOrderItemStatus,
+    updateOrderBatchItemStatus,
+    updateOrderNotes,
+    getOrdersByClient,
+    refreshOrders,
+  } = useOrders();
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [sortBy, setSortBy] = useState("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
+  const [foodOnlyMode, setFoodOnlyMode] = useState(true);
+  const [hideCompleted, setHideCompleted] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [selectedPrepOrderId, setSelectedPrepOrderId] = useState<string | null>(null);
 
   const [previousOrderCount, setPreviousOrderCount] = useState(0);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -190,7 +208,7 @@ function KitchenContent() {
   useEffect(() => {
     if (orders.length > previousOrderCount && previousOrderCount > 0) {
       const newOrders = orders.length - previousOrderCount;
-      playNotificationSound();
+      if (soundEnabled) playNotificationSound();
       toast({
         title: "New Order(s) Received",
         description: `${newOrders} new order${
@@ -199,11 +217,61 @@ function KitchenContent() {
       });
     }
     setPreviousOrderCount(orders.length);
-  }, [orders.length, previousOrderCount, toast]);
+  }, [orders.length, previousOrderCount, soundEnabled, toast]);
+
+  const orderHasFoodItems = (order: KitchenOrder) =>
+    order.items.some((item) => isKitchenFoodCategory(item.category, item.inventoryMode));
+
+  const formatOrderDestination = (order: KitchenOrder) => {
+    if (order.orderType === "room-service") {
+      return `Room ${order.tableNumber || "Service"}`;
+    }
+    if (order.orderType === "takeout") return "Takeout";
+    if (order.orderType === "delivery") return "Delivery";
+    return order.tableNumber ? `Table ${order.tableNumber}` : "Dine-In";
+  };
+
+  // Aggregate active food portions needed across open tickets so chef can batch prep cleanly
+  const batchPrepDishes = useMemo(() => {
+    const map = new Map<string, { name: string; totalPortions: number; ticketCount: number; sampleOrderId: string; hasRecipe: boolean }>();
+    for (const order of orders) {
+      if (order.status === "completed" || order.status === "ready") continue;
+      for (const item of order.items) {
+        if (item.status === "ready" || item.status === "served") continue;
+        if (!isKitchenFoodCategory(item.category, item.inventoryMode)) continue;
+        const key = item.name.trim().toLowerCase();
+        const existing = map.get(key);
+        const qty = Number(item.quantity || 1);
+        if (existing) {
+          existing.totalPortions += qty;
+          existing.ticketCount += 1;
+        } else {
+          map.set(key, {
+            name: item.name,
+            totalPortions: qty,
+            ticketCount: 1,
+            sampleOrderId: order.id,
+            hasRecipe: (item.recipeIngredientCount ?? 0) > 0,
+          });
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.totalPortions - a.totalPortions);
+  }, [orders]);
 
   // Filter and sort orders
   const filteredAndSortedOrders = useMemo(() => {
-    let filtered = orders;
+    let filtered = [...orders];
+
+    if (foodOnlyMode) {
+      filtered = filtered.filter((order) =>
+        order.items.some((item) => isKitchenFoodCategory(item.category, item.inventoryMode)),
+      );
+    }
+
+    if (hideCompleted) {
+      filtered = filtered.filter((order) => order.status !== "completed" && order.status !== "ready");
+    }
 
     // Apply search filter
     if (searchQuery) {
@@ -278,7 +346,7 @@ function KitchenContent() {
     });
 
     return filtered;
-  }, [orders, searchQuery, statusFilter, priorityFilter, sortBy, sortOrder]);
+  }, [orders, searchQuery, statusFilter, priorityFilter, sortBy, sortOrder, foodOnlyMode, hideCompleted]);
 
   // Get client statistics
   const clientStats = useMemo(() => {
@@ -346,33 +414,30 @@ function KitchenContent() {
   const handleOrderBatchStatus = async (
     order: KitchenOrder,
     targetStatus: "preparing" | "ready",
-  ) => {
+  ): Promise<boolean> => {
     const itemsToUpdate = order.items.filter((item) =>
       targetStatus === "preparing"
         ? !item.status || item.status === "pending"
         : !item.status || item.status === "pending" || item.status === "preparing",
     );
-    if (itemsToUpdate.length === 0) return;
-    if (targetStatus === "ready") {
+    if (itemsToUpdate.length === 0) return false;
+    if (targetStatus === "ready" && soundEnabled) {
       playNotificationSound();
     }
-    const results = await Promise.all(
-      itemsToUpdate.map((item) =>
-        updateOrderItemStatus(order.id, item.id, targetStatus),
-      ),
-    );
-    if (results.every(Boolean)) {
+    const ok = await updateOrderBatchItemStatus(order.id, targetStatus);
+    if (ok) {
       toast({
         title: `Order #${order.orderNumber} Updated`,
         description: `${itemsToUpdate.length} item${itemsToUpdate.length === 1 ? "" : "s"} marked ${targetStatus}.`,
       });
-    } else {
-      toast({
-        title: "Partial Update",
-        description: "Some items could not be updated. Refreshing latest kitchen state.",
-        variant: "destructive",
-      });
+      return true;
     }
+    toast({
+      title: "Update Failed",
+      description: "Could not sync kitchen status. Refreshing latest kitchen state.",
+      variant: "destructive",
+    });
+    return false;
   };
 
   const getStatusIcon = (status: OrderItem["status"]) => {
@@ -451,6 +516,34 @@ function KitchenContent() {
           </div>
           <div className="workspace-navbar-actions">
             <PropertyClock compact />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playNotificationSound();
+              }}
+              aria-label={soundEnabled ? "Mute new order alerts" : "Enable new order sound alerts"}
+              className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
+            >
+              {soundEnabled ? <Volume2 className="mr-1.5 h-4 w-4 shrink-0" /> : <VolumeX className="mr-1.5 h-4 w-4 shrink-0" />}
+              <span className="hidden sm:inline">{soundEnabled ? "Alerts On" : "Muted"}</span>
+            </Button>
+            {canAccessPageRoute(user?.role, "/order-display") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
+              >
+                <Link href="/split-workspace">
+                  <Columns2 className="mr-1.5 h-4 w-4 shrink-0" />
+                  Split View
+                </Link>
+              </Button>
+            )}
             {canAccessPageRoute(user?.role, "/order-display") && (
               <Button
                 asChild
@@ -770,13 +863,68 @@ function KitchenContent() {
                   )}
                 </Button>
               </div>
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={foodOnlyMode ? "default" : "outline"}
+                  onClick={() => setFoodOnlyMode((v) => !v)}
+                  className="h-8 rounded-full text-xs"
+                >
+                  <Utensils className="mr-1.5 h-3.5 w-3.5" />
+                  {foodOnlyMode ? "Food Kitchen Only" : "All Items (incl. Drinks)"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={hideCompleted ? "default" : "outline"}
+                  onClick={() => setHideCompleted((v) => !v)}
+                  className="h-8 rounded-full text-xs"
+                >
+                  {hideCompleted ? "Showing Active Queue Only" : "Hide Ready & Completed"}
+                </Button>
+                <span className="ml-auto text-xs text-muted-foreground">
+                  Click any order or dish to inspect its scaled recipe &amp; stock deductions
+                </span>
+              </div>
             </div>
+
+            {batchPrepDishes.length > 0 && (
+              <div className="mt-3 rounded-2xl border border-orange-200/80 bg-white/80 p-3 dark:border-orange-800 dark:bg-gray-900/60">
+                <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-orange-800 dark:text-orange-200">
+                  <Flame className="h-3.5 w-3.5 text-orange-600" />
+                  Active Shift Batch Prep Totals (Open Tickets)
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {batchPrepDishes.map((dish) => (
+                    <button
+                      key={dish.name}
+                      type="button"
+                      onClick={() => setSelectedPrepOrderId(dish.sampleOrderId)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-orange-200 bg-orange-50/70 px-2.5 py-1 text-xs font-medium text-orange-950 transition hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/30 dark:text-orange-100"
+                    >
+                      <Badge className="h-5 bg-orange-600 px-1.5 text-[11px] font-bold text-white hover:bg-orange-600">
+                        {dish.totalPortions}×
+                      </Badge>
+                      <span>{dish.name}</span>
+                      <span className="text-[11px] text-muted-foreground">({dish.ticketCount} ticket{dish.ticketCount === 1 ? "" : "s"})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Orders List */}
           <ScrollArea className="min-h-[24rem] flex-1 p-4">
             <div className="space-y-4">
-              {filteredAndSortedOrders.map((order) => (
+              {filteredAndSortedOrders.map((order) => {
+                const visibleItems = foodOnlyMode && orderHasFoodItems(order)
+                  ? order.items.filter((item) => isKitchenFoodCategory(item.category, item.inventoryMode))
+                  : order.items;
+                const hiddenDrinkCount = order.items.length - visibleItems.length;
+                const totalFoodPortions = visibleItems.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+                return (
                 <Card
                   key={order.id}
                   className="bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl shadow-sm relative overflow-hidden"
@@ -784,16 +932,29 @@ function KitchenContent() {
                   <div className="absolute inset-0 bg-gradient-to-r from-orange-50/30 via-amber-50/30 to-yellow-50/30 dark:from-orange-900/10 dark:via-amber-900/10 dark:to-yellow-900/10"></div>
 
                   <CardContent className="p-4 relative z-10">
-                    <div className="flex items-center justify-between mb-4 pb-2 border-b border-orange-100 dark:border-orange-800">
-                      <div>
-                        <h3 className="font-bold text-lg text-orange-900 dark:text-orange-100">
-                          Order #{order.orderNumber}
-                        </h3>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          {order.tableNumber && (
-                            <span className="font-medium text-orange-700 dark:text-orange-300">
-                              Table {order.tableNumber}
-                            </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-4 pb-2 border-b border-orange-100 dark:border-orange-800">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPrepOrderId(order.id)}
+                        className="text-left transition-opacity hover:opacity-80"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-bold text-lg text-orange-900 dark:text-orange-100">
+                            Order #{order.orderNumber}
+                          </h3>
+                          <Badge variant="outline" className="border-orange-300 bg-orange-50 text-xs text-orange-800 dark:border-orange-700 dark:bg-orange-950/30 dark:text-orange-200">
+                            {totalFoodPortions} portion{totalFoodPortions === 1 ? "" : "s"}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                          <span className="font-medium text-orange-700 dark:text-orange-300">
+                            {formatOrderDestination(order)}
+                          </span>
+                          {order.customerName && (
+                            <>
+                              <span>•</span>
+                              <span>{order.customerName}</span>
+                            </>
                           )}
                           <span>•</span>
                           <span>
@@ -802,15 +963,41 @@ function KitchenContent() {
                               minute: "2-digit",
                             })}
                           </span>
+                          {hiddenDrinkCount > 0 && (
+                            <span className="text-xs italic">
+                              (+{hiddenDrinkCount} drink item{hiddenDrinkCount === 1 ? "" : "s"})
+                            </span>
+                          )}
                         </div>
-                      </div>
+                      </button>
                       <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setSelectedPrepOrderId(order.id)}
+                          className="h-8 rounded-full border-orange-300 bg-orange-50/80 px-3 text-xs font-semibold text-orange-900 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-100"
+                        >
+                          <BookOpen className="mr-1.5 h-3.5 w-3.5" />
+                          Recipe &amp; Deductions
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelectedPrepOrderId(order.id)}
+                          className="h-8 rounded-full px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                          title="Add or edit chef notes"
+                        >
+                          <StickyNote className="mr-1 h-3.5 w-3.5" />
+                          Note
+                        </Button>
                         {order.items.some((i) => !i.status || i.status === "pending") && (
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => void handleOrderBatchStatus(order, "preparing")}
-                            className="h-7 rounded-full border-blue-200 bg-blue-50/70 px-2.5 text-xs text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300"
+                            className="h-8 rounded-full border-blue-200 bg-blue-50/70 px-2.5 text-xs text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300"
                           >
                             <Play className="mr-1 h-3 w-3" />
                             Start All
@@ -821,7 +1008,7 @@ function KitchenContent() {
                             size="sm"
                             variant="outline"
                             onClick={() => void handleOrderBatchStatus(order, "ready")}
-                            className="h-7 rounded-full border-emerald-200 bg-emerald-50/70 px-2.5 text-xs text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                            className="h-8 rounded-full border-emerald-200 bg-emerald-50/70 px-2.5 text-xs text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
                           >
                             <CheckCircle className="mr-1 h-3 w-3" />
                             Mark All Ready
@@ -845,29 +1032,47 @@ function KitchenContent() {
                     </div>
 
                     <div className="space-y-3">
-                      {order.items.map((item) => (
+                      {visibleItems.map((item) => (
                         <div
                           key={`${order.id}-${item.id}`}
-                          className="flex items-center justify-between p-3 bg-white/50 dark:bg-gray-800/50 rounded-2xl border border-orange-100 dark:border-orange-800"
+                          className="flex flex-wrap items-center justify-between gap-2 p-3 bg-white/50 dark:bg-gray-800/50 rounded-2xl border border-orange-100 dark:border-orange-800"
                         >
-                          <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPrepOrderId(order.id)}
+                            className="flex min-w-0 flex-1 items-center gap-3 text-left transition-opacity hover:opacity-80"
+                          >
                             {getStatusIcon(item.status)}
-                            <div>
-                              <p className="font-medium text-sm">
-                                {item.quantity}x {item.name}
-                              </p>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-semibold text-sm sm:text-base">
+                                  {item.quantity}× {item.name}
+                                </p>
+                                {isKitchenFoodCategory(item.category, item.inventoryMode) && (
+                                  <Badge
+                                    variant="outline"
+                                    className={
+                                      (item.recipeIngredientCount ?? 0) > 0
+                                        ? "border-emerald-300 bg-emerald-50 text-[11px] text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                                        : "border-amber-300 bg-amber-50 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300"
+                                    }
+                                  >
+                                    {(item.recipeIngredientCount ?? 0) > 0 ? "Recipe Ready" : "No Recipe"}
+                                  </Badge>
+                                )}
+                              </div>
                               {item.notes && (
                                 <p className="text-xs text-muted-foreground italic">
                                   {item.notes}
                                 </p>
                               )}
-                              {item.prepTime && (
+                              {item.prepTime ? (
                                 <p className="text-xs text-orange-600 dark:text-orange-400">
                                   ~{item.prepTime} min prep time
                                 </p>
-                              )}
+                              ) : null}
                             </div>
-                          </div>
+                          </button>
 
                           <div className="flex items-center gap-2">
                             <Badge
@@ -908,7 +1113,8 @@ function KitchenContent() {
                     )}
                   </CardContent>
                 </Card>
-              ))}
+                );
+              })}
 
               {filteredAndSortedOrders.length === 0 && (
                 <div className="flex flex-col items-center justify-center h-40">
@@ -927,6 +1133,20 @@ function KitchenContent() {
           </ScrollArea>
         </div>
       </div>
+
+      <OrderPrepSheetDialog
+        orderId={selectedPrepOrderId}
+        open={Boolean(selectedPrepOrderId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedPrepOrderId(null);
+        }}
+        onBatchStatus={async (id, targetStatus) => {
+          const targetOrder = orders.find((o) => o.id === id);
+          if (!targetOrder) return false;
+          return handleOrderBatchStatus(targetOrder, targetStatus);
+        }}
+        onSaveChefNotes={updateOrderNotes}
+      />
     </div>
   );
 }

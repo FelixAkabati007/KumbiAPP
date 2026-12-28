@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query } from "@/lib/db";
+import { transaction } from "@/lib/db";
 import { z } from "zod";
 import { requirePermission } from "@/lib/api-auth";
 import { publishRealtime } from "@/lib/realtime";
@@ -9,12 +9,20 @@ const updateItemSchema = z.object({
   status: z.enum(["pending", "preparing", "ready", "served"]),
 });
 
+function deriveParentOrderStatus(statuses: string[]): "pending" | "in-progress" | "ready" | "completed" {
+  if (statuses.length === 0) return "pending";
+  if (statuses.every((s) => s === "served")) return "completed";
+  if (statuses.every((s) => s === "ready" || s === "served")) return "ready";
+  if (statuses.some((s) => s === "preparing" || s === "ready" || s === "served")) return "in-progress";
+  return "pending";
+}
+
 export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { error } = await requirePermission("orderBoard");
+    const { session, error } = await requirePermission("orderBoard");
     if (error) return error;
 
     const { id } = await params;
@@ -32,45 +40,91 @@ export async function PATCH(
 
     const { status } = validationResult.data;
 
-    // console.log(`[API] Updating order item ${id} to status: ${status}`);
+    const syncResult = await transaction(async (client) => {
+      const result = await client.query(
+        `UPDATE kitchen_orderitems
+         SET status = $1
+         WHERE id = $2
+         RETURNING *`,
+        [status, id],
+      );
 
-    // Update the item status
-    const result = await query(
-      `UPDATE kitchen_orderitems 
-       SET status = $1 
-       WHERE id = $2 
-       RETURNING *`,
-      [status, id]
-    );
-    // const duration = Date.now() - startTime;
-    // console.log(`[API] Database update took ${duration}ms`);
+      if (!result.rows || result.rows.length === 0) {
+        return null;
+      }
 
-    if (result.rowCount === 0) {
+      const updatedItem = result.rows[0];
+      let nextOrderStatus: string | undefined;
+      let orderNumber: string | undefined;
+      let transitionedToReady = false;
+
+      if (updatedItem.kitchenorderid) {
+        const orderRow = await client.query(
+          `SELECT id, status, ordernumber FROM kitchenorders WHERE id = $1 FOR UPDATE`,
+          [updatedItem.kitchenorderid],
+        );
+        const parentOrder = orderRow.rows[0];
+        orderNumber = parentOrder?.ordernumber ? String(parentOrder.ordernumber) : undefined;
+        const siblingRows = await client.query(
+          `SELECT status FROM kitchen_orderitems WHERE kitchenorderid = $1`,
+          [updatedItem.kitchenorderid],
+        );
+        const derivedStatus = deriveParentOrderStatus(
+          siblingRows.rows.map((r) => String(r.status || "pending").toLowerCase()),
+        );
+
+        if (parentOrder && parentOrder.status !== "cancelled") {
+          nextOrderStatus = parentOrder.status === "completed" && derivedStatus !== "completed"
+            ? "completed"
+            : derivedStatus;
+          if (nextOrderStatus === "ready" && parentOrder.status !== "ready" && parentOrder.status !== "completed") {
+            transitionedToReady = true;
+          }
+          await client.query(
+            `UPDATE kitchenorders
+             SET status = $1, updated_at = NOW()
+             WHERE id = $2`,
+            [nextOrderStatus, updatedItem.kitchenorderid],
+          );
+        }
+      }
+
+      return { updatedItem, nextOrderStatus, orderNumber, transitionedToReady };
+    });
+
+    if (!syncResult) {
       console.warn(`[API] Order item ${id} not found in database`);
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
 
-    const updatedItem = result.rows[0];
+    const { updatedItem, nextOrderStatus, orderNumber, transitionedToReady } = syncResult;
 
-    // Also update the parent order's updated_at timestamp to ensure consistency
-    // This helps polling mechanisms detect the change
-    if (updatedItem.kitchenorderid) {
-      await query(
-        `UPDATE kitchenorders 
-             SET updated_at = NOW() 
-             WHERE id = $1`,
-        [updatedItem.kitchenorderid]
-      );
-      // console.log(`[API] Touched parent order ${updatedItem.kitchenorderid}`);
+    if (
+      transitionedToReady &&
+      updatedItem.kitchenorderid &&
+      ["kitchen", "restaurantManager", "manager", "generalManager"].includes(session.role)
+    ) {
+      const { recordWorkforcePerformanceEvent } = await import("@/lib/performance-service");
+      await recordWorkforcePerformanceEvent({
+        staffOrUserId: String(session.id),
+        sourceType: "kitchen_order_prepared",
+        sourceId: String(updatedItem.kitchenorderid),
+        points: 1,
+        verifiedBy: session.id,
+        category: "Kitchen Production",
+        reason: `Prepared order #${orderNumber || updatedItem.kitchenorderid}`,
+      }).catch(() => undefined);
     }
-
-    // console.log(`[API] Successfully updated item ${id} status to ${status}`);
 
     if (updatedItem.kitchenorderid) {
       await publishRealtime("orders.updated", String(updatedItem.kitchenorderid));
     }
 
-    return NextResponse.json({ success: true, item: updatedItem });
+    return NextResponse.json({
+      success: true,
+      item: updatedItem,
+      orderStatus: nextOrderStatus,
+    });
   } catch (error) {
     console.error("[API] Failed to update order item:", error);
     return NextResponse.json(

@@ -33,11 +33,15 @@ export async function GET() {
           jsonb_agg(
             jsonb_build_object(
               'id', i.id,
+              'menuItemId', COALESCE(i.menuitemid, matched_mi.id),
               'name', i.name,
               'quantity', i.quantity,
               'status', i.status,
               'price', i.price,
-              'category', i.category,
+              'category', COALESCE(NULLIF(i.category, ''), matched_mi.category_slug, 'other'),
+              'inventoryMode', COALESCE(matched_mi.inventory_mode, 'recipe'),
+              'recipeIngredientCount', COALESCE(matched_mi.ing_count, 0),
+              'hasRecipeSteps', COALESCE(matched_mi.step_count, 0) > 0,
               'notes', i.notes,
               'prepTime', i.preptime,
               'orderId', i.kitchenorderid
@@ -48,6 +52,20 @@ export async function GET() {
       FROM kitchenorders k
       LEFT JOIN users u ON u.id = k.performed_by
       LEFT JOIN kitchen_orderitems i ON k.id = i.kitchenorderid
+      LEFT JOIN LATERAL (
+        SELECT
+          mi.id,
+          mi.inventory_mode,
+          c.slug AS category_slug,
+          (SELECT COUNT(*)::int FROM recipe_ingredients ri WHERE ri.menu_item_id = mi.id) AS ing_count,
+          (SELECT COUNT(*)::int FROM recipe_steps rs WHERE rs.menu_item_id = mi.id) AS step_count
+        FROM menu_items mi
+        LEFT JOIN categories c ON c.id = mi.category_id
+        WHERE (i.menuitemid IS NOT NULL AND mi.id = i.menuitemid)
+           OR (i.menuitemid IS NULL AND LOWER(TRIM(mi.name)) = LOWER(TRIM(i.name)))
+        ORDER BY (mi.id = i.menuitemid) DESC NULLS LAST, mi.created_at DESC
+        LIMIT 1
+      ) matched_mi ON i.id IS NOT NULL
       WHERE k.kitchen_closed_at IS NULL
         AND k.created_at >= ${propertyDayExpression()}
       GROUP BY k.id, u.name, u.email, u.role
@@ -200,10 +218,18 @@ export async function POST(req: Request) {
       const createdOrderId = orderResult.rows[0].id;
 
       for (const item of normalizedItems) {
+        let resolvedMenuItemId = toSafeUuid(item.id);
+        if (!resolvedMenuItemId && item.name) {
+          const matchedMenu = await client.query(
+            `SELECT id FROM menu_items WHERE LOWER(TRIM(name)) = LOWER(TRIM($1::text)) LIMIT 1`,
+            [item.name],
+          );
+          resolvedMenuItemId = toSafeUuid(matchedMenu.rows[0]?.id);
+        }
         await client.query(
-          `INSERT INTO kitchen_orderitems (kitchenorderid, name, price, category, quantity, status, preptime, notes)
-           VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7)`,
-          [createdOrderId, item.name, item.price, item.category || "other", item.quantity, item.prepTime || 0, item.notes || null]
+          `INSERT INTO kitchen_orderitems (kitchenorderid, menuitemid, name, price, category, quantity, status, preptime, notes)
+           VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8)`,
+          [createdOrderId, resolvedMenuItemId, item.name, item.price, item.category || "other", item.quantity, item.prepTime || 0, item.notes || null]
         );
         await deductSingleOrderItemInventory(
           client,

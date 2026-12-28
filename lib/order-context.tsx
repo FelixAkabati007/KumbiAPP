@@ -18,7 +18,7 @@ export interface KitchenOrder {
   orderNumber: string;
   items: OrderItem[];
   total: number;
-  orderType: "dine-in" | "takeout" | "delivery";
+  orderType: "dine-in" | "takeout" | "delivery" | "room-service";
   tableNumber?: string;
   customerName?: string;
   customerRefused?: boolean;
@@ -41,7 +41,11 @@ interface OrderContextType {
     itemId: string,
     status: OrderItem["status"]
   ) => Promise<boolean>;
-  updateOrderNotes: (orderId: string, notes: string) => void;
+  updateOrderBatchItemStatus: (
+    orderId: string,
+    targetStatus: "preparing" | "ready"
+  ) => Promise<boolean>;
+  updateOrderNotes: (orderId: string, notes: string) => Promise<boolean>;
   updateOrderPriority: (
     orderId: string,
     priority: KitchenOrder["priority"]
@@ -222,52 +226,16 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
           throw new Error(`Failed to update item status: ${res.statusText}`);
         }
 
-        // Sync parent order status with DB if needed
-        const currentOrder = orders.find((o) => o.id === orderId);
-        if (currentOrder) {
-          const updatedItems = currentOrder.items.map((item) =>
-            item.id === itemId ? { ...item, status } : item
+        const payload = (await res.json().catch(() => null)) as { orderStatus?: KitchenOrder["status"] } | null;
+        if (payload?.orderStatus) {
+          const authoritativeOrderStatus = payload.orderStatus;
+          setOrders((prev) =>
+            prev.map((order) =>
+              order.id === orderId && order.status !== authoritativeOrderStatus
+                ? { ...order, status: authoritativeOrderStatus }
+                : order
+            )
           );
-
-          let newOrderStatus = currentOrder.status;
-          const allReady = updatedItems.every(
-            (item) => item.status === "ready" || item.status === "served"
-          );
-          const anyPreparing = updatedItems.some(
-            (item) => item.status === "preparing"
-          );
-          const anyReady = updatedItems.some(
-            (item) => item.status === "ready" || item.status === "served"
-          );
-          const allServed = updatedItems.every(
-            (item) => item.status === "served"
-          );
-
-          if (allServed) {
-            newOrderStatus = "completed";
-          } else if (allReady && currentOrder.status !== "completed") {
-            newOrderStatus = "ready";
-          } else if (
-            (anyPreparing || anyReady) &&
-            currentOrder.status === "pending"
-          ) {
-            newOrderStatus = "in-progress";
-          }
-
-          if (newOrderStatus !== currentOrder.status) {
-            try {
-              await fetch(`/api/orders/${orderId}`, {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ status: newOrderStatus }),
-              });
-            } catch (err) {
-              console.warn(
-                "Failed to sync parent order status (non-critical):",
-                err
-              );
-            }
-          }
         }
 
         return true;
@@ -277,7 +245,57 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [orders, saveOrders, loadOrders]
+    [saveOrders, loadOrders]
+  );
+
+  const updateOrderBatchItemStatus = useCallback(
+    async (orderId: string, targetStatus: "preparing" | "ready") => {
+      const nextOrderStatus: KitchenOrder["status"] =
+        targetStatus === "preparing" ? "in-progress" : "ready";
+
+      setOrders((prev) => {
+        const updated = prev.map((order) => {
+          if (order.id !== orderId) return order;
+          const updatedItems = order.items.map((item) => {
+            const cur = item.status || "pending";
+            if (targetStatus === "preparing" && cur === "pending") {
+              return { ...item, status: "preparing" as const };
+            }
+            if (targetStatus === "ready" && (cur === "pending" || cur === "preparing")) {
+              return { ...item, status: "ready" as const };
+            }
+            return item;
+          });
+          const resolvedStatus: KitchenOrder["status"] =
+            order.status === "completed" ? "completed" : nextOrderStatus;
+          return {
+            ...order,
+            items: updatedItems,
+            status: resolvedStatus,
+            updatedAt: new Date().toISOString(),
+          };
+        });
+        saveOrders(updated);
+        return updated;
+      });
+
+      try {
+        const res = await fetch(`/api/orders/${orderId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ batchItemStatus: targetStatus }),
+        });
+        if (!res.ok) {
+          throw new Error(`Batch update failed: ${res.statusText}`);
+        }
+        return true;
+      } catch (error) {
+        console.error("Failed to apply batch order status update:", error);
+        await loadOrders();
+        return false;
+      }
+    },
+    [saveOrders, loadOrders]
   );
 
   const updateOrderNotes = useCallback(
@@ -297,13 +315,15 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
       });
 
       try {
-        await fetch(`/api/orders/${orderId}`, {
+        const res = await fetch(`/api/orders/${orderId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ chefNotes: notes }),
         });
+        return res.ok;
       } catch (error) {
         console.error("Failed to update chef notes:", error);
+        return false;
       }
     },
     [saveOrders]
@@ -398,9 +418,13 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
 
     orders.forEach((order) => {
       const clientKey =
-        order.orderType === "dine-in"
-          ? `Table ${order.tableNumber}`
-          : order.customerName || "Unknown Customer";
+        order.orderType === "room-service"
+          ? `Room ${order.tableNumber || "Service"}${order.customerName ? ` · ${order.customerName}` : ""}`
+          : order.orderType === "dine-in"
+            ? order.tableNumber
+              ? `Table ${order.tableNumber}`
+              : order.customerName || "Walk-In Table"
+            : order.customerName || (order.orderType === "delivery" ? "Delivery" : "Takeout");
 
       if (!clientGroups[clientKey]) {
         clientGroups[clientKey] = [];
@@ -448,6 +472,7 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
         orders,
         updateOrderStatus,
         updateOrderItemStatus,
+        updateOrderBatchItemStatus,
         updateOrderNotes,
         updateOrderPriority,
         addOrder,

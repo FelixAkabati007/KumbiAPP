@@ -26,7 +26,19 @@ export async function PATCH(
 
     const { id } = await params;
     const body = await req.json();
-    const { status, priority, chefNotes } = body;
+    const { status, priority, chefNotes, batchItemStatus } = body;
+
+    let normalizedBatchItemStatus: "preparing" | "ready" | undefined;
+    if (batchItemStatus !== undefined) {
+      const candidate = String(batchItemStatus).trim().toLowerCase();
+      if (candidate !== "preparing" && candidate !== "ready") {
+        return NextResponse.json(
+          { error: `Invalid batchItemStatus: ${String(batchItemStatus)}` },
+          { status: 400 },
+        );
+      }
+      normalizedBatchItemStatus = candidate;
+    }
 
     let normalizedStatus: string | undefined;
     if (status !== undefined) {
@@ -43,6 +55,8 @@ export async function PATCH(
           { status: 403 },
         );
       }
+    } else if (normalizedBatchItemStatus) {
+      normalizedStatus = normalizedBatchItemStatus === "preparing" ? "in-progress" : "ready";
     }
 
     const updates: string[] = [];
@@ -85,11 +99,28 @@ export async function PATCH(
         [id],
       );
 
-      if (existingRes.rowCount === 0) {
+      if (!existingRes.rows || existingRes.rows.length === 0) {
         return null;
       }
 
       const previousOrder = existingRes.rows[0];
+      if (normalizedBatchItemStatus && previousOrder.status !== "cancelled") {
+        if (normalizedBatchItemStatus === "preparing") {
+          await client.query(
+            `UPDATE kitchen_orderitems
+             SET status = 'preparing'
+             WHERE kitchenorderid = $1 AND (status IS NULL OR status = 'pending')`,
+            [id],
+          );
+        } else {
+          await client.query(
+            `UPDATE kitchen_orderitems
+             SET status = 'ready'
+             WHERE kitchenorderid = $1 AND (status IS NULL OR status IN ('pending', 'preparing'))`,
+            [id],
+          );
+        }
+      }
       const result = await client.query(queryText, values);
       const orderRow = result.rows[0];
 

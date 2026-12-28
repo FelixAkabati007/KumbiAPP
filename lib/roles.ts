@@ -509,7 +509,7 @@ export const roleCapabilities: Record<
       delete: false,
       manage: false,
     },
-    menu: { view: true, create: true, edit: true, delete: true, manage: false },
+    menu: { view: true, create: false, edit: false, delete: false, manage: false },
     inventory: { view: true, create: false, edit: true, delete: false, manage: false },
     orderBoard: {
       view: true,

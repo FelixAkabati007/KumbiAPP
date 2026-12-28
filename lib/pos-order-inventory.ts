@@ -74,6 +74,7 @@ export async function ensurePosOrderSchema(): Promise<void> {
       notes TEXT,
       created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
     )`,
+    `ALTER TABLE kitchen_orderitems ADD COLUMN IF NOT EXISTS menuitemid UUID`,
     `CREATE TABLE IF NOT EXISTS discount_applications (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       order_id UUID,
