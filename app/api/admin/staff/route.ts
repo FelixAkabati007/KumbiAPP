@@ -5,9 +5,37 @@ import { hashPassword } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit-logger";
 import { validatePasswordComplexity } from "@/lib/password-manager";
 import { v4 as uuidv4 } from "uuid";
-import { isUserRole } from "@/lib/roles";
+import {
+  isUserRole,
+  normalizeStaffClassification,
+  roleStaffProfileDefaults,
+  validateStaffAccessProfile,
+} from "@/lib/roles";
 
 const VALID_ROLES = ["admin", "manager", "hotelManager", "restaurantManager", "operationsManager", "finance", "staff", "kitchen", "frontDesk", "restaurantFrontDesk", "waiterWaitress", "housekeeping"] as const;
+const ACCEPTED_CLASSIFICATIONS = new Set([
+  "reception",
+  "restaurantpos",
+  "waiterwaitress",
+  "chef",
+  "housekeeping",
+  "security",
+  "labour",
+  "operations",
+  "accountsfinance",
+  "other",
+  "management",
+  "finance",
+  "accounts",
+  "waiter",
+  "waitress",
+  "kitchen",
+  "frontdesk",
+  "hotel_front_desk",
+  "restaurant_front_desk",
+  "pos",
+  "cashier",
+]);
 
 // GET - List all staff members
 export async function GET(request: NextRequest) {
@@ -112,6 +140,7 @@ export async function GET(request: NextRequest) {
             WHEN u.role::text IN ('hotelManager', 'frontDesk', 'housekeeping') THEN 'hotel'
             WHEN u.role::text IN ('restaurantManager', 'restaurantFrontDesk', 'waiterWaitress', 'kitchen') THEN 'restaurant'
             WHEN u.role::text = 'operationsManager' THEN 'operations'
+            WHEN u.role::text = 'staff' THEN 'staff'
             ELSE 'general'
           END AS manager_scope,
           'restaurant' AS event_scope
@@ -167,8 +196,13 @@ export async function GET(request: NextRequest) {
       [...params, limit, offset]
     );
 
+    const rows = (result.rows || []).map((row) => ({
+      ...row,
+      job_classification: normalizeStaffClassification(row.job_classification as string | null | undefined),
+    }));
+
     return NextResponse.json({
-      data: result.rows || [],
+      data: rows,
       total: result.rowCount,
     });
   } catch (error) {
@@ -193,29 +227,51 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
+    const role = body.role === undefined ? "staff" : String(body.role);
+
+    if (!isUserRole(role) || !VALID_ROLES.includes(role as (typeof VALID_ROLES)[number])) {
+      return NextResponse.json({ error: "Invalid role" }, { status: 400 });
+    }
+
+    const roleDefaults = roleStaffProfileDefaults[role];
     const firstName = String(body.firstName ?? "").trim();
     const lastName = String(body.lastName ?? "").trim();
     const phone = String(body.phone ?? "").trim() || null;
-    const department = String(body.department ?? "").trim();
-    const position = String(body.position ?? "").trim();
-    const jobClassification = String(body.jobClassification ?? "other").trim();
+    const department = String(body.department ?? roleDefaults.department).trim() || roleDefaults.department;
+    const position = String(body.position ?? roleDefaults.position).trim() || roleDefaults.position;
+    const rawClassification = body.jobClassification === undefined || String(body.jobClassification).trim() === ""
+      ? roleDefaults.jobClassification
+      : String(body.jobClassification).trim();
+
+    if (!ACCEPTED_CLASSIFICATIONS.has(rawClassification.toLowerCase())) {
+      return NextResponse.json({ error: "Invalid job classification" }, { status: 400 });
+    }
+
+    const jobClassification = normalizeStaffClassification(rawClassification);
     const hireDate = String(body.hireDate ?? "").trim();
     const password = String(body.password ?? "");
     const businessEmail = String(body.businessEmail ?? "").trim().toLowerCase();
-    const role = body.role === undefined ? "staff" : String(body.role);
-    const managerScope = String(body.managerScope ?? "general");
+    const managerScope = String(body.managerScope ?? roleDefaults.operationalScope);
     const eventScope = String(body.eventScope ?? "restaurant");
 
     if (!["restaurant", "events", "restaurant_events"].includes(eventScope)) {
       return NextResponse.json({ error: "Invalid event scope" }, { status: 400 });
     }
 
-    if (!["reception", "restaurantPos", "waiterWaitress", "chef", "housekeeping", "security", "labour", "operations", "accountsFinance", "other"].includes(jobClassification)) {
-      return NextResponse.json({ error: "Invalid job classification" }, { status: 400 });
-    }
-
     if (!["hotel", "restaurant", "general", "events", "staff", "operations"].includes(managerScope)) {
       return NextResponse.json({ error: "Invalid manager scope" }, { status: 400 });
+    }
+
+    const accessCheck = validateStaffAccessProfile({
+      role,
+      classification: jobClassification,
+      scope: managerScope,
+    });
+    if (!accessCheck.valid) {
+      return NextResponse.json(
+        { error: accessCheck.errors[0] || "Invalid role and scope combination" },
+        { status: 400 }
+      );
     }
 
     // Validate required fields
@@ -239,10 +295,6 @@ export async function POST(request: NextRequest) {
 
     if (hireDate && !/^\d{4}-\d{2}-\d{2}$/.test(hireDate)) {
       return NextResponse.json({ error: "Hire date must use YYYY-MM-DD format" }, { status: 400 });
-    }
-
-    if (!isUserRole(role) || !VALID_ROLES.includes(role as (typeof VALID_ROLES)[number])) {
-      return NextResponse.json({ error: "Invalid role" }, { status: 400 });
     }
 
     const staffRole = role;

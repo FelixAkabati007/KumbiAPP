@@ -947,59 +947,61 @@ function GymWorkspace() {
   return (
     <div className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-white/85 px-4 py-3 backdrop-blur-md dark:border-orange-800 dark:bg-gray-900/85 md:px-6">
-        <div className="flex items-center gap-2.5">
-          <Button
-            asChild
-            variant="outline"
-            size="icon"
-            className="rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"
-            aria-label="Back to dashboard"
-          >
-            <Link href="/">
-              <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-            </Link>
-          </Button>
-          <LogoDisplay size="sm" />
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-orange-100 text-orange-600 dark:bg-orange-900/40 dark:text-orange-300">
-              <Dumbbell className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
-                Fitness &amp; Wellness Operations
-              </p>
-              <h1 className="text-base font-bold sm:text-xl">
-                Gym Booking &amp; Finance Desk
-              </h1>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <PropertyClock />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadWorkspaceData(false)}
-            disabled={loading}
-            className="rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
-          >
-            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 text-orange-600 dark:text-orange-400 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </Button>
-          {hasPermission(userRole, "finance") && (
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-800 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
             <Button
               asChild
-              size="sm"
-              className="rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              variant="outline"
+              size="icon"
+              className="h-10 w-10 shrink-0 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"
+              aria-label="Back to dashboard"
             >
-              <Link href="/finance">
-                <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
-                Finance Ledger
+              <Link href="/">
+                <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
               </Link>
             </Button>
-          )}
+            <LogoDisplay size="sm" />
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-orange-100 text-orange-600 dark:bg-orange-900/40 dark:text-orange-300 sm:flex">
+                <Dumbbell className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="hidden truncate text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400 sm:block">
+                  Fitness &amp; Wellness Operations
+                </p>
+                <h1 className="truncate text-base font-bold sm:text-xl">
+                  Gym Booking &amp; Finance Desk
+                </h1>
+              </div>
+            </div>
+          </div>
+
+          <div className="workspace-navbar-actions">
+            <PropertyClock compact />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadWorkspaceData(false)}
+              disabled={loading}
+              className="h-9 rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
+            >
+              <RefreshCw className={`mr-1.5 h-3.5 w-3.5 text-orange-600 dark:text-orange-400 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </Button>
+            {hasPermission(userRole, "finance") && (
+              <Button
+                asChild
+                size="sm"
+                className="h-9 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              >
+                <Link href="/finance">
+                  <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                  Finance Ledger
+                </Link>
+              </Button>
+            )}
+          </div>
         </div>
       </header>
 

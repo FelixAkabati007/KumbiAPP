@@ -236,50 +236,54 @@ function OrderDisplayContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-10 flex min-h-16 flex-wrap items-center gap-2 border-b bg-white/80 dark:bg-gray-900/80 backdrop-blur-md px-3 py-2 sm:gap-4 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
-        <Link
-          href="/"
-          className="flex items-center gap-2 hover:opacity-80 transition-opacity"
-        >
-          <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
-          <LogoDisplay size="sm" />
-          <Users className="h-6 w-6 text-orange-600 dark:text-orange-400" />
-          <h1 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
-            Order Display Board
-          </h1>
-        </Link>
-        <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
-          {canPos && (
-            <Button asChild variant="outline" size="sm" className="rounded-2xl border-orange-200 dark:border-orange-700 text-xs">
-              <Link href="/pos">POS Terminal</Link>
-            </Button>
-          )}
-          {canPayments && (
-            <Button asChild variant="outline" size="sm" className="hidden rounded-2xl border-orange-200 dark:border-orange-700 text-xs sm:inline-flex">
-              <Link href="/payments">Payments</Link>
-            </Button>
-          )}
-          {canReceipt && (
-            <Button asChild variant="outline" size="sm" className="hidden rounded-2xl border-orange-200 dark:border-orange-700 text-xs sm:inline-flex">
-              <Link href="/receipt">Receipts</Link>
-            </Button>
-          )}
-          <div className="flex items-center gap-2 px-3 py-1 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 rounded-full border border-orange-200 dark:border-orange-700">
-            <Sparkles className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-            <span className="text-sm font-medium text-orange-700 dark:text-orange-300">
-              {activeOrders.length} Active Orders
-            </span>
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Link
+              href="/"
+              className="flex min-w-0 items-center gap-2 transition-opacity hover:opacity-80"
+            >
+              <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
+              <LogoDisplay size="sm" />
+              <Users className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+              <h1 className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">
+                Order Display Board
+              </h1>
+            </Link>
           </div>
-          <PropertyClock compact />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={refreshOrders}
-            aria-label="Refresh Orders"
-            className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
-          >
-            <RefreshCw className="h-4 w-4" aria-label="Refresh Icon" />
-          </Button>
+          <div className="workspace-navbar-actions">
+            {canPos && (
+              <Button asChild variant="outline" size="sm" className="h-9 rounded-2xl border-orange-200 px-2.5 text-xs dark:border-orange-700 sm:px-3">
+                <Link href="/pos">POS Terminal</Link>
+              </Button>
+            )}
+            {canPayments && (
+              <Button asChild variant="outline" size="sm" className="h-9 rounded-2xl border-orange-200 px-2.5 text-xs dark:border-orange-700 sm:px-3">
+                <Link href="/payments">Payments</Link>
+              </Button>
+            )}
+            {canReceipt && (
+              <Button asChild variant="outline" size="sm" className="h-9 rounded-2xl border-orange-200 px-2.5 text-xs dark:border-orange-700 sm:px-3">
+                <Link href="/receipt">Receipts</Link>
+              </Button>
+            )}
+            <div className="flex items-center gap-1.5 rounded-full border border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 px-2.5 py-1 dark:border-orange-700 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 sm:px-3">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
+              <span className="whitespace-nowrap text-xs font-medium text-orange-700 dark:text-orange-300 sm:text-sm">
+                {activeOrders.length} Active
+              </span>
+            </div>
+            <PropertyClock compact />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={refreshOrders}
+              aria-label="Refresh Orders"
+              className="h-9 rounded-2xl border-orange-200 bg-transparent text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
+            >
+              <RefreshCw className="h-4 w-4" aria-label="Refresh Icon" />
+            </Button>
+          </div>
         </div>
       </header>
 

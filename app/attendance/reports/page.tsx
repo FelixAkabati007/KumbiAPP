@@ -71,13 +71,17 @@ export default function AttendanceReportsPage() {
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-20 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-white/80 px-3 py-3 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/80 sm:px-4 md:px-6">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Link href="/attendance" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-orange-200 bg-white/80 px-3 py-2 text-sm font-semibold transition hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80"><ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" /> Attendance control center</Link>
-          <LogoDisplay size="sm" />
-          <div className="flex items-center gap-2"><FileBarChart2 className="h-5 w-5 text-orange-600 dark:text-orange-400" /><h1 className="text-lg font-semibold tracking-tight sm:text-xl">Attendance Register</h1></div>
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Link href="/attendance" className="inline-flex min-h-9 shrink-0 items-center gap-2 rounded-xl border border-orange-200 bg-white/80 px-3 py-1.5 text-sm font-semibold transition hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80"><ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" /><span className="hidden sm:inline">Attendance control center</span><span className="sm:hidden">Attendance</span></Link>
+            <LogoDisplay size="sm" />
+            <div className="flex min-w-0 items-center gap-2"><FileBarChart2 className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" /><h1 className="truncate text-base font-semibold tracking-tight sm:text-xl">Attendance Register</h1></div>
+          </div>
+          <div className="workspace-navbar-actions">
+            <button type="button" onClick={() => window.print()} className="inline-flex min-h-9 items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white/80 px-3 py-1.5 text-sm font-semibold hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 sm:px-4"><Download className="h-4 w-4" /> Export / print</button>
+          </div>
         </div>
-        <button type="button" onClick={() => window.print()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-orange-200 bg-white/80 px-4 py-2 text-sm font-semibold hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80"><Download className="h-4 w-4" /> Export / print</button>
       </header>
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         <div>

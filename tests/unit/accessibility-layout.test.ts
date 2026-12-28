@@ -98,4 +98,49 @@ describe("UI responsiveness, low-vision typography, and runtime performance guar
     expect(updateMenu).toContain("<RefreshCw");
     expect(updateMenu).not.toContain("<Sparkles");
   });
+
+  it("uses responsive workspace-navbar containers across department workspaces without clipped floating badges", () => {
+    const css = read("app/globals.css");
+    expect(css).toContain(".workspace-navbar-inner");
+    expect(css).toContain(".workspace-navbar-brand");
+    expect(css).toContain(".workspace-navbar-actions");
+    expect(css).toContain("120rem");
+
+    const departmentPagesWithNavbar = [
+      "app/pos/page.tsx",
+      "app/finance/page.tsx",
+      "app/inventory/page.tsx",
+      "app/kitchen/page.tsx",
+      "app/order-display/page.tsx",
+      "app/menu/page.tsx",
+      "app/expenses/page.tsx",
+      "app/payroll/page.tsx",
+      "app/payments/page.tsx",
+      "app/refunds/page.tsx",
+      "app/reports/page.tsx",
+      "app/events/page.tsx",
+      "components/events/event-detail-workspace.tsx",
+      "app/gym/page.tsx",
+      "app/hotels/reservations/page.tsx",
+      "app/hotels/check-in/page.tsx",
+      "app/hotels/housekeeping/page.tsx",
+      "app/hotels/rooms/page.tsx",
+      "app/hotel-split-workspace/page.tsx",
+      "components/operations/operations-workspace.tsx",
+      "app/attendance/page.tsx",
+      "app/attendance/reports/page.tsx",
+      "app/staff/page.tsx",
+      "app/announcements/page.tsx",
+      "app/settings/page.tsx",
+      "app/system/page.tsx",
+      "app/receipt/page.tsx",
+    ];
+
+    for (const file of departmentPagesWithNavbar) {
+      expect(read(file)).toContain("workspace-navbar");
+    }
+
+    expect(read("app/complaints/page.tsx")).toContain("<WorkspaceHeader");
+    expect(read("app/inventory/page.tsx")).not.toContain("-top-2.5 -right-2.5");
+  });
 });

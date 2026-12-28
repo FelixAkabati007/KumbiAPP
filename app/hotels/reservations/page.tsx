@@ -355,87 +355,90 @@ function ReservationsPage() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-30 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <Button
-            onClick={() => router.back()}
-            variant="outline"
-            size="icon"
-            aria-label="Back to dashboard"
-            className="shrink-0 h-10 w-10 rounded-full border-orange-200 dark:border-orange-700 hover:bg-orange-100 dark:hover:bg-orange-900/30"
-          >
-            <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-          </Button>
-          <LogoDisplay size="sm" />
-          <div className="min-w-0">
-            <p className="hidden sm:block truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
-              Hotel Booking &amp; Reservations
-            </p>
-            <h2 className="min-w-0 truncate text-base sm:text-xl md:text-2xl font-bold tracking-tight">Reservations</h2>
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Button
+              onClick={() => router.back()}
+              variant="outline"
+              size="icon"
+              aria-label="Back to dashboard"
+              className="h-10 w-10 shrink-0 rounded-full border-orange-200 hover:bg-orange-100 dark:border-orange-700 dark:hover:bg-orange-900/30"
+            >
+              <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+            </Button>
+            <LogoDisplay size="sm" />
+            <div className="min-w-0">
+              <p className="hidden truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300 sm:block">
+                Hotel Booking &amp; Reservations
+              </p>
+              <h2 className="min-w-0 truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">Reservations</h2>
+            </div>
           </div>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <PropertyClock compact />
-          {canAccessRooms && (
+          <div className="workspace-navbar-actions">
+            <PropertyClock compact />
+            {canAccessRooms && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => router.push("/hotels/rooms")}
+                className="h-9 rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+              >
+                <Home className="mr-1.5 h-4 w-4" />
+                Rooms
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => router.push("/hotels/rooms")}
-              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+              onClick={() => {
+                setShowGuestDirectory(true);
+                void fetchGuestDirectory("");
+              }}
+              className="h-9 rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
             >
-              <Home className="mr-1.5 h-4 w-4" />
-              Rooms
+              <Users className="mr-1.5 h-4 w-4" />
+              Guests
             </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setShowGuestDirectory(true);
-              void fetchGuestDirectory("");
-            }}
-            className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
-          >
-            <Users className="mr-1.5 h-4 w-4" />
-            Guests
-          </Button>
-          {(canManageCheckIn || canManageCheckOut) && (
+            {(canManageCheckIn || canManageCheckOut) && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  router.push(
+                    pendingArrivalCount === 0 && checkedInCount > 0 && canManageCheckOut
+                      ? "/hotels/check-in?tab=check-out"
+                      : "/hotels/check-in",
+                  )
+                }
+                className="h-9 rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+              >
+                <DoorOpen className="mr-1.5 h-4 w-4" />
+                <span>Check-In / Out</span>
+                {(pendingArrivalCount > 0 || checkedInCount > 0) && (
+                  <span className="ml-1.5 inline-flex items-center rounded-full bg-orange-100 px-1.5 py-0.5 text-[11px] font-semibold text-orange-900 dark:bg-orange-900/50 dark:text-orange-200">
+                    {pendingArrivalCount}/{checkedInCount}
+                  </span>
+                )}
+              </Button>
+            )}
+            <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
             <Button
-              type="button"
-              variant="outline"
               size="sm"
-              onClick={() =>
-                router.push(
-                  pendingArrivalCount === 0 && checkedInCount > 0 && canManageCheckOut
-                    ? "/hotels/check-in?tab=check-out"
-                    : "/hotels/check-in",
-                )
-              }
-              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+              onClick={() => {
+                setSelectedExistingGuestId(null);
+                setIsReviewingReservation(false);
+                setShowNewReservationDialog(true);
+              }}
+              className="h-9 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
             >
-              <DoorOpen className="mr-1.5 h-4 w-4" />
-              <span>Check-In / Check-Out</span>
-              {(pendingArrivalCount > 0 || checkedInCount > 0) && (
-                <span className="ml-1.5 inline-flex items-center rounded-full bg-orange-100 px-1.5 py-0.5 text-[11px] font-semibold text-orange-900 dark:bg-orange-900/50 dark:text-orange-200">
-                  {pendingArrivalCount}/{checkedInCount}
-                </span>
-              )}
+              <Plus className="mr-1.5 h-4 w-4" />
+              New Reservation
             </Button>
-          )}
-          <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
-          <Button
-            onClick={() => {
-              setSelectedExistingGuestId(null);
-              setIsReviewingReservation(false);
-              setShowNewReservationDialog(true);
-            }}
-            className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg"
-          >
-            <Plus className="h-4 w-4 mr-2" />
-            New Reservation
-          </Button>
+          </div>
         </div>
       </header>
 

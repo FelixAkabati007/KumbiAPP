@@ -1144,130 +1144,136 @@ ${levyRowsHtml(levyResult.breakdown, appSettings.system.taxConfiguration, subtot
 
   return (
     <div className="flex h-[100dvh] max-h-[100dvh] w-full min-w-0 flex-col overflow-hidden bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-30 flex min-h-14 shrink-0 items-center gap-2 border-b bg-white/90 px-3 py-2 backdrop-blur-md dark:bg-gray-900/90 sm:min-h-16 sm:gap-4 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
-        <Link
-          href="/"
-          className="flex items-center gap-2 hover:opacity-80 transition-opacity"
-        >
-          <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
-          <LogoDisplay size="sm" />
-          <Utensils className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
-          <h1 className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">
-            <span className="sm:hidden">Sales</span><span className="hidden sm:inline">Sales Terminal</span>
-          </h1>
-        </Link>
-        <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
-          {hasPermission(user.role as UserRole, "orderBoard") && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setMyTablesOpen(true);
-                void loadMyTables();
-              }}
-              className="h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 bg-transparent"
+      <header className="workspace-navbar shrink-0 border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Link
+              href="/"
+              className="flex min-w-0 items-center gap-2 transition-opacity hover:opacity-80"
             >
-              <Utensils className="h-3.5 w-3.5 sm:mr-1" />
-              <span className="hidden sm:inline">My Tables</span>
-            </Button>
-          )}
-          {hasPermission(user.role as UserRole, "orderBoard") && (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 xl:inline-flex"
-            >
-              <Link href="/order-display">Order Board</Link>
-            </Button>
-          )}
-          {hasPermission(user.role as UserRole, "orderBoard") && (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 2xl:inline-flex"
-            >
-              <Link href="/split-workspace">
-                <LayoutGrid className="mr-1 h-3.5 w-3.5" />
-                Split
-              </Link>
-            </Button>
-          )}
-          {hasPermission(user.role as UserRole, "payments") && (
-            <>
+              <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
+              <LogoDisplay size="sm" />
+              <Utensils className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+              <h1 className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">
+                <span className="sm:hidden">Sales</span>
+                <span className="hidden sm:inline">Sales Terminal</span>
+              </h1>
+            </Link>
+          </div>
+          <div className="workspace-navbar-actions">
+            {hasPermission(user.role as UserRole, "orderBoard") && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  setShiftSummaryOpen(true);
-                  void loadShiftSummary();
+                  setMyTablesOpen(true);
+                  void loadMyTables();
                 }}
-                className="h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 bg-transparent"
+                className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 sm:px-3"
               >
-                <Wallet className="h-3.5 w-3.5 sm:mr-1" />
-                <span className="hidden sm:inline">Shift Cash</span>
+                <Utensils className="mr-1 h-3.5 w-3.5 shrink-0" />
+                <span>Tables</span>
               </Button>
+            )}
+            {hasPermission(user.role as UserRole, "orderBoard") && (
               <Button
                 asChild
                 variant="outline"
                 size="sm"
-                className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 lg:inline-flex"
+                className="h-9 rounded-2xl border-orange-200 px-2.5 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 sm:px-3"
               >
-                <Link href="/payments">Payments</Link>
+                <Link href="/order-display">Order Board</Link>
               </Button>
-            </>
-          )}
-          {hasPermission(user.role as UserRole, "receipt") && (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="hidden h-8 rounded-2xl border-orange-200 dark:border-orange-700 text-xs text-orange-700 dark:text-orange-300 lg:inline-flex"
-            >
-              <Link href="/receipt?source=restaurant">
-                <Receipt className="mr-1 h-3.5 w-3.5" />
-                Receipts
-              </Link>
-            </Button>
-          )}
-          <PropertyClock compact />
-          <div className="hidden items-center gap-2 px-3 py-1 bg-gradient-to-r sm:flex from-orange-50 via-amber-50 to-yellow-50 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 rounded-full border border-orange-200 dark:border-orange-700">
-            <User className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-            <span className="text-sm font-medium text-orange-700 dark:text-orange-300">
-              {user.name}
-            </span>
+            )}
+            {hasPermission(user.role as UserRole, "orderBoard") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="hidden h-9 rounded-2xl border-orange-200 px-2.5 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 md:inline-flex sm:px-3"
+              >
+                <Link href="/split-workspace">
+                  <LayoutGrid className="mr-1 h-3.5 w-3.5 shrink-0" />
+                  Split
+                </Link>
+              </Button>
+            )}
+            {hasPermission(user.role as UserRole, "payments") && (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setShiftSummaryOpen(true);
+                    void loadShiftSummary();
+                  }}
+                  className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 sm:px-3"
+                >
+                  <Wallet className="mr-1 h-3.5 w-3.5 shrink-0" />
+                  <span>Shift Cash</span>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-9 rounded-2xl border-orange-200 px-2.5 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 sm:px-3"
+                >
+                  <Link href="/payments">Payments</Link>
+                </Button>
+              </>
+            )}
+            {hasPermission(user.role as UserRole, "receipt") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-2xl border-orange-200 px-2.5 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 sm:px-3"
+              >
+                <Link href="/receipt?source=restaurant">
+                  <Receipt className="mr-1 h-3.5 w-3.5 shrink-0" />
+                  Receipts
+                </Link>
+              </Button>
+            )}
+            <PropertyClock compact />
+            <div className="hidden items-center gap-2 rounded-full border border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 px-3 py-1 dark:border-orange-700 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 xl:flex">
+              <User className="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
+              <span className="max-w-[10rem] truncate text-sm font-medium text-orange-700 dark:text-orange-300">
+                {user.name}
+              </span>
+              <Badge
+                variant="outline"
+                className="border-orange-300 text-xs text-orange-600 dark:border-orange-600 dark:text-orange-400"
+              >
+                {user.role}
+              </Badge>
+            </div>
             <Badge
               variant="outline"
-              className="text-xs border-orange-300 dark:border-orange-600 text-orange-600 dark:text-orange-400"
-            >
-              {user.role}
-            </Badge>
-          </div>
-          <Badge
-            variant="outline"
-className="hidden text-xs border-orange-200 dark:border-orange-700 text-orange-700 dark:text-orange-300 sm:inline-flex sm:text-sm"
+              className="hidden border-orange-200 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 sm:inline-flex"
             >
               Order #{orderNumber}
-          </Badge>
-          {orderId && (
-            <Badge
-              variant="outline"
-              className="text-sm border-orange-200 dark:border-orange-700 text-orange-700 dark:text-orange-300"
-            >
-              ID {orderId.slice(-8)}
             </Badge>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleLogout}
-            className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
-          >
-            <LogOut className="h-4 w-4" />
-          </Button>
+            {orderId && (
+              <Badge
+                variant="outline"
+                className="border-orange-200 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300"
+              >
+                ID {orderId.slice(-8)}
+              </Badge>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleLogout}
+              aria-label="Sign out"
+              className="h-9 rounded-2xl border-orange-200 bg-transparent text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </header>
 

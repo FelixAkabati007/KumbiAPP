@@ -53,41 +53,46 @@ function SystemContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-10 flex min-h-16 flex-wrap items-center gap-3 border-b bg-white/80 px-3 py-3 backdrop-blur-md dark:bg-gray-900/80 sm:px-4 md:flex-nowrap md:px-6 border-orange-200 dark:border-orange-700">
-        <Link
-          href="/"
-          className="flex min-w-0 items-center gap-2 hover:opacity-80 transition-opacity"
-        >
-          <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
-          <LogoDisplay size="sm" />
-          <Monitor className="h-6 w-6 text-orange-600 dark:text-orange-400" />
-          <h1 className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">
-            System Monitoring
-          </h1>
-        </Link>
-        <div className="ml-auto flex w-full items-center justify-stretch gap-2 sm:w-auto sm:justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className="min-w-0 flex-1 border-orange-200 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:flex-none"
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-2 ${isRefreshing ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
-          <Link href="/settings">
+      <header className="workspace-navbar border-orange-200 bg-white/85 dark:border-orange-700 dark:bg-gray-900/85">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Link
+              href="/"
+              className="flex min-w-0 items-center gap-2 transition-opacity hover:opacity-80"
+            >
+              <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
+              <LogoDisplay size="sm" />
+              <Monitor className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+              <h1 className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">
+                System Monitoring
+              </h1>
+            </Link>
+          </div>
+          <div className="workspace-navbar-actions">
             <Button
               variant="outline"
               size="sm"
-              className="min-w-0 flex-1 border-orange-200 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:flex-none"
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              className="h-9 rounded-xl border-orange-200 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
             >
-              <Settings className="h-4 w-4 mr-2" />
-              Settings
+              <RefreshCw
+                className={`mr-1.5 h-4 w-4 shrink-0 ${isRefreshing ? "animate-spin" : ""}`}
+              />
+              Refresh
             </Button>
-          </Link>
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-9 rounded-xl border-orange-200 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
+            >
+              <Link href="/settings">
+                <Settings className="mr-1.5 h-4 w-4 shrink-0" />
+                Settings
+              </Link>
+            </Button>
+          </div>
         </div>
       </header>
 

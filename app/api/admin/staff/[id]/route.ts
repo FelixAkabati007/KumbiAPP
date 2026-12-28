@@ -2,6 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { query, transaction } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { createAuditLog } from "@/lib/audit-logger";
+import {
+  isUserRole,
+  normalizeStaffClassification,
+  roleOperationalScopes,
+  roleStaffProfileDefaults,
+  validateStaffAccessProfile,
+  type OperationalScope,
+} from "@/lib/roles";
 
 const VALID_ROLES = [
   "admin",
@@ -17,6 +25,30 @@ const VALID_ROLES = [
   "waiterWaitress",
   "housekeeping",
 ];
+
+const ACCEPTED_CLASSIFICATIONS = new Set([
+  "reception",
+  "restaurantpos",
+  "waiterwaitress",
+  "chef",
+  "housekeeping",
+  "security",
+  "labour",
+  "operations",
+  "accountsfinance",
+  "other",
+  "management",
+  "finance",
+  "accounts",
+  "waiter",
+  "waitress",
+  "kitchen",
+  "frontdesk",
+  "hotel_front_desk",
+  "restaurant_front_desk",
+  "pos",
+  "cashier",
+]);
 
 // GET - Get staff member details
 export async function GET(
@@ -100,7 +132,7 @@ export async function PATCH(
       managerScope,
     } = body;
 
-    if (jobClassification && !["reception", "restaurantPos", "waiterWaitress", "chef", "housekeeping", "security", "labour", "operations", "accountsFinance", "other"].includes(jobClassification)) {
+    if (jobClassification && !ACCEPTED_CLASSIFICATIONS.has(String(jobClassification).trim().toLowerCase())) {
       return NextResponse.json({ error: "Invalid job classification" }, { status: 400 });
     }
 
@@ -108,7 +140,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Invalid manager scope" }, { status: 400 });
     }
 
-    if (role && !VALID_ROLES.includes(role)) {
+    if (role && (!isUserRole(role) || !VALID_ROLES.includes(role))) {
       return NextResponse.json({ error: "Invalid role" }, { status: 400 });
     }
 
@@ -127,6 +159,55 @@ export async function PATCH(
     }
 
     const currentStaff = currentResult.rows[0];
+    const targetRole = (role || currentStaff.current_role) as typeof VALID_ROLES[number];
+    const validTargetRole = isUserRole(targetRole) ? targetRole : "staff";
+    const targetDefaults = roleStaffProfileDefaults[validTargetRole];
+    const roleChanged = Boolean(role && role !== currentStaff.current_role);
+
+    const normalizedIncomingClass = jobClassification
+      ? normalizeStaffClassification(String(jobClassification))
+      : null;
+
+    const effectiveDepartment = department
+      ? String(department).trim()
+      : roleChanged
+        ? targetDefaults.department
+        : null;
+
+    const effectivePosition = position
+      ? String(position).trim()
+      : roleChanged
+        ? targetDefaults.position
+        : null;
+
+    const effectiveClassification = normalizedIncomingClass
+      ? normalizedIncomingClass
+      : roleChanged
+        ? targetDefaults.jobClassification
+        : null;
+
+    let effectiveScope = managerScope ? String(managerScope) : null;
+    if (!effectiveScope && roleChanged) {
+      const existingScope = currentStaff.manager_scope as OperationalScope | null | undefined;
+      effectiveScope =
+        existingScope && roleOperationalScopes[validTargetRole].includes(existingScope)
+          ? existingScope
+          : targetDefaults.operationalScope;
+    }
+
+    const scopeToValidate = effectiveScope ?? (currentStaff.manager_scope as string | undefined);
+    const accessCheck = validateStaffAccessProfile({
+      role: validTargetRole,
+      classification: effectiveClassification ?? (currentStaff.job_classification as string | undefined),
+      scope: scopeToValidate,
+    });
+    if (!accessCheck.valid) {
+      return NextResponse.json(
+        { error: accessCheck.errors[0] || "Invalid role and scope combination" },
+        { status: 400 }
+      );
+    }
+
     const changes: Record<string, unknown> = {};
 
     if (role && role !== currentStaff.current_role) {
@@ -142,14 +223,17 @@ export async function PATCH(
     if (phone && phone !== currentStaff.phone) {
       changes.phone = { from: currentStaff.phone, to: phone };
     }
-    if (department && department !== currentStaff.department) {
-      changes.department = { from: currentStaff.department, to: department };
+    if (effectiveDepartment && effectiveDepartment !== currentStaff.department) {
+      changes.department = { from: currentStaff.department, to: effectiveDepartment };
     }
-    if (position && position !== currentStaff.position) {
-      changes.position = { from: currentStaff.position, to: position };
+    if (effectivePosition && effectivePosition !== currentStaff.position) {
+      changes.position = { from: currentStaff.position, to: effectivePosition };
     }
-    if (jobClassification && jobClassification !== currentStaff.job_classification) {
-      changes.job_classification = { from: currentStaff.job_classification, to: jobClassification };
+    if (effectiveClassification && effectiveClassification !== currentStaff.job_classification) {
+      changes.job_classification = { from: currentStaff.job_classification, to: effectiveClassification };
+    }
+    if (effectiveScope && effectiveScope !== currentStaff.manager_scope) {
+      changes.manager_scope = { from: currentStaff.manager_scope, to: effectiveScope };
     }
     if (employmentStatus && employmentStatus !== currentStaff.employment_status) {
       changes.employment_status = {
@@ -171,7 +255,17 @@ export async function PATCH(
              manager_scope = CASE WHEN $9::text IS NULL THEN manager_scope ELSE $9::text END,
              updated_at = NOW()
          WHERE id = $8`,
-        [firstName || null, lastName || null, phone || null, department || null, position || null, jobClassification || null, employmentStatus || null, id, managerScope || null],
+        [
+          firstName || null,
+          lastName || null,
+          phone || null,
+          effectiveDepartment || null,
+          effectivePosition || null,
+          effectiveClassification || null,
+          employmentStatus || null,
+          id,
+          effectiveScope || null,
+        ],
       );
 
       if (role) {

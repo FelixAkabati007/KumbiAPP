@@ -375,69 +375,72 @@ export function EventDetailWorkspace({
 
   return (
     <main className="flex min-h-screen flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:min-h-16 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <Button
-            asChild
-            variant="outline"
-            size="icon"
-            className="shrink-0 rounded-full border-orange-200 hover:bg-orange-100 dark:border-orange-700 dark:hover:bg-orange-900/30"
-          >
-            <Link href="/events" aria-label="Back to events">
-              <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-            </Link>
-          </Button>
-          <LogoDisplay size="sm" />
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
-              Event Workspace · {event.client_name}
-            </p>
-            <h1 className="truncate text-lg font-bold tracking-tight sm:text-xl">
-              {event.name}
-            </h1>
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Button
+              asChild
+              variant="outline"
+              size="icon"
+              className="h-10 w-10 shrink-0 rounded-full border-orange-200 hover:bg-orange-100 dark:border-orange-700 dark:hover:bg-orange-900/30"
+            >
+              <Link href="/events" aria-label="Back to events">
+                <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+              </Link>
+            </Button>
+            <LogoDisplay size="sm" />
+            <div className="min-w-0">
+              <p className="hidden truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300 sm:block">
+                Event Workspace · {event.client_name}
+              </p>
+              <h1 className="truncate text-base font-bold tracking-tight sm:text-xl">
+                {event.name}
+              </h1>
+            </div>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={event.status === "cancelled" ? "destructive" : "secondary"}>
-            {labels[event.status] ?? event.status}
-          </Badge>
-          {canMutateEvents && event.status !== "cancelled" && event.status !== "completed" && (
+          <div className="workspace-navbar-actions">
+            <Badge variant={event.status === "cancelled" ? "destructive" : "secondary"}>
+              {labels[event.status] ?? event.status}
+            </Badge>
+            {canMutateEvents && event.status !== "cancelled" && event.status !== "completed" && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 border-destructive/40 text-destructive hover:bg-destructive/10"
+                onClick={() =>
+                  setCancelTarget({
+                    id: event.id,
+                    name: event.name,
+                    client_name: event.client_name,
+                    total_invoiced: workspaceData.paymentsSummary.invoiceTotal,
+                    total_paid: workspaceData.paymentsSummary.paidTotal,
+                  })
+                }
+              >
+                Cancel Event
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
-              className="border-destructive/40 text-destructive hover:bg-destructive/10"
-              onClick={() =>
-                setCancelTarget({
-                  id: event.id,
-                  name: event.name,
-                  client_name: event.client_name,
-                  total_invoiced: workspaceData.paymentsSummary.invoiceTotal,
-                  total_paid: workspaceData.paymentsSummary.paidTotal,
-                })
-              }
+              className="h-9"
+              onClick={() => void refreshWorkspace()}
+              disabled={refreshing}
+              aria-label="Refresh event workspace"
             >
-              Cancel Event
+              <RefreshCw
+                data-icon="inline-start"
+                className={refreshing ? "animate-spin" : undefined}
+              />
+              {refreshing ? "Refreshing" : "Refresh"}
             </Button>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void refreshWorkspace()}
-            disabled={refreshing}
-            aria-label="Refresh event workspace"
-          >
-            <RefreshCw
-              data-icon="inline-start"
-              className={refreshing ? "animate-spin" : undefined}
-            />
-            {refreshing ? "Refreshing" : "Refresh"}
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <a href={`/events/${event.id}/documents/${printDocType}`} target="_blank" rel="noreferrer">
-              <Printer data-icon="inline-start" />
-              Print {printDocType === "confirmation" ? "Confirmation" : printDocType === "invoice" ? "Invoice" : "Receipt"}
-            </a>
-          </Button>
+            <Button asChild variant="outline" size="sm" className="h-9">
+              <a href={`/events/${event.id}/documents/${printDocType}`} target="_blank" rel="noreferrer">
+                <Printer data-icon="inline-start" />
+                Print {printDocType === "confirmation" ? "Confirmation" : printDocType === "invoice" ? "Invoice" : "Receipt"}
+              </a>
+            </Button>
+          </div>
         </div>
       </header>
 

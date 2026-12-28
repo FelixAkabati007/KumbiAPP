@@ -1158,149 +1158,156 @@ function InventoryContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-[#fffbf5] dark:bg-[#121212] bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 relative z-0">
-      <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:min-h-16 sm:px-4 md:px-6">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <Link
-            href="/"
-            aria-label="Back to dashboard"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-orange-600 outline-none transition-colors hover:bg-orange-50 focus-visible:ring-2 focus-visible:ring-orange-500 dark:text-orange-400 dark:hover:bg-orange-950/40"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <LogoDisplay size="sm" />
-            <Package className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
-            <h1 className="min-w-0 truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg md:text-xl">
-              Inventory Management
-            </h1>
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Link
+              href="/"
+              aria-label="Back to dashboard"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-orange-600 outline-none transition-colors hover:bg-orange-50 focus-visible:ring-2 focus-visible:ring-orange-500 dark:text-orange-400 dark:hover:bg-orange-950/40"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+              <LogoDisplay size="sm" />
+              <Package className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+              <h1 className="min-w-0 truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg md:text-xl">
+                Inventory Management
+              </h1>
+            </div>
           </div>
-        </div>
-        <div className="flex min-w-0 flex-1 sm:flex-initial flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <PropertyClock compact />
-          {canAccessPageRoute(user?.role, "/menu") && (
-            <Button
-              asChild
-              variant="outline"
-              className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300"
-            >
-              <Link href="/menu">
-                <UtensilsCrossed className="mr-2 h-4 w-4" />
-                Menu Management
-              </Link>
-            </Button>
-          )}
-          {lowStockCount > 0 && (
-            <Badge
-              variant="destructive"
-              className="rounded-full animate-pulse bg-red-500 hover:bg-red-600 text-white"
-            >
-              <AlertTriangle className="mr-1 h-3 w-3" />
-              {lowStockCount} Low Stock
-            </Badge>
-          )}
-          {canPrintInventory && (
-            <Button
-              variant="outline"
-              onClick={handlePrintInventory}
-              disabled={isPrintingInventory}
-              className="rounded-2xl border-blue-200 dark:border-blue-700 hover:bg-blue-50 dark:hover:bg-blue-900/20 text-blue-700 dark:text-blue-300 disabled:opacity-50"
-              title="Print low-stock and recent restocked items to thermal printer"
-            >
-              {isPrintingInventory ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Printer className="mr-2 h-4 w-4" />
-              )}
-              {isPrintingInventory ? "Printing..." : "Print"}
-            </Button>
-          )}
-          {canReviewVariance && (
-            <>
+          <div className="workspace-navbar-actions">
+            <PropertyClock compact />
+            {canAccessPageRoute(user?.role, "/menu") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-2xl border-orange-200 px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
+              >
+                <Link href="/menu">
+                  <UtensilsCrossed className="mr-1.5 h-4 w-4 shrink-0" />
+                  <span>Menu Management</span>
+                </Link>
+              </Button>
+            )}
+            {lowStockCount > 0 && (
+              <Badge
+                variant="destructive"
+                className="h-8 rounded-full bg-red-500 px-2.5 text-white animate-pulse hover:bg-red-600"
+              >
+                <AlertTriangle className="mr-1 h-3.5 w-3.5 shrink-0" />
+                {lowStockCount} Low Stock
+              </Badge>
+            )}
+            {canPrintInventory && (
               <Button
                 variant="outline"
-                onClick={() => {
-                  setSelectedTopUp(null);
-                  setSelectedVariance(null);
-                  setTopUpDisapproveReason("");
-                  setReviewTab("topups");
-                  setTopUpFilterStatus(pendingTopUps.length > 0 ? "pending" : "all");
-                  setIsReviewDialogOpen(true);
-                  void loadPendingTopUps();
-                }}
-                className="relative rounded-2xl border-emerald-300 dark:border-emerald-700 bg-emerald-50/50 hover:bg-emerald-100/60 dark:bg-emerald-950/20 dark:hover:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 font-medium"
-                title="Review stock top-ups and view restock history"
+                size="sm"
+                onClick={handlePrintInventory}
+                disabled={isPrintingInventory}
+                className="h-9 rounded-2xl border-blue-200 px-2.5 text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-900/20 sm:px-3"
+                title="Print low-stock and recent restocked items to thermal printer"
               >
-                <PackagePlus className="mr-2 h-4 w-4" />
-                <span>Stock Top-Ups</span>
-                {pendingTopUps.length > 0 ? (
-                  <span
-                    aria-label={`${pendingTopUps.length} pending stock top-ups`}
-                    className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900 animate-pulse pointer-events-none"
-                  >
-                    {pendingTopUps.length}
-                  </span>
-                ) : allTopUps.length > 0 ? (
-                  <span
-                    aria-label={`${allTopUps.length} recent stock top-ups`}
-                    className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900 pointer-events-none"
-                  >
-                    {allTopUps.length}
-                  </span>
-                ) : null}
+                {isPrintingInventory ? (
+                  <Loader2 className="mr-1.5 h-4 w-4 shrink-0 animate-spin" />
+                ) : (
+                  <Printer className="mr-1.5 h-4 w-4 shrink-0" />
+                )}
+                <span>{isPrintingInventory ? "Printing..." : "Print"}</span>
               </Button>
+            )}
+            {canReviewVariance && (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedTopUp(null);
+                    setSelectedVariance(null);
+                    setTopUpDisapproveReason("");
+                    setReviewTab("topups");
+                    setTopUpFilterStatus(pendingTopUps.length > 0 ? "pending" : "all");
+                    setIsReviewDialogOpen(true);
+                    void loadPendingTopUps();
+                  }}
+                  className="h-9 rounded-2xl border-emerald-300 bg-emerald-50/50 px-2.5 font-medium text-emerald-800 hover:bg-emerald-100/60 dark:border-emerald-700 dark:bg-emerald-950/20 dark:text-emerald-200 dark:hover:bg-emerald-950/40 sm:px-3"
+                  title="Review stock top-ups and view restock history"
+                >
+                  <PackagePlus className="mr-1.5 h-4 w-4 shrink-0" />
+                  <span>Stock Top-Ups</span>
+                  {pendingTopUps.length > 0 ? (
+                    <span
+                      aria-label={`${pendingTopUps.length} pending stock top-ups`}
+                      className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white animate-pulse"
+                    >
+                      {pendingTopUps.length}
+                    </span>
+                  ) : allTopUps.length > 0 ? (
+                    <span
+                      aria-label={`${allTopUps.length} recent stock top-ups`}
+                      className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-bold text-white"
+                    >
+                      {allTopUps.length}
+                    </span>
+                  ) : null}
+                </Button>
 
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setSelectedVariance(null);
-                  setSelectedTopUp(null);
-                  setVarianceReviewNotes("");
-                  setReviewTab("variances");
-                  setVarianceFilterStatus(pendingVariances.length > 0 ? "pending" : "all");
-                  setIsReviewDialogOpen(true);
-                  void loadPendingVariances();
-                }}
-                className="relative rounded-2xl border-rose-300 dark:border-rose-700 bg-rose-50/50 hover:bg-rose-100/60 dark:bg-rose-950/20 dark:hover:bg-rose-950/40 text-rose-800 dark:text-rose-200 font-medium"
-                title="Review stock issues submitted by staff"
-              >
-                <AlertTriangle className="mr-2 h-4 w-4" />
-                <span>Stock Issues</span>
-                {pendingVariances.length > 0 ? (
-                  <span
-                    aria-label={`${pendingVariances.length} pending stock issues`}
-                    className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900 animate-pulse pointer-events-none"
-                  >
-                    {pendingVariances.length}
-                  </span>
-                ) : allVariances.length > 0 ? (
-                  <span
-                    aria-label={`${allVariances.length} recorded stock issues`}
-                    className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-700 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900 pointer-events-none"
-                  >
-                    {allVariances.length}
-                  </span>
-                ) : null}
-              </Button>
-            </>
-          )}
-          <Button
-            variant="outline"
-            onClick={handleExport}
-            className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300"
-          >
-            <Save className="mr-2 h-4 w-4" />
-            Export
-          </Button>
-          {canCreateInventory && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedVariance(null);
+                    setSelectedTopUp(null);
+                    setVarianceReviewNotes("");
+                    setReviewTab("variances");
+                    setVarianceFilterStatus(pendingVariances.length > 0 ? "pending" : "all");
+                    setIsReviewDialogOpen(true);
+                    void loadPendingVariances();
+                  }}
+                  className="h-9 rounded-2xl border-rose-300 bg-rose-50/50 px-2.5 font-medium text-rose-800 hover:bg-rose-100/60 dark:border-rose-700 dark:bg-rose-950/20 dark:text-rose-200 dark:hover:bg-rose-950/40 sm:px-3"
+                  title="Review stock issues submitted by staff"
+                >
+                  <AlertTriangle className="mr-1.5 h-4 w-4 shrink-0" />
+                  <span>Stock Issues</span>
+                  {pendingVariances.length > 0 ? (
+                    <span
+                      aria-label={`${pendingVariances.length} pending stock issues`}
+                      className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white animate-pulse"
+                    >
+                      {pendingVariances.length}
+                    </span>
+                  ) : allVariances.length > 0 ? (
+                    <span
+                      aria-label={`${allVariances.length} recorded stock issues`}
+                      className="ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-700 px-1.5 text-[11px] font-bold text-white"
+                    >
+                      {allVariances.length}
+                    </span>
+                  ) : null}
+                </Button>
+              </>
+            )}
             <Button
-              onClick={handleAddItem}
-              className="relative min-h-11 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-lg transition-colors hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              variant="outline"
+              size="sm"
+              onClick={handleExport}
+              className="h-9 rounded-2xl border-orange-200 px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
             >
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-gradient-to-r from-orange-400/20 via-amber-400/20 to-yellow-400/20 sm:block"></div>
-              <Plus className="mr-2 h-4 w-4 relative z-10" />
-              <span className="relative z-10">Add Item</span>
+              <Save className="mr-1.5 h-4 w-4 shrink-0" />
+              <span>Export</span>
             </Button>
-          )}
+            {canCreateInventory && (
+              <Button
+                size="sm"
+                onClick={handleAddItem}
+                className="relative h-9 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 px-3 text-white shadow-lg transition-colors hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              >
+                <Plus className="mr-1.5 h-4 w-4 shrink-0" />
+                <span>Add Item</span>
+              </Button>
+            )}
+          </div>
         </div>
       </header>
 
@@ -1706,27 +1713,27 @@ function InventoryContent() {
               </div>
 
               {/* Navigation Tabs */}
-              <div className="flex items-center gap-3 pt-3">
+              <div className="flex flex-wrap items-center gap-2 pt-3 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     setReviewTab("topups");
                     setSelectedTopUp(null);
                   }}
-                  className={`relative flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
                     reviewTab === "topups"
                       ? "bg-emerald-600 text-white shadow-sm"
                       : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
                   }`}
                 >
-                  <PackagePlus className="h-4 w-4" />
-                  <span>Stock Top-Ups & Restocks</span>
+                  <PackagePlus className="h-4 w-4 shrink-0" />
+                  <span>Stock Top-Ups &amp; Restocks</span>
                   {pendingTopUps.length > 0 ? (
-                    <span className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900 animate-pulse">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold text-white animate-pulse">
                       {pendingTopUps.length}
                     </span>
                   ) : allTopUps.length > 0 ? (
-                    <span className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-700 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-700 px-1.5 text-[11px] font-bold text-white">
                       {allTopUps.length}
                     </span>
                   ) : null}
@@ -1738,20 +1745,20 @@ function InventoryContent() {
                     setReviewTab("variances");
                     setSelectedVariance(null);
                   }}
-                  className={`relative flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
                     reviewTab === "variances"
                       ? "bg-rose-600 text-white shadow-sm"
                       : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
                   }`}
                 >
-                  <AlertTriangle className="h-4 w-4" />
-                  <span>Damages & Issue Reports</span>
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>Damages &amp; Issue Reports</span>
                   {pendingVariances.length > 0 ? (
-                    <span className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900 animate-pulse">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white animate-pulse">
                       {pendingVariances.length}
                     </span>
                   ) : allVariances.length > 0 ? (
-                    <span className="absolute -top-2.5 -right-2.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-700 px-1.5 text-[11px] font-bold text-white shadow-md ring-2 ring-white dark:ring-gray-900">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-700 px-1.5 text-[11px] font-bold text-white">
                       {allVariances.length}
                     </span>
                   ) : null}

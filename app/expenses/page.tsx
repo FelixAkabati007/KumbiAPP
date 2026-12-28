@@ -441,35 +441,37 @@ export default function ExpensesPage() {
   return (
     <RoleGuard section="finance">
       <main className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-        <header className="sticky top-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2.5 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-4 md:px-6">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <Button asChild variant="outline" size="icon" className="shrink-0 h-10 w-10 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80" aria-label="Back to dashboard">
-              <Link href="/"><ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" /></Link>
-            </Button>
-            <LogoDisplay size="sm" />
-            <div className="min-w-0">
-              <p className="hidden sm:block truncate text-xs font-medium text-primary">
-                Finance workspace {actingAuthority ? "· General Manager Acting Finance" : readOnlyOversight ? "· General Manager Oversight (Read-Only)" : ""}
-              </p>
-              <h1 className="truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">Operating expenses</h1>
+        <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+          <div className="workspace-navbar-inner">
+            <div className="workspace-navbar-brand">
+              <Button asChild variant="outline" size="icon" className="h-10 w-10 shrink-0 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80" aria-label="Back to dashboard">
+                <Link href="/"><ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" /></Link>
+              </Button>
+              <LogoDisplay size="sm" />
+              <div className="min-w-0">
+                <p className="hidden truncate text-xs font-medium text-primary sm:block">
+                  Finance workspace {actingAuthority ? "· General Manager Acting Finance" : readOnlyOversight ? "· General Manager Oversight (Read-Only)" : ""}
+                </p>
+                <h1 className="truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">Operating expenses</h1>
+              </div>
             </div>
-          </div>
-          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
-            {canOpenOperations ? (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/operations"><Wrench data-icon="inline-start" /> Operations</Link>
+            <div className="workspace-navbar-actions">
+              {canOpenOperations ? (
+                <Button asChild variant="outline" size="sm" className="h-9 rounded-xl">
+                  <Link href="/operations"><Wrench data-icon="inline-start" /> Operations</Link>
+                </Button>
+              ) : (
+                <Button asChild variant="outline" size="sm" className="h-9 rounded-xl">
+                  <Link href="/finance">Finance Desk</Link>
+                </Button>
+              )}
+              <Button variant="outline" size="sm" className="h-9 rounded-xl" onClick={() => void load()} disabled={loading}>
+                <RefreshCw data-icon="inline-start" /> Refresh
               </Button>
-            ) : (
-              <Button asChild variant="outline" size="sm">
-                <Link href="/finance">Finance Desk</Link>
+              <Button size="sm" className="h-9 rounded-xl" onClick={() => setFormOpen((open) => !open)} disabled={readOnlyOversight}>
+                <Plus data-icon="inline-start" /> New expense
               </Button>
-            )}
-            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-              <RefreshCw data-icon="inline-start" /> Refresh
-            </Button>
-            <Button size="sm" onClick={() => setFormOpen((open) => !open)} disabled={readOnlyOversight}>
-              <Plus data-icon="inline-start" /> New expense
-            </Button>
+            </div>
           </div>
         </header>
 

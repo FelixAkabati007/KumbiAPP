@@ -625,45 +625,50 @@ function MenuContent() {
   return (
     <div className="flex h-dvh max-h-dvh w-full flex-col overflow-hidden bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
       {/* Header */}
-      <header className="sticky top-0 shrink-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b bg-white/90 px-3 py-2 backdrop-blur-md dark:bg-gray-900/90 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => router.push("/")}
-            className="h-10 w-10 shrink-0 p-0 rounded-xl"
-            aria-label="Back to dashboard"
-          >
-            <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
-          </Button>
-          <LogoDisplay size="sm" />
-          <UtensilsCrossed className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
-          <h1 className="min-w-0 truncate text-base sm:text-lg md:text-xl font-semibold text-gray-800 dark:text-gray-200">
-            Menu Management
-          </h1>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <PropertyClock compact />
-          {canAccessPageRoute(user?.role, "/inventory") && (
+      <header className="workspace-navbar shrink-0 border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
             <Button
-              asChild
-              variant="outline"
-              className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300"
+              variant="ghost"
+              size="sm"
+              onClick={() => router.push("/")}
+              className="h-10 w-10 shrink-0 rounded-xl p-0"
+              aria-label="Back to dashboard"
             >
-              <Link href="/inventory">
-                <Package className="mr-2 h-4 w-4" />
-                Inventory Management
-              </Link>
+              <ArrowLeft className="h-5 w-5 text-orange-600 dark:text-orange-400" />
             </Button>
-          )}
-          {canManageMenu && <Button
-            onClick={handleAddItem}
-            className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg relative overflow-hidden flex items-center gap-2"
-          >
-            <div className="absolute inset-0 bg-gradient-to-r from-orange-400/20 via-amber-400/20 to-yellow-400/20 animate-pulse"></div>
-            <Plus className="h-4 w-4 relative z-10" />
-            <span className="relative z-10">Add Menu Item</span>
-          </Button>}
+            <LogoDisplay size="sm" />
+            <UtensilsCrossed className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+            <h1 className="min-w-0 truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg md:text-xl">
+              Menu Management
+            </h1>
+          </div>
+          <div className="workspace-navbar-actions">
+            <PropertyClock compact />
+            {canAccessPageRoute(user?.role, "/inventory") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-2xl border-orange-200 px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
+              >
+                <Link href="/inventory">
+                  <Package className="mr-1.5 h-4 w-4 shrink-0" />
+                  <span>Inventory</span>
+                </Link>
+              </Button>
+            )}
+            {canManageMenu && (
+              <Button
+                size="sm"
+                onClick={handleAddItem}
+                className="relative flex h-9 items-center gap-1.5 overflow-hidden rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 px-3 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 sm:px-4"
+              >
+                <Plus className="h-4 w-4 shrink-0" />
+                <span>Add Menu Item</span>
+              </Button>
+            )}
+          </div>
         </div>
       </header>
 

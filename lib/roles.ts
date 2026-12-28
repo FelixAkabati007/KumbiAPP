@@ -92,7 +92,18 @@ export type StaffClassification =
   | "accountsFinance"
   | "other";
 
-export const staffClassificationOptions: { value: StaffClassification; label: string; department: "Hotel" | "Restaurant" | "Operations"; description: string }[] = [
+export const STAFF_DEPARTMENTS = [
+  "Administration",
+  "Management",
+  "Hotel",
+  "Restaurant",
+  "Finance",
+  "Operations",
+] as const;
+
+export type StaffDepartment = (typeof STAFF_DEPARTMENTS)[number];
+
+export const staffClassificationOptions: { value: StaffClassification; label: string; department: StaffDepartment; description: string }[] = [
   { value: "reception", label: "Reception", department: "Hotel", description: "Hotel guest reception, reservations, check-in, and check-out." },
   { value: "restaurantPos", label: "Restaurant Front Desk / POS", department: "Restaurant", description: "Restaurant POS, order entry, cashier, and payment handling." },
   { value: "waiterWaitress", label: "Waiter/Waitress", department: "Restaurant", description: "Serve food, manage tables, and update served orders." },
@@ -101,8 +112,8 @@ export const staffClassificationOptions: { value: StaffClassification; label: st
   { value: "security", label: "Security", department: "Operations", description: "Security and site coverage." },
   { value: "labour", label: "Labourer", department: "Operations", description: "General labour and operational support." },
   { value: "operations", label: "Operations", department: "Operations", description: "Cross-department operational coordination." },
-  { value: "accountsFinance", label: "Accounts/Finance", department: "Operations", description: "Payments, accounting, payroll, and statutory reporting." },
-  { value: "other", label: "Other", department: "Operations", description: "A configurable operational classification." },
+  { value: "accountsFinance", label: "Accounts/Finance", department: "Finance", description: "Payments, accounting, payroll, and statutory reporting." },
+  { value: "other", label: "Other", department: "Administration", description: "Administrative, IT, or configurable staff classification." },
 ];
 
 const classificationLabels: Record<StaffClassification, string> = {
@@ -122,13 +133,13 @@ export function normalizeStaffClassification(value?: string | null): StaffClassi
   const normalized = value?.trim().toLowerCase().replace(/[\s/-]+/g, "_");
   if (["reception", "frontdesk", "front_desk"].includes(normalized ?? "")) return "reception";
   if (["restaurantpos", "restaurant_pos", "restaurant_front_desk", "pos", "cashier"].includes(normalized ?? "")) return "restaurantPos";
-  if (["waiter", "waitress", "waiter_waitress", "server"].includes(normalized ?? "")) return "waiterWaitress";
+  if (["waiterwaitress", "waiter", "waitress", "waiter_waitress", "server"].includes(normalized ?? "")) return "waiterWaitress";
   if (normalized === "chef" || normalized === "kitchen") return "chef";
   if (normalized === "housekeeping") return "housekeeping";
   if (normalized === "security") return "security";
   if (normalized === "labour" || normalized === "labor" || normalized === "labourer") return "labour";
-  if (normalized === "operations" || normalized === "operations_manager") return "operations";
-  if (["accounts_finance", "accounts", "finance"].includes(normalized ?? "")) return "accountsFinance";
+  if (normalized === "operations" || normalized === "operations_manager" || normalized === "management") return "operations";
+  if (["accountsfinance", "accounts_finance", "accounts", "finance"].includes(normalized ?? "")) return "accountsFinance";
   return "other";
 }
 
@@ -136,10 +147,12 @@ export function getStaffClassificationLabel(value?: string | null): string {
   return classificationLabels[normalizeStaffClassification(value)];
 }
 
-export function getClassificationDepartment(value?: string | null): "Hotel" | "Restaurant" | "Operations" {
+export function getClassificationDepartment(value?: string | null): StaffDepartment {
   const classification = normalizeStaffClassification(value);
   if (classification === "reception" || classification === "housekeeping") return "Hotel";
   if (classification === "restaurantPos" || classification === "waiterWaitress" || classification === "chef") return "Restaurant";
+  if (classification === "accountsFinance") return "Finance";
+  if (classification === "other") return "Administration";
   return "Operations";
 }
 
@@ -209,6 +222,126 @@ export const classificationRoleHints: Record<StaffClassification, UserRole[]> = 
   accountsFinance: ["finance", "manager", "admin"],
   other: ["staff", "manager", "admin"],
 };
+
+export const roleStaffProfileDefaults: Record<
+  UserRole,
+  {
+    department: StaffDepartment;
+    position: string;
+    jobClassification: StaffClassification;
+    operationalScope: OperationalScope;
+    allowedClassifications: StaffClassification[];
+  }
+> = {
+  admin: {
+    department: "Administration",
+    position: "System Administrator",
+    jobClassification: "other",
+    operationalScope: "general",
+    allowedClassifications: ["other", "operations"],
+  },
+  manager: {
+    department: "Management",
+    position: "General Manager",
+    jobClassification: "operations",
+    operationalScope: "general",
+    allowedClassifications: ["operations", "other"],
+  },
+  hotelManager: {
+    department: "Hotel",
+    position: "Hotel Manager",
+    jobClassification: "reception",
+    operationalScope: "hotel",
+    allowedClassifications: ["reception", "housekeeping", "operations"],
+  },
+  restaurantManager: {
+    department: "Restaurant",
+    position: "Restaurant Manager",
+    jobClassification: "restaurantPos",
+    operationalScope: "restaurant",
+    allowedClassifications: ["restaurantPos", "waiterWaitress", "chef", "operations"],
+  },
+  operationsManager: {
+    department: "Operations",
+    position: "Operations Manager",
+    jobClassification: "operations",
+    operationalScope: "operations",
+    allowedClassifications: ["operations", "security", "labour", "other"],
+  },
+  finance: {
+    department: "Finance",
+    position: "Finance Officer",
+    jobClassification: "accountsFinance",
+    operationalScope: "general",
+    allowedClassifications: ["accountsFinance"],
+  },
+  staff: {
+    department: "Restaurant",
+    position: "Staff",
+    jobClassification: "other",
+    operationalScope: "staff",
+    allowedClassifications: ["other", "labour", "security", "waiterWaitress", "reception", "restaurantPos", "housekeeping", "chef"],
+  },
+  kitchen: {
+    department: "Restaurant",
+    position: "Chef",
+    jobClassification: "chef",
+    operationalScope: "restaurant",
+    allowedClassifications: ["chef"],
+  },
+  frontDesk: {
+    department: "Hotel",
+    position: "Receptionist",
+    jobClassification: "reception",
+    operationalScope: "hotel",
+    allowedClassifications: ["reception"],
+  },
+  restaurantFrontDesk: {
+    department: "Restaurant",
+    position: "Restaurant Front Desk / POS",
+    jobClassification: "restaurantPos",
+    operationalScope: "restaurant",
+    allowedClassifications: ["restaurantPos"],
+  },
+  waiterWaitress: {
+    department: "Restaurant",
+    position: "Waiter/Waitress",
+    jobClassification: "waiterWaitress",
+    operationalScope: "restaurant",
+    allowedClassifications: ["waiterWaitress"],
+  },
+  housekeeping: {
+    department: "Hotel",
+    position: "Housekeeping",
+    jobClassification: "housekeeping",
+    operationalScope: "hotel",
+    allowedClassifications: ["housekeeping"],
+  },
+};
+
+export function isStaffProfileAlignedWithRole({
+  role,
+  department,
+  classification,
+  scope,
+}: {
+  role: string;
+  department?: string | null;
+  classification?: string | null;
+  scope?: string | null;
+}): boolean {
+  if (!isUserRole(role)) return false;
+  const defaults = roleStaffProfileDefaults[role];
+  const normalizedClass = normalizeStaffClassification(classification);
+  const deptNorm = String(department ?? "").trim().toLowerCase();
+  const expectedDeptNorm = defaults.department.toLowerCase();
+  const deptMatches =
+    deptNorm === expectedDeptNorm ||
+    (role === "admin" && (deptNorm === "administration" || deptNorm === "it" || deptNorm === "operations"));
+  const classMatches = defaults.allowedClassifications.includes(normalizedClass);
+  const scopeMatches = !scope || roleOperationalScopes[role].includes(scope as OperationalScope);
+  return deptMatches && classMatches && scopeMatches;
+}
 
 export function getRoleAccessSummary(role: UserRole | string) {
   if (!isUserRole(role)) return null;

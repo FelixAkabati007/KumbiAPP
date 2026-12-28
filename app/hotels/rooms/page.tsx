@@ -275,88 +275,91 @@ function RoomsPage() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-30 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-          <Button
-            onClick={() => router.back()}
-            variant="outline"
-            size="icon"
-            aria-label="Back to dashboard"
-            className="shrink-0 h-10 w-10 rounded-full border-orange-200 dark:border-orange-700 hover:bg-orange-100 dark:hover:bg-orange-900/30"
-          >
-            <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-          </Button>
-          <LogoDisplay size="sm" />
-          <div className="min-w-0">
-            <p className="hidden sm:block truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300">
-              Hotel Inventory &amp; Rates
-            </p>
-            <h2 className="truncate text-base sm:text-xl md:text-2xl font-bold tracking-tight">Rooms</h2>
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Button
+              onClick={() => router.back()}
+              variant="outline"
+              size="icon"
+              aria-label="Back to dashboard"
+              className="h-10 w-10 shrink-0 rounded-full border-orange-200 hover:bg-orange-100 dark:border-orange-700 dark:hover:bg-orange-900/30"
+            >
+              <ArrowLeft className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+            </Button>
+            <LogoDisplay size="sm" />
+            <div className="min-w-0">
+              <p className="hidden truncate text-[11px] font-semibold uppercase tracking-[0.14em] text-orange-700 dark:text-orange-300 sm:block">
+                Hotel Inventory &amp; Rates
+              </p>
+              <h2 className="truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">Rooms</h2>
+            </div>
           </div>
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <PropertyClock compact />
-          {canAccessReservations && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => router.push("/hotels/reservations")}
-              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
-            >
-              <CalendarCheck2 className="mr-1.5 h-4 w-4" />
-              Reservations
-            </Button>
-          )}
-          {canAccessCheckIn && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => router.push("/hotels/check-in")}
-              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
-            >
-              <DoorOpen className="mr-1.5 h-4 w-4" />
-              Check-In / Out
-            </Button>
-          )}
-          {canAccessHousekeeping && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => router.push("/hotels/housekeeping")}
-              className="rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
-            >
-              <SprayCan className="mr-1.5 h-4 w-4" />
-              Housekeeping
-            </Button>
-          )}
-          <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
-          {canManageRoomCatalogue && (
-            <Button
-              onClick={() => {
-                setEditingRoom(null);
-                setFormData({
-                  roomNumber: "",
-                  roomTypeId: roomTypes[0]?.id || "",
-                  floor: 1,
-                  building: "Main",
-                  notes: "",
-                  price: roomTypes[0]?.base_price?.toString() || "",
-                  status: "available",
-                  images: [],
-                });
-                setPreviewImages([]);
-                setImageInput("");
-                setShowAddDialog(true);
-              }}
-              className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-lg"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Add Room
-            </Button>
-          )}
+          <div className="workspace-navbar-actions">
+            <PropertyClock compact />
+            {canAccessReservations && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => router.push("/hotels/reservations")}
+                className="h-9 rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+              >
+                <CalendarCheck2 className="mr-1.5 h-4 w-4" />
+                Reservations
+              </Button>
+            )}
+            {canAccessCheckIn && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => router.push("/hotels/check-in")}
+                className="h-9 rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+              >
+                <DoorOpen className="mr-1.5 h-4 w-4" />
+                Check-In / Out
+              </Button>
+            )}
+            {canAccessHousekeeping && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => router.push("/hotels/housekeeping")}
+                className="h-9 rounded-full border-orange-200 bg-white/80 text-orange-800 hover:bg-orange-100 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200"
+              >
+                <SprayCan className="mr-1.5 h-4 w-4" />
+                Housekeeping
+              </Button>
+            )}
+            <LiveSyncToolbar connected={liveSync.connected} refreshing={liveSync.refreshing} onRefresh={() => void liveSync.refresh()} />
+            {canManageRoomCatalogue && (
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingRoom(null);
+                  setFormData({
+                    roomNumber: "",
+                    roomTypeId: roomTypes[0]?.id || "",
+                    floor: 1,
+                    building: "Main",
+                    notes: "",
+                    price: roomTypes[0]?.base_price?.toString() || "",
+                    status: "available",
+                    images: [],
+                  });
+                  setPreviewImages([]);
+                  setImageInput("");
+                  setShowAddDialog(true);
+                }}
+                className="h-9 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Add Room
+              </Button>
+            )}
+          </div>
         </div>
       </header>
 

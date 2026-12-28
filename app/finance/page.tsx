@@ -438,39 +438,81 @@ export default function FinancePage() {
   return (
     <RoleGuard section="finance">
       <main className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-        <header className="sticky top-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 sm:gap-3 border-b border-orange-200 bg-white/90 px-3 py-2.5 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/90 sm:px-4 md:px-6">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <Button
-              asChild
-              variant="outline"
-              size="icon"
-              className="shrink-0 h-10 w-10 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"
-              aria-label="Back to dashboard"
-            >
-              <Link href="/">
-                <ArrowLeft
-                  className="h-4 w-4 text-orange-600 dark:text-orange-400"
+        <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+          <div className="workspace-navbar-inner">
+            <div className="workspace-navbar-brand">
+              <Button
+                asChild
+                variant="outline"
+                size="icon"
+                className="h-10 w-10 shrink-0 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"
+                aria-label="Back to dashboard"
+              >
+                <Link href="/">
+                  <ArrowLeft
+                    className="h-4 w-4 text-orange-600 dark:text-orange-400"
+                    aria-hidden="true"
+                  />
+                </Link>
+              </Button>
+              <LogoDisplay size="sm" />
+              <div className="min-w-0">
+                <p className="hidden truncate text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400 sm:block">
+                  Finance workspace
+                </p>
+                <h1 className="truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">
+                  Reconciliation and cash flow
+                </h1>
+              </div>
+            </div>
+            <div className="workspace-navbar-actions">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleRefreshAll}
+                disabled={loading || pnlLoading}
+                aria-label="Refresh finance transactions"
+                className="h-9 rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
+                title={
+                  lastSyncedAt
+                    ? `Last synced at ${lastSyncedAt.toLocaleTimeString()}`
+                    : "Refresh finance data"
+                }
+              >
+                <RefreshCw
+                  className={`mr-1.5 h-4 w-4 text-orange-600 dark:text-orange-400 ${loading || pnlLoading ? "animate-spin" : ""}`}
                   aria-hidden="true"
                 />
-              </Link>
-            </Button>
-            <LogoDisplay size="sm" />
-            <div className="min-w-0">
-              <p className="hidden sm:block truncate text-xs font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
-                Finance workspace
-              </p>
-              <h1 className="truncate text-base font-bold tracking-tight sm:text-xl md:text-2xl">
-                Reconciliation and cash flow
-              </h1>
+                Refresh
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
+              >
+                <Link href="/expenses">Operating expenses</Link>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => exportTransactionsToExcel(filteredTransactions)}
+                disabled={filteredTransactions.length === 0}
+                className="h-9 rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              >
+                <Download className="mr-1.5 h-4 w-4" aria-hidden="true" /> Export Excel
+              </Button>
             </div>
           </div>
-          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+        </header>
+
+        <div className="workspace-page-container flex w-full flex-col gap-5 p-3 sm:p-4 lg:p-8">
+          <div className="responsive-toolbar rounded-2xl border border-orange-200/80 bg-white/80 p-3 shadow-sm dark:border-orange-700 dark:bg-gray-800/75" aria-label="Finance ledger filters">
             <Select
               value={datePreset}
               onValueChange={(value) => setDatePreset(value as DatePreset)}
             >
               <SelectTrigger
-                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[140px]"
+                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[155px]"
                 aria-label="Reporting period"
               >
                 <SelectValue placeholder="All time" />
@@ -490,20 +532,20 @@ export default function FinancePage() {
                   value={customStartDate}
                   onChange={(e) => setCustomStartDate(e.target.value)}
                   aria-label="Report start date"
-                  className="h-10 rounded-xl border border-orange-200 bg-white/85 px-2.5 text-sm dark:border-orange-700 dark:bg-gray-800/85"
+                  className="h-10 w-full rounded-xl border border-orange-200 bg-white/85 px-2.5 text-sm dark:border-orange-700 dark:bg-gray-800/85 sm:w-auto"
                 />
                 <input
                   type="date"
                   value={customEndDate}
                   onChange={(e) => setCustomEndDate(e.target.value)}
                   aria-label="Report end date"
-                  className="h-10 rounded-xl border border-orange-200 bg-white/85 px-2.5 text-sm dark:border-orange-700 dark:bg-gray-800/85"
+                  className="h-10 w-full rounded-xl border border-orange-200 bg-white/85 px-2.5 text-sm dark:border-orange-700 dark:bg-gray-800/85 sm:w-auto"
                 />
               </>
             )}
             <Select value={source} onValueChange={setSource}>
               <SelectTrigger
-                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[150px]"
+                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[165px]"
                 aria-label="Transaction source"
               >
                 <SelectValue placeholder="All sources" />
@@ -521,7 +563,7 @@ export default function FinancePage() {
             </Select>
             <Select value={department} onValueChange={setDepartment}>
               <SelectTrigger
-                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[165px]"
+                className="w-full rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80 sm:w-[180px]"
                 aria-label="Profit and loss department"
               >
                 <SelectValue placeholder="All departments" />
@@ -536,43 +578,7 @@ export default function FinancePage() {
                 <SelectItem value="shared">Shared / Corporate</SelectItem>
               </SelectContent>
             </Select>
-            <Button
-              variant="outline"
-              onClick={handleRefreshAll}
-              disabled={loading || pnlLoading}
-              aria-label="Refresh finance transactions"
-              className="rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
-              title={
-                lastSyncedAt
-                  ? `Last synced at ${lastSyncedAt.toLocaleTimeString()}`
-                  : "Refresh finance data"
-              }
-            >
-              <RefreshCw
-                className={`mr-2 h-4 w-4 text-orange-600 dark:text-orange-400 ${loading || pnlLoading ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              Refresh
-            </Button>
-            <Button
-              asChild
-              variant="outline"
-              className="rounded-xl border-orange-200 bg-white/80 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/80 dark:hover:bg-orange-950/30"
-            >
-              <Link href="/expenses">Operating expenses</Link>
-            </Button>
-            <Button
-              onClick={() => exportTransactionsToExcel(filteredTransactions)}
-              disabled={filteredTransactions.length === 0}
-              className="rounded-xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-sm hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
-            >
-              <Download className="mr-2 h-4 w-4" aria-hidden="true" /> Export
-              Excel
-            </Button>
           </div>
-        </header>
-
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 p-3 sm:p-4 lg:p-8">
           {/* Compact quick-links strip so Profit and loss by business area stays immediately above the fold */}
           <section
             aria-labelledby="finance-areas-heading"

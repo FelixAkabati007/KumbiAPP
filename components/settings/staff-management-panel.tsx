@@ -48,7 +48,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
-import { getRoleAccessSummary, operationalScopeOptions, roleOptions, staffClassificationOptions, validateStaffAccessProfile } from "@/lib/roles";
+import {
+  STAFF_DEPARTMENTS,
+  getRoleAccessSummary,
+  isStaffProfileAlignedWithRole,
+  normalizeStaffClassification,
+  operationalScopeOptions,
+  roleOptions,
+  roleStaffProfileDefaults,
+  staffClassificationOptions,
+  validateStaffAccessProfile,
+} from "@/lib/roles";
 import type { StaffClassification, UserRole } from "@/lib/roles";
 import {
   Loader2,
@@ -119,18 +129,52 @@ function roleLabel(role: string) {
   return ROLE_OPTIONS.find((r) => r.value === role)?.label || role;
 }
 
+const DEFAULT_STAFF_PROFILE = roleStaffProfileDefaults.staff;
+const GENERIC_POSITION_TITLES = new Set([
+  ...Object.values(roleStaffProfileDefaults).map((d) => d.position.toLowerCase()),
+  ...staffClassificationOptions.map((c) => c.label.toLowerCase()),
+  "management",
+  "staff",
+  "",
+]);
+
+function syncFormWithRole<T extends { role: UserRole; department: string; position: string; jobClassification: StaffClassification; operationalScope: "hotel" | "restaurant" | "general" | "events" | "staff" | "operations" }>(
+  form: T,
+  nextRole: UserRole
+): T {
+  const defaults = roleStaffProfileDefaults[nextRole] ?? roleStaffProfileDefaults.staff;
+  const keepCustomPosition =
+    form.position.trim().length > 0 && !GENERIC_POSITION_TITLES.has(form.position.trim().toLowerCase());
+  return {
+    ...form,
+    role: nextRole,
+    department: defaults.department,
+    position: keepCustomPosition ? form.position : defaults.position,
+    jobClassification: defaults.jobClassification,
+    operationalScope: defaults.operationalScope,
+  };
+}
+
+function getDepartmentSelectOptions(currentDepartment: string): string[] {
+  const trimmed = currentDepartment.trim();
+  if (!trimmed || (STAFF_DEPARTMENTS as readonly string[]).includes(trimmed)) {
+    return [...STAFF_DEPARTMENTS];
+  }
+  return [trimmed, ...STAFF_DEPARTMENTS];
+}
+
 const emptyCreateForm = {
   firstName: "",
   lastName: "",
   businessEmail: "",
   phone: "",
-  department: "",
-  position: "",
-  jobClassification: "reception" as StaffClassification,
+  department: DEFAULT_STAFF_PROFILE.department as string,
+  position: DEFAULT_STAFF_PROFILE.position,
+  jobClassification: DEFAULT_STAFF_PROFILE.jobClassification as StaffClassification,
   hireDate: "",
   password: "",
   role: "staff" as StaffRole,
-  operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "staff" | "operations",
+  operationalScope: DEFAULT_STAFF_PROFILE.operationalScope as "hotel" | "restaurant" | "general" | "events" | "staff" | "operations",
 };
 
 export function StaffManagementPanel({ currentRole }: { currentRole: string }) {
@@ -343,17 +387,19 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
 
   const openEditDialog = (member: StaffMember) => {
     setEditingStaff(member);
+    const memberRole = (member.role || "staff") as UserRole;
+    const roleDefaults = roleStaffProfileDefaults[memberRole] ?? roleStaffProfileDefaults.staff;
     setEditForm({
       firstName: member.first_name || "",
       lastName: member.last_name || "",
       phone: member.phone || "",
-      department: member.department || "",
-      position: member.position || "",
-      jobClassification: (member.job_classification || "other") as StaffClassification,
+      department: member.department || roleDefaults.department,
+      position: member.position || roleDefaults.position,
+      jobClassification: normalizeStaffClassification(member.job_classification),
       employmentStatus: member.employment_status || "active",
-      role: member.role || "staff",
-  operationalScope: (member.manager_scope || "general") as "hotel" | "restaurant" | "general" | "events" | "staff" | "operations",
-  });
+      role: memberRole,
+      operationalScope: (member.manager_scope || roleDefaults.operationalScope) as "hotel" | "restaurant" | "general" | "events" | "staff" | "operations",
+    });
   };
 
   const handleUpdateStaff = async () => {
@@ -547,16 +593,26 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="staff-department">Department</Label>
-                    <Input
-                      id="staff-department"
+                    <Select
                       value={createForm.department}
-                      onChange={(e) =>
+                      onValueChange={(value) =>
                         setCreateForm((f) => ({
                           ...f,
-                          department: e.target.value,
+                          department: value,
                         }))
                       }
-                    />
+                    >
+                      <SelectTrigger id="staff-department">
+                        <SelectValue placeholder="Select department" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {getDepartmentSelectOptions(createForm.department).map((dept) => (
+                          <SelectItem key={dept} value={dept}>
+                            {dept}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="staff-position">Position</Label>
@@ -574,16 +630,13 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                 </div>
 
                 <div className="space-y-1.5">
-                  <div className="space-y-1"><Label htmlFor="staff-classification">Job classification</Label><p className="text-xs text-muted-foreground">Your day-to-day function. This guides defaults; access is controlled by the access role.</p></div>
+                  <div className="space-y-1"><Label htmlFor="staff-classification">Job classification</Label><p className="text-xs text-muted-foreground">Synchronized automatically with the selected access role; access is controlled by the access role.</p></div>
                   <Select
                     value={createForm.jobClassification}
                     onValueChange={(value) => {
-                      const option = staffClassificationOptions.find((item) => item.value === value);
                       setCreateForm((f) => ({
                         ...f,
                         jobClassification: value as StaffClassification,
-                        department: option?.department ?? f.department,
-                        position: option?.label ?? f.position,
                       }));
                     }}
                   >
@@ -633,10 +686,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                   <Select
                     value={createForm.role}
                     onValueChange={(value) =>
-                      setCreateForm((f) => ({
-                        ...f,
-                        role: value as StaffRole,
-                      }))
+                      setCreateForm((f) => syncFormWithRole(f, value as StaffRole))
                     }
                   >
                     <SelectTrigger id="staff-role">
@@ -759,8 +809,22 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                       </Badge>
                     </TableCell>
                     <TableCell className="text-sm">
-  <div>{member.department}</div>
-  <div className="text-xs text-muted-foreground">{staffClassificationOptions.find((option) => option.value === member.job_classification)?.label || member.job_classification || member.position || "Other"}</div>
+  <div className="flex flex-wrap items-center gap-1.5">
+    <span>{member.department}</span>
+    {!isStaffProfileAlignedWithRole({
+      role: member.role,
+      department: member.department,
+      classification: member.job_classification,
+      scope: member.manager_scope,
+    }) ? (
+      <Badge variant="outline" className="border-amber-300 bg-amber-50 text-[10px] text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+        Role mismatch
+      </Badge>
+    ) : null}
+  </div>
+  <div className="text-xs text-muted-foreground">
+    {staffClassificationOptions.find((option) => option.value === normalizeStaffClassification(member.job_classification))?.label || member.position || "Other"}
+  </div>
                     </TableCell>
                     <TableCell>
                       <Badge
@@ -839,15 +903,26 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div className="space-y-1.5">
                                   <Label>Department</Label>
-                                  <Input
+                                  <Select
                                     value={editForm.department}
-                                    onChange={(e) =>
+                                    onValueChange={(value) =>
                                       setEditForm((f) => ({
                                         ...f,
-                                        department: e.target.value,
+                                        department: value,
                                       }))
                                     }
-                                  />
+                                  >
+                                    <SelectTrigger>
+                                      <SelectValue placeholder="Select department" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {getDepartmentSelectOptions(editForm.department).map((dept) => (
+                                        <SelectItem key={dept} value={dept}>
+                                          {dept}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
                                 </div>
                                 <div className="space-y-1.5">
                                   <Label>Position</Label>
@@ -862,6 +937,58 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                                   />
                                 </div>
                               </div>
+
+                              <div className="space-y-1.5">
+                                <Label>Job classification</Label>
+                                <Select
+                                  value={editForm.jobClassification}
+                                  onValueChange={(value) =>
+                                    setEditForm((f) => ({
+                                      ...f,
+                                      jobClassification: value as StaffClassification,
+                                    }))
+                                  }
+                                >
+                                  <SelectTrigger>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {staffClassificationOptions.map((option) => (
+                                      <SelectItem key={option.value} value={option.value}>
+                                        <div className="flex flex-col gap-0.5">
+                                          <span>{option.label}</span>
+                                          <span className="text-xs text-muted-foreground">{option.department} · {option.description}</span>
+                                        </div>
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+
+                              {!isStaffProfileAlignedWithRole({
+                                role: editForm.role,
+                                department: editForm.department,
+                                classification: editForm.jobClassification,
+                                scope: editForm.operationalScope,
+                              }) ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50/80 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+                                  <span>Department, job classification, or scope differs from the selected role defaults.</span>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs"
+                                    onClick={() =>
+                                      setEditForm((f) => ({
+                                        ...f,
+                                        ...roleStaffProfileDefaults[f.role],
+                                      }))
+                                    }
+                                  >
+                                    Align to role
+                                  </Button>
+                                </div>
+                              ) : null}
 
                               <div className="space-y-1.5">
                                 <Label>Phone</Label>
@@ -882,10 +1009,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                                   <Select
                                     value={editForm.role}
                                     onValueChange={(value) =>
-                                      setEditForm((f) => ({
-                                        ...f,
-                                        role: value as StaffRole,
-                                      }))
+                                      setEditForm((f) => syncFormWithRole(f, value as StaffRole))
                                     }
                                   >
                                     <SelectTrigger>

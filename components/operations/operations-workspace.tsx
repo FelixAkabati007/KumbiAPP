@@ -764,34 +764,39 @@ export function OperationsWorkspace() {
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 border-b border-orange-200 bg-white/80 px-3 py-3 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/80 sm:px-4 md:px-6">
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Button asChild variant="outline" size="sm" className="rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80">
-            <Link href="/"><ArrowLeft data-icon="inline-start" />Back to Dashboard</Link>
-          </Button>
-          <LogoDisplay size="sm" />
-          <div className="flex items-center gap-2">
-            <Wrench className="h-5 w-5 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-            <span className="text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">Technical Operations</span>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <PropertyClock compact />
-          {canViewFinanceLink && (
-            <Button asChild variant="outline" size="sm" className="rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80">
-              <Link href="/expenses"><CircleDollarSign className="mr-1.5 h-4 w-4 text-orange-600" />Repair Expenses</Link>
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Button asChild variant="outline" size="sm" className="h-9 shrink-0 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80">
+              <Link href="/" aria-label="Back to dashboard">
+                <ArrowLeft data-icon="inline-start" />
+                <span className="hidden sm:inline">Back to Dashboard</span>
+              </Link>
             </Button>
-          )}
-          <Button asChild variant="outline" size="sm" className="rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"><Link href="/announcements">Announcements</Link></Button>
-          <Badge variant="outline" className="w-fit">
-            {meta?.actingAsOperationsManager
-              ? "GM Acting Operations Manager"
-              : meta?.hasActiveOperationsManager
-                ? "Operations Manager Active"
-                : "Reports to General Manager"}
-          </Badge>
-          <Button onClick={() => setShowNewTicketDialog(true)} size="sm" className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600 text-white shadow-md font-semibold"><Plus className="mr-1.5 h-4 w-4" />New Ticket</Button>
-          <Select value={status} onValueChange={setStatus}><SelectTrigger className="h-9 w-36 sm:w-44"><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="open">Open</SelectItem><SelectItem value="urgent">Urgent / High</SelectItem><SelectItem value="assigned">Assigned</SelectItem><SelectItem value="in_progress">In progress</SelectItem><SelectItem value="resolved">Resolved</SelectItem><SelectItem value="unverified">Needs Verification</SelectItem></SelectContent></Select>
+            <LogoDisplay size="sm" />
+            <div className="flex min-w-0 items-center gap-2">
+              <Wrench className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" aria-hidden="true" />
+              <span className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg">Technical Operations</span>
+            </div>
+          </div>
+          <div className="workspace-navbar-actions">
+            <PropertyClock compact />
+            {canViewFinanceLink && (
+              <Button asChild variant="outline" size="sm" className="h-9 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80">
+                <Link href="/expenses"><CircleDollarSign className="mr-1.5 h-4 w-4 text-orange-600" />Repair Expenses</Link>
+              </Button>
+            )}
+            <Button asChild variant="outline" size="sm" className="h-9 rounded-xl border-orange-200 bg-white/80 dark:border-orange-700 dark:bg-gray-800/80"><Link href="/announcements">Announcements</Link></Button>
+            <Badge variant="outline" className="w-fit whitespace-nowrap">
+              {meta?.actingAsOperationsManager
+                ? "GM Acting Operations Manager"
+                : meta?.hasActiveOperationsManager
+                  ? "Operations Manager Active"
+                  : "Reports to General Manager"}
+            </Badge>
+            <Button onClick={() => setShowNewTicketDialog(true)} size="sm" className="h-9 rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"><Plus className="mr-1.5 h-4 w-4" />New Ticket</Button>
+            <Select value={status} onValueChange={setStatus}><SelectTrigger className="h-9 w-full min-w-[9rem] rounded-xl sm:w-44"><SelectValue placeholder="Filter status" /></SelectTrigger><SelectContent><SelectItem value="all">All statuses</SelectItem><SelectItem value="open">Open</SelectItem><SelectItem value="urgent">Urgent / High</SelectItem><SelectItem value="assigned">Assigned</SelectItem><SelectItem value="in_progress">In progress</SelectItem><SelectItem value="resolved">Resolved</SelectItem><SelectItem value="unverified">Needs Verification</SelectItem></SelectContent></Select>
+          </div>
         </div>
       </header>
 

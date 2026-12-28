@@ -385,20 +385,24 @@ export default function PaymentsPage() {
   return (
     <RoleGuard section="payments">
       <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-        <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center justify-between gap-2 sm:gap-4 border-b bg-white/90 dark:bg-gray-900/90 backdrop-blur-md px-3 py-2 sm:min-h-16 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
-          <Link
-            href="/"
-            className="flex min-w-0 items-center gap-2 hover:opacity-80 transition-opacity"
-          >
-            <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
-            <LogoDisplay size="sm" />
-            <CreditCard className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
-            <h1 className="truncate text-base sm:text-lg md:text-xl font-semibold text-gray-800 dark:text-gray-200">
-              Payment Analytics
-            </h1>
-          </Link>
-          <div className="flex shrink-0 items-center gap-2">
-            <PropertyClock compact />
+        <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+          <div className="workspace-navbar-inner">
+            <div className="workspace-navbar-brand">
+              <Link
+                href="/"
+                className="flex min-w-0 items-center gap-2 transition-opacity hover:opacity-80"
+              >
+                <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
+                <LogoDisplay size="sm" />
+                <CreditCard className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+                <h1 className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg md:text-xl">
+                  Payment Analytics
+                </h1>
+              </Link>
+            </div>
+            <div className="workspace-navbar-actions">
+              <PropertyClock compact />
+            </div>
           </div>
         </header>
 

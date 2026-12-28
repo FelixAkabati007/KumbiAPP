@@ -434,112 +434,118 @@ function KitchenContent() {
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
-      <header className="sticky top-0 z-20 flex min-h-14 sm:min-h-16 flex-wrap items-center justify-between gap-2 border-b bg-white/90 dark:bg-gray-900/90 backdrop-blur-md px-3 py-2 sm:gap-4 sm:px-4 md:px-6 border-orange-200 dark:border-orange-700">
-        <Link
-          href="/"
-          className="flex min-w-0 items-center gap-2 hover:opacity-80 transition-opacity"
-        >
-          <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
-          <LogoDisplay size="sm" />
-          <ChefHat className="hidden h-6 w-6 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
-          <h1 className="truncate text-base sm:text-lg md:text-xl font-semibold text-gray-800 dark:text-gray-200">
-            Kitchen Display
-          </h1>
-        </Link>
-        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-          <PropertyClock compact />
-          {canAccessPageRoute(user?.role, "/order-display") && (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
+      <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
+        <div className="workspace-navbar-inner">
+          <div className="workspace-navbar-brand">
+            <Link
+              href="/"
+              className="flex min-w-0 items-center gap-2 transition-opacity hover:opacity-80"
             >
-              <Link href="/order-display">
-                <Grid3X3 className="mr-1.5 h-4 w-4" />
-                Order Board
-              </Link>
-            </Button>
-          )}
-          {canAccessPageRoute(user?.role, "/menu") && (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
-            >
-              <Link href="/menu">
-                <UtensilsCrossed className="mr-1.5 h-4 w-4" />
-                Recipes
-              </Link>
-            </Button>
-          )}
-          {canAccessPageRoute(user?.role, "/inventory") && (
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
-            >
-              <Link href="/inventory">
-                <Package className="mr-1.5 h-4 w-4" />
-                Inventory
-              </Link>
-            </Button>
-          )}
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
+              <ArrowLeft className="h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400" />
+              <LogoDisplay size="sm" />
+              <ChefHat className="hidden h-5 w-5 shrink-0 text-orange-600 dark:text-orange-400 sm:block" />
+              <h1 className="truncate text-base font-semibold text-gray-800 dark:text-gray-200 sm:text-lg md:text-xl">
+                Kitchen Display
+              </h1>
+            </Link>
+          </div>
+          <div className="workspace-navbar-actions">
+            <PropertyClock compact />
+            {canAccessPageRoute(user?.role, "/order-display") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
+              >
+                <Link href="/order-display">
+                  <Grid3X3 className="mr-1.5 h-4 w-4 shrink-0" />
+                  Order Board
+                </Link>
+              </Button>
+            )}
+            {canAccessPageRoute(user?.role, "/menu") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
+              >
+                <Link href="/menu">
+                  <UtensilsCrossed className="mr-1.5 h-4 w-4 shrink-0" />
+                  Recipes
+                </Link>
+              </Button>
+            )}
+            {canAccessPageRoute(user?.role, "/inventory") && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
+              >
+                <Link href="/inventory">
+                  <Package className="mr-1.5 h-4 w-4 shrink-0" />
+                  Inventory
+                </Link>
+              </Button>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5">
               <Badge
                 variant="outline"
-                className="text-xs border-orange-200 dark:border-orange-700 text-orange-600 dark:text-orange-400"
+                className="border-orange-200 text-xs text-orange-600 dark:border-orange-700 dark:text-orange-400"
               >
                 {orders.filter((o) => o.status === "pending").length} Pending
               </Badge>
               <Badge
                 variant="outline"
-                className="text-xs border-blue-200 dark:border-blue-700 text-blue-600 dark:text-blue-400"
+                className="border-blue-200 text-xs text-blue-600 dark:border-blue-700 dark:text-blue-400"
               >
-                {orders.filter((o) => o.status === "in-progress").length} In
-                Progress
+                {orders.filter((o) => o.status === "in-progress").length} In Progress
               </Badge>
               <Badge
                 variant="outline"
-                className="text-xs border-green-200 dark:border-green-700 text-green-600 dark:text-green-400"
+                className="border-green-200 text-xs text-green-600 dark:border-green-700 dark:text-green-400"
               >
                 {orders.filter((o) => o.status === "ready").length} Ready
               </Badge>
+              <Badge
+                variant="outline"
+                className="hidden border-orange-200 text-xs text-orange-700 dark:border-orange-700 dark:text-orange-300 sm:inline-flex"
+              >
+                {filteredAndSortedOrders.length} Orders
+              </Badge>
             </div>
-          </div>
-          <Badge
-            variant="outline"
-            className="text-sm border-orange-200 dark:border-orange-700 text-orange-700 dark:text-orange-300"
-          >
-            {filteredAndSortedOrders.length} Orders
-          </Badge>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={isRefreshing}
-            className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
-          >
-            <RefreshCw
-              className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
-            />
-            <span className="sr-only">Refresh Orders</span>
-          </Button>
-          {canCloseKitchenDay && (
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setResetDialogOpen(true)}
-              className="border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 rounded-2xl bg-transparent"
+              onClick={handleRefresh}
+              disabled={isRefreshing}
+              aria-label="Refresh Orders"
+              className="h-9 rounded-2xl border-orange-200 bg-transparent text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
             >
-              <Archive className="mr-2 h-4 w-4" />
-              Close Kitchen Day
+              <RefreshCw
+                className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
+              />
+              <span className="sr-only">Refresh Orders</span>
             </Button>
-          )}
-          <Dialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
+            {canCloseKitchenDay && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setResetDialogOpen(true)}
+                className="h-9 rounded-2xl border-orange-200 bg-transparent px-2.5 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3"
+              >
+                <Archive className="mr-1.5 h-4 w-4 shrink-0" />
+                <span>Close Day</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="px-3 pt-3 sm:px-4 md:px-6">
+        <Dialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
             <DialogContent className="w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-md bg-white/90 dark:bg-gray-800/90 backdrop-blur-md border border-orange-200 dark:border-orange-700 rounded-2xl sm:rounded-3xl p-4 sm:p-6">
               <DialogHeader>
                 <DialogTitle>Close Kitchen Day?</DialogTitle>
@@ -571,8 +577,7 @@ function KitchenContent() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
-        </div>
-      </header>
+      </div>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-visible lg:flex-row lg:overflow-hidden">
         {/* Client Statistics Sidebar */}
