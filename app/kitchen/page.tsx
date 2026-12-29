@@ -1145,6 +1145,7 @@ function KitchenContent() {
           if (!targetOrder) return false;
           return handleOrderBatchStatus(targetOrder, targetStatus);
         }}
+        onItemStatusChange={(id, itemId, targetStatus) => handleItemStatusChange(id, itemId, targetStatus)}
         onSaveChefNotes={updateOrderNotes}
       />
     </div>

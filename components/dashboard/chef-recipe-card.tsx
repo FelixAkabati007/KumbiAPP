@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ChefHat, CircleAlert, Clock3, ExternalLink, ListChecks, Pencil, Search, Users, X } from "lucide-react";
+import { BookOpen, ChefHat, CircleAlert, Clock3, ExternalLink, ListChecks, Pencil, Search, Users, Utensils, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useRealtime } from "@/components/realtime-provider";
 import { RecipeManager } from "@/components/menu/recipe-manager";
+import { OrderPrepSheetDialog } from "@/components/kitchen/order-prep-sheet-dialog";
 
 type RecipeIngredient = {
   id: string;
@@ -31,6 +32,23 @@ type Recipe = {
   steps: Array<{ id: string; stepNumber: number; instruction: string; durationMinutes: number | null }>;
 };
 
+type ActiveKitchenTicket = {
+  id: string;
+  orderNumber: string;
+  orderType?: string;
+  tableNumber?: string | null;
+  customerName?: string | null;
+  status: string;
+  createdAt?: string;
+  items?: Array<{
+    id: string;
+    name: string;
+    quantity: number;
+    category?: string;
+    status?: string;
+  }>;
+};
+
 const QUICK_PORTIONS = [1, 2, 4, 6, 10] as const;
 
 function formatQty(val: number | null | undefined): string {
@@ -45,7 +63,8 @@ export function ChefRecipeCard() {
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [portions, setPortions] = useState<number>(1);
   const [dishSearch, setDishSearch] = useState("");
-  const [activeOrderCount, setActiveOrderCount] = useState<number | null>(null);
+  const [activeOrders, setActiveOrders] = useState<ActiveKitchenTicket[]>([]);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [recipesRes, ordersRes] = await Promise.all([
@@ -56,10 +75,10 @@ export function ChefRecipeCard() {
       setRecipes(await recipesRes.json());
     }
     if (ordersRes?.ok) {
-      const orderRows = (await ordersRes.json()) as Array<{ status?: string }>;
+      const orderRows = (await ordersRes.json()) as ActiveKitchenTicket[];
       if (Array.isArray(orderRows)) {
-        setActiveOrderCount(
-          orderRows.filter((o) => o.status === "pending" || o.status === "in-progress").length,
+        setActiveOrders(
+          orderRows.filter((o) => o.status === "pending" || o.status === "in-progress"),
         );
       }
     }
@@ -135,18 +154,77 @@ export function ChefRecipeCard() {
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {activeOrderCount !== null && (
-              <Button asChild size="sm" variant={activeOrderCount > 0 ? "default" : "outline"} className="h-8 rounded-full text-xs">
-                <Link href="/kitchen">
-                  {activeOrderCount} Active Order{activeOrderCount === 1 ? "" : "s"}
-                </Link>
-              </Button>
-            )}
+            <Button asChild size="sm" variant={activeOrders.length > 0 ? "default" : "outline"} className="h-8 rounded-full text-xs">
+              <Link href="/kitchen">
+                {activeOrders.length} Active Order{activeOrders.length === 1 ? "" : "s"}
+              </Link>
+            </Button>
             <Badge variant="secondary">{foodRecipes.length} dishes</Badge>
           </div>
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4 pt-4">
+        <div className="rounded-2xl border border-orange-200/80 bg-orange-50/50 p-3 dark:border-orange-800/70 dark:bg-orange-950/20">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-orange-900 dark:text-orange-200">
+              <Utensils className="size-3.5 text-orange-600" />
+              Incoming Kitchen Orders ({activeOrders.length})
+            </p>
+            <span className="text-xs text-muted-foreground">
+              Click any ticket to view scaled ingredients &amp; inventory deductions
+            </span>
+          </div>
+          {activeOrders.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No pending or in-progress orders right now. New POS food tickets will appear here automatically.
+            </p>
+          ) : (
+            <div className="vertical-scroll-panel flex max-h-36 flex-wrap gap-2 pr-1">
+              {activeOrders.map((ticket) => {
+                const foodItems = (ticket.items ?? []).filter(
+                  (i) => !["beverage", "beverages", "drink", "drinks"].includes((i.category ?? "").toLowerCase()),
+                );
+                const portionSum = (foodItems.length > 0 ? foodItems : ticket.items ?? []).reduce(
+                  (sum, i) => sum + Number(i.quantity || 1),
+                  0,
+                );
+                const summaryLabel = (foodItems.length > 0 ? foodItems : ticket.items ?? [])
+                  .slice(0, 2)
+                  .map((i) => `${i.quantity}× ${i.name}`)
+                  .join(", ");
+                return (
+                  <Button
+                    key={ticket.id}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedOrderId(ticket.id)}
+                    className="h-auto min-w-[14rem] flex-1 justify-between gap-3 rounded-xl border-orange-300 bg-white/90 px-3 py-2 text-left hover:bg-orange-100/70 dark:border-orange-700 dark:bg-gray-900/80 dark:hover:bg-orange-950/40"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-orange-950 dark:text-orange-100">
+                          #{ticket.orderNumber}
+                        </span>
+                        <Badge variant="secondary" className="px-1.5 py-0 text-[10px] capitalize">
+                          {ticket.status}
+                        </Badge>
+                      </div>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {ticket.customerName ? `${ticket.customerName} · ` : ""}
+                        {summaryLabel || `${portionSum} item${portionSum === 1 ? "" : "s"}`}
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-orange-700 dark:text-orange-300">
+                      <BookOpen className="size-3.5" />
+                      Prep ({portionSum})
+                    </span>
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+        </div>
         {!active ? (
           <p className="text-sm text-muted-foreground">No available menu recipes yet.</p>
         ) : (
@@ -326,7 +404,7 @@ export function ChefRecipeCard() {
                       <X className="size-4" />
                     </Button>
                   </div>
-                  <RecipeManager menuItemId={editingRecipeId} />
+                  <RecipeManager menuItemId={editingRecipeId} hideFinancials />
                 </div>
               )}
             </div>
@@ -351,6 +429,47 @@ export function ChefRecipeCard() {
           </Link>
         </Button>
       </CardFooter>
+
+      <OrderPrepSheetDialog
+        orderId={selectedOrderId}
+        open={Boolean(selectedOrderId)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedOrderId(null);
+        }}
+        onBatchStatus={async (id, targetStatus) => {
+          const res = await fetch(`/api/orders/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ batchItemStatus: targetStatus }),
+          });
+          if (res.ok) {
+            void load();
+          }
+          return res.ok;
+        }}
+        onItemStatusChange={async (_orderId, itemId, targetStatus) => {
+          const res = await fetch(`/api/orders/items/${itemId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: targetStatus }),
+          });
+          if (res.ok) {
+            void load();
+          }
+          return res.ok;
+        }}
+        onSaveChefNotes={async (id, notes) => {
+          const res = await fetch(`/api/orders/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ chefNotes: notes }),
+          });
+          if (res.ok) {
+            void load();
+          }
+          return res.ok;
+        }}
+      />
     </Card>
   );
 }

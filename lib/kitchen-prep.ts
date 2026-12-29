@@ -226,7 +226,7 @@ export async function buildOrderPrepSheet(orderId: string): Promise<OrderPrepShe
      ) matched_mi ON true
      LEFT JOIN inventory di ON di.id = matched_mi.direct_inventory_id
      WHERE oi.kitchenorderid = $1::uuid
-     ORDER BY oi.created_at ASC, oi.id ASC`,
+     ORDER BY oi.name ASC, oi.id ASC`,
     [orderId],
   );
 

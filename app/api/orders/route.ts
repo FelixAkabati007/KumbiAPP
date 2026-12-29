@@ -45,7 +45,7 @@ export async function GET() {
               'notes', i.notes,
               'prepTime', i.preptime,
               'orderId', i.kitchenorderid
-            )
+            ) ORDER BY i.name ASC, i.id ASC
           ) FILTER (WHERE i.id IS NOT NULL),
           '[]'
         ) as items
@@ -67,7 +67,10 @@ export async function GET() {
         LIMIT 1
       ) matched_mi ON i.id IS NOT NULL
       WHERE k.kitchen_closed_at IS NULL
-        AND k.created_at >= ${propertyDayExpression()}
+        AND (
+          k.created_at >= ${propertyDayExpression()}
+          OR LOWER(COALESCE(k.status, '')) IN ('pending', 'in-progress')
+        )
       GROUP BY k.id, u.name, u.email, u.role
       ORDER BY k.created_at DESC
     `);

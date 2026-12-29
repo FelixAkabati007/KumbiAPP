@@ -212,8 +212,7 @@ describe("Chef workflow, scaled order prep sheet, and RBAC guards (PGlite)", () 
         quantity INT NOT NULL DEFAULT 1,
         status VARCHAR(50) NOT NULL DEFAULT 'pending',
         preptime INT DEFAULT 0,
-        notes TEXT,
-        created_at TIMESTAMPTZ DEFAULT NOW()
+        notes TEXT
       );
     `);
 
@@ -404,5 +403,31 @@ describe("Chef workflow, scaled order prep sheet, and RBAC guards (PGlite)", () 
       { params: Promise.resolve({ id: TILAPIA_DISH_ID }) },
     );
     expect(delRes.status).toBe(403);
+  });
+
+  it("keeps unclosed pending/in-progress orders visible after midnight in GET /api/orders", async () => {
+    await dbHolder.db!.query(
+      `INSERT INTO kitchenorders (id, ordernumber, total, ordertype, customername, status, created_at)
+       VALUES
+         ('11111111-2222-4333-8444-555555555555', 'ORD-LATE-OPEN', 85, 'dine-in', 'Late Guest', 'pending', NOW() - INTERVAL '2 days'),
+         ('22222222-2222-4333-8444-555555555555', 'ORD-OLD-DONE', 85, 'dine-in', 'Old Guest', 'completed', NOW() - INTERVAL '2 days')`,
+    );
+    await dbHolder.db!.query(
+      `INSERT INTO kitchen_orderitems (kitchenorderid, menuitemid, name, price, category, quantity, status)
+       VALUES ('11111111-2222-4333-8444-555555555555', '${TILAPIA_DISH_ID}', 'Plain Rice With Grilled Tilapia', 85, 'continental', 2, 'pending')`,
+    );
+
+    dbHolder.sessionRole = "kitchen";
+    const res = await ordersGet();
+    expect(res.status).toBe(200);
+    const rows = (await res.json()) as Array<{ orderNumber: string; items: Array<{ name: string; quantity: number }> }>;
+
+    expect(rows.some((r) => r.orderNumber === "ORD-LATE-OPEN")).toBe(true);
+    expect(rows.some((r) => r.orderNumber === "ORD-OLD-DONE")).toBe(false);
+    const late = rows.find((r) => r.orderNumber === "ORD-LATE-OPEN");
+    expect(late?.items[0]).toMatchObject({
+      name: "Plain Rice With Grilled Tilapia",
+      quantity: 2,
+    });
   });
 });

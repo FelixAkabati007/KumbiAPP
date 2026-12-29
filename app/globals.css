@@ -1058,3 +1058,34 @@ textarea,
   }
 }
 
+/* 8. Isolated Kitchen Prep Sheet Print Mode */
+@media print {
+  body.printing-kitchen-prep * {
+    visibility: hidden !important;
+  }
+
+  body.printing-kitchen-prep [data-kitchen-prep-printable="true"],
+  body.printing-kitchen-prep [data-kitchen-prep-printable="true"] * {
+    visibility: visible !important;
+  }
+
+  body.printing-kitchen-prep [data-kitchen-prep-printable="true"] {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  body.printing-kitchen-prep [data-kitchen-prep-no-print="true"] {
+    display: none !important;
+  }
+}
+
+

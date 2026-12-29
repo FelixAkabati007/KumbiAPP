@@ -157,11 +157,21 @@ function InventoryContent() {
     user?.role === "restaurantManager" ||
     user?.role === "finance";
   const canDeleteInventory = user?.role === "admin" || user?.role === "manager";
+  const isKitchenRole = user?.role === "kitchen";
+  const hideFinancialValues = isKitchenRole;
   const canTopUpStock = canTopUpInventory(user?.role);
   const normalizedRole = (user?.role ?? "").toLowerCase().replace(/[ _-]/g, "");
   const canPrintInventory = INVENTORY_PRINT_ROLES.has(normalizedRole);
   const [isPrintingInventory, setIsPrintingInventory] = useState(false);
   const [activeTab, setActiveTab] = useState("all");
+  const [kitchenTabInitialized, setKitchenTabInitialized] = useState(false);
+
+  useEffect(() => {
+    if (isKitchenRole && !kitchenTabInitialized) {
+      setActiveTab("kitchen_scope");
+      setKitchenTabInitialized(true);
+    }
+  }, [isKitchenRole, kitchenTabInitialized]);
   const [searchQuery, setSearchQuery] = useState("");
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
@@ -520,11 +530,17 @@ function InventoryContent() {
         value.toLowerCase().includes(query)
       );
       const quantity = Number.parseFloat(item.quantity);
+      const scope = (item.departmentScope ?? "").toLowerCase();
+      const isKitchenFocusedItem =
+        scope === "kitchen"
+        || scope === "restaurant"
+        || (!["housekeeping", "hotel", "operations"].includes(scope) && item.category !== "supply");
       const matchesTab = activeTab === "all"
+        || (activeTab === "kitchen_scope" && isKitchenFocusedItem)
         || (activeTab === "low_stock" && isLowStock(item))
         || (activeTab === "active" && quantity > 0)
         || (activeTab === "inactive" && quantity <= 0)
-        || (activeTab !== "low_stock" && activeTab !== "active" && activeTab !== "inactive" && item.category === activeTab);
+        || (activeTab !== "low_stock" && activeTab !== "active" && activeTab !== "inactive" && activeTab !== "kitchen_scope" && item.category === activeTab);
 
       return matchesQuery && matchesTab;
     });
@@ -1337,7 +1353,7 @@ function InventoryContent() {
           </Card>
         )}
 
-        <div className="mb-5 grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-5">
+        <div className={hideFinancialValues ? "mb-5 grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3" : "mb-5 grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-5"}>
           <Card className="bg-white/70 dark:bg-gray-800/70 border border-orange-200 dark:border-orange-700 rounded-2xl shadow-md relative overflow-hidden sm:rounded-3xl sm:backdrop-blur-sm">
             <div className="absolute inset-0 bg-gradient-to-br from-blue-100/20 via-cyan-100/20 to-teal-100/20 dark:from-blue-900/20 dark:via-cyan-900/20 dark:to-teal-900/20"></div>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 relative z-10">
@@ -1366,20 +1382,22 @@ function InventoryContent() {
               </div>
             </CardContent>
           </Card>
-          <Card className="bg-white/70 dark:bg-gray-800/70 border border-orange-200 dark:border-orange-700 rounded-2xl shadow-md relative overflow-hidden sm:rounded-3xl sm:backdrop-blur-sm">
-            <div className="absolute inset-0 bg-gradient-to-br from-green-100/20 via-emerald-100/20 to-lime-100/20 dark:from-green-900/20 dark:via-emerald-900/20 dark:to-lime-900/20"></div>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 relative z-10">
-              <CardTitle className="text-sm font-medium text-gray-600 dark:text-gray-400">
-                Total Value
-              </CardTitle>
-              <TrendingDown className="h-4 w-4 text-green-600 dark:text-green-400" />
-            </CardHeader>
-            <CardContent className="relative z-10">
-              <div className="text-2xl font-bold text-green-700 dark:text-green-300">
-                ₵{summary.totalValue.toFixed(2)}
-              </div>
-            </CardContent>
-          </Card>
+          {!hideFinancialValues && (
+            <Card className="bg-white/70 dark:bg-gray-800/70 border border-orange-200 dark:border-orange-700 rounded-2xl shadow-md relative overflow-hidden sm:rounded-3xl sm:backdrop-blur-sm">
+              <div className="absolute inset-0 bg-gradient-to-br from-green-100/20 via-emerald-100/20 to-lime-100/20 dark:from-green-900/20 dark:via-emerald-900/20 dark:to-lime-900/20"></div>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 relative z-10">
+                <CardTitle className="text-sm font-medium text-gray-600 dark:text-gray-400">
+                  Total Value
+                </CardTitle>
+                <TrendingDown className="h-4 w-4 text-green-600 dark:text-green-400" />
+              </CardHeader>
+              <CardContent className="relative z-10">
+                <div className="text-2xl font-bold text-green-700 dark:text-green-300">
+                  ₵{summary.totalValue.toFixed(2)}
+                </div>
+              </CardContent>
+            </Card>
+          )}
           <Card className="bg-white/70 dark:bg-gray-800/70 border border-orange-200 dark:border-orange-700 rounded-2xl shadow-md relative overflow-hidden sm:rounded-3xl sm:backdrop-blur-sm">
             <div className="absolute inset-0 bg-gradient-to-br from-purple-100/20 via-violet-100/20 to-indigo-100/20 dark:from-purple-900/20 dark:via-violet-900/20 dark:to-indigo-900/20"></div>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 relative z-10">
@@ -1394,16 +1412,18 @@ function InventoryContent() {
               </div>
             </CardContent>
           </Card>
-          <Card className="bg-white/70 dark:bg-gray-800/70 border border-orange-200 dark:border-orange-700 rounded-2xl shadow-md relative overflow-hidden sm:rounded-3xl sm:backdrop-blur-sm">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 relative z-10">
-              <CardTitle className="text-sm font-medium text-gray-600 dark:text-gray-400">Hotel Activity</CardTitle>
-              <Building2 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-            </CardHeader>
-            <CardContent className="relative z-10">
-              <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">{hotelActivityCount}</div>
-              <p className="text-xs text-orange-600 dark:text-orange-400">Events tracked</p>
-            </CardContent>
-          </Card>
+          {!hideFinancialValues && (
+            <Card className="bg-white/70 dark:bg-gray-800/70 border border-orange-200 dark:border-orange-700 rounded-2xl shadow-md relative overflow-hidden sm:rounded-3xl sm:backdrop-blur-sm">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 relative z-10">
+                <CardTitle className="text-sm font-medium text-gray-600 dark:text-gray-400">Hotel Activity</CardTitle>
+                <Building2 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+              </CardHeader>
+              <CardContent className="relative z-10">
+                <div className="text-2xl font-bold text-orange-700 dark:text-orange-300">{hotelActivityCount}</div>
+                <p className="text-xs text-orange-600 dark:text-orange-400">Events tracked</p>
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         <Card className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-orange-200 bg-white/70 shadow-md dark:border-orange-700 dark:bg-gray-800/70 sm:rounded-3xl sm:backdrop-blur-sm">
@@ -1430,6 +1450,7 @@ function InventoryContent() {
                   <SelectValue placeholder="Category" />
                 </SelectTrigger>
                 <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
+                  <SelectItem value="kitchen_scope">Kitchen &amp; Restaurant</SelectItem>
                   <SelectItem value="all">All Categories</SelectItem>
                   <SelectItem value="low_stock">Low Stock Only ({summary.lowStockItems})</SelectItem>
                   <SelectItem value="active">Active Stock</SelectItem>
@@ -1528,9 +1549,11 @@ function InventoryContent() {
                             )}
                             <span>{item.quantity} {item.unit}</span>
                           </div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400">
-                            ₵{Number.parseFloat(item.cost).toFixed(2)}
-                          </div>
+                          {!hideFinancialValues && (
+                            <div className="text-sm text-gray-500 dark:text-gray-400">
+                              ₵{Number.parseFloat(item.cost).toFixed(2)}
+                            </div>
+                          )}
                         </div>
 
                         <div className="relative inline-flex">

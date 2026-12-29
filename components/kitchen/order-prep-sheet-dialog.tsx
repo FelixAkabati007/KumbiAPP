@@ -35,6 +35,7 @@ interface OrderPrepSheetDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onBatchStatus?: (orderId: string, targetStatus: "preparing" | "ready") => Promise<boolean>;
+  onItemStatusChange?: (orderId: string, itemId: string, status: "preparing" | "ready") => Promise<boolean>;
   onSaveChefNotes?: (orderId: string, notes: string) => Promise<boolean>;
 }
 
@@ -63,6 +64,7 @@ export function OrderPrepSheetDialog({
   open,
   onOpenChange,
   onBatchStatus,
+  onItemStatusChange,
   onSaveChefNotes,
 }: OrderPrepSheetDialogProps) {
   const [sheet, setSheet] = useState<OrderPrepSheet | null>(null);
@@ -71,6 +73,7 @@ export function OrderPrepSheetDialog({
   const [noteDraft, setNoteDraft] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [updatingItemId, setUpdatingItemId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !orderId) return;
@@ -142,9 +145,52 @@ export function OrderPrepSheetDialog({
     }
   };
 
+  const handleItemStatus = async (itemId: string, target: "preparing" | "ready") => {
+    if (!sheet || !onItemStatusChange) return;
+    setUpdatingItemId(itemId);
+    try {
+      const ok = await onItemStatusChange(sheet.orderId, itemId, target);
+      if (ok) {
+        setSheet((prev) => {
+          if (!prev) return prev;
+          const nextItems = prev.items.map((item) =>
+            item.orderItemId === itemId ? { ...item, status: target } : item,
+          );
+          const hasPendingOrPrep = nextItems.some(
+            (i) => i.status === "pending" || i.status === "preparing",
+          );
+          const nextOrderStatus = !hasPendingOrPrep
+            ? "ready"
+            : nextItems.some((i) => i.status === "preparing" || i.status === "ready")
+              ? "in-progress"
+              : prev.status;
+          return {
+            ...prev,
+            status: nextOrderStatus,
+            items: nextItems,
+          };
+        });
+      }
+    } finally {
+      setUpdatingItemId(null);
+    }
+  };
+
+  const handlePrintSheet = () => {
+    if (typeof window === "undefined") return;
+    document.body.classList.add("printing-kitchen-prep");
+    const cleanup = () => document.body.classList.remove("printing-kitchen-prep");
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.print();
+    setTimeout(cleanup, 1500);
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100vw-1rem)] max-w-4xl rounded-3xl border border-orange-200 bg-white/95 p-4 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/95 sm:p-6">
+      <DialogContent
+        data-kitchen-prep-printable="true"
+        className="w-[calc(100vw-1rem)] max-w-4xl rounded-3xl border border-orange-200 bg-white/95 p-4 backdrop-blur-md dark:border-orange-700 dark:bg-gray-900/95 sm:p-6"
+      >
         <DialogHeader className="border-b border-orange-100 pb-3 dark:border-orange-800">
           <div className="flex flex-wrap items-start justify-between gap-2 pr-6">
             <div>
@@ -275,10 +321,39 @@ export function OrderPrepSheetDialog({
                         </p>
                       )}
                     </div>
-                    <div className="text-xs font-medium text-muted-foreground">
-                      {item.quantity > 1
-                        ? `Scaled for ${item.quantity} portions / guests`
-                        : "Single portion (1×)"}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        {item.quantity > 1
+                          ? `Scaled for ${item.quantity} portions / guests`
+                          : "Single portion (1×)"}
+                      </span>
+                      {onItemStatusChange && (item.status === "pending" || !item.status) && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-kitchen-prep-no-print="true"
+                          disabled={updatingItemId === item.orderItemId}
+                          onClick={() => void handleItemStatus(item.orderItemId, "preparing")}
+                          className="h-7 rounded-lg border-blue-300 bg-blue-50 px-2.5 text-xs text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300"
+                        >
+                          <Play className="mr-1 h-3 w-3" />
+                          Start
+                        </Button>
+                      )}
+                      {onItemStatusChange && item.status === "preparing" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          data-kitchen-prep-no-print="true"
+                          disabled={updatingItemId === item.orderItemId}
+                          onClick={() => void handleItemStatus(item.orderItemId, "ready")}
+                          className="h-7 rounded-lg bg-emerald-600 px-2.5 text-xs text-white hover:bg-emerald-700"
+                        >
+                          <CheckCircle className="mr-1 h-3 w-3" />
+                          Mark Ready
+                        </Button>
+                      )}
                     </div>
                   </div>
 
@@ -409,8 +484,8 @@ export function OrderPrepSheetDialog({
           </div>
         )}
 
-        <DialogFooter className="flex-wrap justify-between gap-2 border-t pt-3">
-          <Button type="button" variant="outline" size="sm" onClick={() => window.print()} className="rounded-xl">
+        <DialogFooter data-kitchen-prep-no-print="true" className="flex-wrap justify-between gap-2 border-t pt-3">
+          <Button type="button" variant="outline" size="sm" onClick={handlePrintSheet} className="rounded-xl">
             <Printer className="mr-1.5 h-4 w-4" />
             Print Prep Sheet
           </Button>
