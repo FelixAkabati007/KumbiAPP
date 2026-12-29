@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Settings, User as UserIcon, LogOut, Type } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { canAccessPageRoute } from "@/lib/roles";
 
 type TextScale = "normal" | "lg" | "xl";
 
@@ -103,7 +104,7 @@ export function UserNav() {
           className="h-9 w-9 rounded-full p-0 focus:ring-2 focus:ring-ring focus:ring-offset-2 sm:h-10 sm:w-10"
           aria-label="Open user menu"
         >
-          <Avatar className="h-10 w-10">
+          <Avatar className="pointer-events-none h-9 w-9 sm:h-10 sm:w-10">
             {avatarSrc ? (
               <AvatarImage src={avatarSrc} alt="User avatar" />
             ) : (
@@ -130,14 +131,16 @@ export function UserNav() {
             </span>
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href="/settings" aria-label="Open Settings">
-            <span className="flex items-center gap-2">
-              <Settings className="h-4 w-4" aria-hidden="true" />
-              Settings
-            </span>
-          </Link>
-        </DropdownMenuItem>
+        {canAccessPageRoute(user?.role, "/settings") && (
+          <DropdownMenuItem asChild>
+            <Link href="/settings" aria-label="Open Settings">
+              <span className="flex items-center gap-2">
+                <Settings className="h-4 w-4" aria-hidden="true" />
+                Settings
+              </span>
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         <div className="px-2 py-1.5" role="group" aria-label="Readable text size">
           <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">

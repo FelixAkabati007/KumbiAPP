@@ -49,7 +49,7 @@ type Priority = KitchenOrder["priority"];
 
 function OrderDisplayContent() {
   const { user } = useAuth();
-  const { orders, refreshOrders } = useOrders();
+  const { orders, loadError, refreshOrders } = useOrders();
   const { lastEvent } = useRealtime();
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "preparing" | "ready">("all");
@@ -288,6 +288,21 @@ function OrderDisplayContent() {
       </header>
 
       <main className="flex flex-1 flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 p-4 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 md:p-6">
+        {loadError && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100"
+          >
+            <span>
+              {loadError.code === "ATTENDANCE_APPROVAL_REQUIRED"
+                ? "Shift attendance check-in and manager approval are required before the live order board is unlocked."
+                : `Unable to load order board: ${loadError.message}`}
+            </span>
+            <Button size="sm" variant="outline" onClick={() => void refreshOrders()} className="rounded-xl">
+              Retry
+            </Button>
+          </div>
+        )}
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-2xl font-bold text-orange-800 dark:text-orange-200 mb-1">

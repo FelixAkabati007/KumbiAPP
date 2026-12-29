@@ -41,8 +41,16 @@ export async function GET() {
   if (error) return error;
 
   const result = await query(
-    `SELECT COUNT(*)::int AS active_orders FROM public.kitchenorders WHERE kitchen_closed_at IS NULL AND created_at >= ${propertyDayExpression()}`,
+    `SELECT
+       COUNT(*) FILTER (WHERE created_at >= ${propertyDayExpression()})::int AS active_orders,
+       COUNT(*) FILTER (WHERE created_at < ${propertyDayExpression()})::int AS closable_prior_orders
+     FROM public.kitchenorders
+     WHERE kitchen_closed_at IS NULL`,
   );
 
-  return NextResponse.json({ activeOrders: result.rows[0]?.active_orders ?? 0, role: session.role });
+  return NextResponse.json({
+    activeOrders: result.rows[0]?.active_orders ?? 0,
+    closablePriorOrders: result.rows[0]?.closable_prior_orders ?? 0,
+    role: session.role,
+  });
 }

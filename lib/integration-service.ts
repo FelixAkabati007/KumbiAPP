@@ -63,7 +63,9 @@ class IntegrationService {
   private eventListeners: ((event: IntegrationEvent) => void)[] = [];
   private statusListeners: ((status: SystemStatus) => void)[] = [];
   private healthCheckInterval: NodeJS.Timeout | null = null;
+  private refundCheckInterval: NodeJS.Timeout | null = null;
   private isInitialized = false;
+  private refundInitialized = false;
 
   constructor() {
     this.settings = getSettings();
@@ -100,30 +102,40 @@ class IntegrationService {
     };
   }
 
-  // Initialize all hardware services
-  async initialize(): Promise<boolean> {
-    if (this.isInitialized) return true;
+  // Initialize all authorized hardware and integration services
+  async initialize(options?: { enableRefunds?: boolean; enableHardware?: boolean }): Promise<boolean> {
+    const enableRefunds = options?.enableRefunds ?? true;
+    const enableHardware = options?.enableHardware ?? true;
+
+    if (this.isInitialized) {
+      if (enableRefunds && this.settings.system.refunds.enabled && !this.refundInitialized) {
+        this.initializeRefundService();
+      } else if (!enableRefunds && this.refundInitialized) {
+        this.stopRefundService();
+      }
+      return true;
+    }
 
     try {
-      // console.log("Initializing POS system integration...");
+      if (enableHardware) {
+        // Initialize cash drawer
+        if (this.settings.system.cashDrawer.enabled) {
+          await this.initializeCashDrawer();
+        }
 
-      // Initialize cash drawer
-      if (this.settings.system.cashDrawer.enabled) {
-        await this.initializeCashDrawer();
+        // Initialize barcode scanner
+        if (this.settings.system.barcodeScanner.enabled) {
+          await this.initializeBarcodeScanner();
+        }
+
+        // Initialize thermal printer
+        if (this.settings.system.thermalPrinter.enabled) {
+          await this.initializeThermalPrinter();
+        }
       }
 
-      // Initialize barcode scanner
-      if (this.settings.system.barcodeScanner.enabled) {
-        await this.initializeBarcodeScanner();
-      }
-
-      // Initialize thermal printer
-      if (this.settings.system.thermalPrinter.enabled) {
-        await this.initializeThermalPrinter();
-      }
-
-      // Initialize refund service
-      if (this.settings.system.refunds.enabled) {
+      // Initialize refund service only when user role has refund access
+      if (enableRefunds && this.settings.system.refunds.enabled) {
         this.initializeRefundService();
       }
 
@@ -265,8 +277,18 @@ class IntegrationService {
     }
   }
 
+  private stopRefundService(): void {
+    if (this.refundCheckInterval) {
+      clearInterval(this.refundCheckInterval);
+      this.refundCheckInterval = null;
+    }
+    this.refundInitialized = false;
+    this.status.refunds.pendingRequests = 0;
+  }
+
   private initializeRefundService(): void {
     try {
+      this.stopRefundService();
       const refundService = getRefundService();
 
       // Update pending requests count
@@ -282,12 +304,13 @@ class IntegrationService {
       };
 
       // Initial count
-      updatePendingCount();
+      void updatePendingCount();
 
       // Set up periodic updates
-      setInterval(() => {
-        updatePendingCount();
+      this.refundCheckInterval = setInterval(() => {
+        void updatePendingCount();
       }, 30000); // Update every 30 seconds
+      this.refundInitialized = true;
     } catch (error) {
       console.error("Failed to initialize refund service:", error);
     }
@@ -691,9 +714,12 @@ export function getIntegrationService(): IntegrationService {
 }
 
 // Initialize the integration service
-export async function initializeIntegrationService(): Promise<boolean> {
+export async function initializeIntegrationService(options?: {
+  enableRefunds?: boolean;
+  enableHardware?: boolean;
+}): Promise<boolean> {
   const service = getIntegrationService();
-  return await service.initialize();
+  return await service.initialize(options);
 }
 
 // Utility functions for common operations

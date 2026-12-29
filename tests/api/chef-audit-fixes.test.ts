@@ -213,5 +213,20 @@ describe("Chef (kitchen) System Engineering Audit Fixes", () => {
     expect(canAccessPageRoute("kitchen", "/menu-inventory-split-workspace")).toBe(true);
     expect(canAccessPageRoute("kitchen", "/kitchen")).toBe(true);
     expect(canAccessPageRoute("kitchen", "/inventory")).toBe(true);
+    expect(canAccessPageRoute("kitchen", "/settings")).toBe(false);
+  });
+
+  it("blocks GET /api/chef/recipes with 403 when Chef attendance has not been approved today", async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM attendance_records")) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+
+    const res = await chefRecipesGet();
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe("ATTENDANCE_APPROVAL_REQUIRED");
   });
 });

@@ -77,6 +77,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import {
+  canAccessPageRoute,
   canEditRecipes,
   rolePermissions,
   roleDashboardConfig,
@@ -301,6 +302,36 @@ function DashboardLaunchButton({ href, children }: { href: string; children: Rea
     >
       <LaunchPendingIndicator>{children}</LaunchPendingIndicator>
     </Link>
+  );
+}
+
+function MaintenanceReportingCard() {
+  return (
+    <Card
+      data-dashboard-category="technical"
+      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
+    >
+      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
+      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
+        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
+          Maintenance Reporting
+        </CardTitle>
+        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
+      </CardHeader>
+      <CardContent className="relative z-10">
+        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
+          Maintenance
+        </p>
+        <p className="text-base leading-6 text-muted-foreground">
+          Report room or facility faults and track technical repair progress
+        </p>
+      </CardContent>
+      <CardFooter className="relative z-10">
+        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
+          Open Maintenance Desk
+        </DashboardLaunchButton>
+      </CardFooter>
+    </Card>
   );
 }
 
@@ -551,9 +582,8 @@ function DashboardContent() {
         ) as Record<AppSection, boolean>)
       : access;
   const attendanceRestricted =
-    attendanceLoaded &&
     requiresAttendanceApproval &&
-    !attendanceApproved;
+    (!attendanceLoaded || !attendanceApproved);
   const canAccessRecipes = !attendanceRestricted && canEditRecipes(userRole);
 
   const categoryCounts = useMemo(() => {
@@ -603,7 +633,7 @@ function DashboardContent() {
       counts.gym +
       2;
     return counts;
-  }, [dashboardAccess, isHousekeeping, userRole]);
+  }, [dashboardAccess, isHousekeeping, userRole, canAccessRecipes]);
 
   const availableDashboardCategories = useMemo(
     () =>
@@ -707,7 +737,7 @@ function DashboardContent() {
         href: string;
         icon: ReactNode;
       }>,
-    [dashboardAccess],
+    [dashboardAccess, canAccessRecipes],
   );
 
   if (!user) {
@@ -764,18 +794,20 @@ function DashboardContent() {
               <AppUpdateMenu />
             </div>
 
-            {/* Settings shortcut button - visible on md+ (always in UserNav on smaller screens) */}
-            <Link className="hidden md:inline-flex shrink-0" href="/settings">
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label="Settings"
-                title="Settings"
-                className="h-10 w-10 p-0 rounded-xl border-orange-200 bg-orange-50/50 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/20 dark:text-orange-300 dark:hover:bg-orange-900/40"
-              >
-                <Settings className="h-4 w-4" />
-              </Button>
-            </Link>
+            {/* Settings shortcut button - only shown to permitted roles */}
+            {canAccessPageRoute(user.role, "/settings") && (
+              <Link className="hidden md:inline-flex shrink-0" href="/settings">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label="Settings"
+                  title="Settings"
+                  className="h-10 w-10 p-0 rounded-xl border-orange-200 bg-orange-50/50 text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-900/20 dark:text-orange-300 dark:hover:bg-orange-900/40"
+                >
+                  <Settings className="h-4 w-4" />
+                </Button>
+              </Link>
+            )}
 
             {/* Fullscreen toggle on xl+ */}
             <Button
@@ -1285,31 +1317,7 @@ function DashboardContent() {
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
-                    <Card
-                      data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
-                      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Maintenance Reporting
-                        </CardTitle>
-                        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                      </CardHeader>
-                      <CardContent className="relative z-10">
-                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Maintenance
-                        </p>
-                        <p className="text-base leading-6 text-muted-foreground">
-                          Report room or facility faults and track technical repair progress
-                        </p>
-                      </CardContent>
-                      <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
-                          Open Maintenance Desk
-                        </DashboardLaunchButton>
-                      </CardFooter>
-                    </Card>
+                    <MaintenanceReportingCard />
                   )}
                 </>
               )}
@@ -1364,31 +1372,29 @@ function DashboardContent() {
                           Kitchen Display
                         </CardTitle>
                         <div className="flex items-center gap-2">
-                          <TooltipProvider>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span>
-                                  <Switch
-                                    checked={toggles.kitchen_display}
-                                    disabled={
-                                      !canManage || updating === "kitchen_display"
-                                    }
-                                    onCheckedChange={(checked) =>
-                                      handleFeatureToggle("kitchen_display", checked)
-                                    }
-                                    aria-label="Toggle Kitchen Display"
-                                  />
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                {canManage
-                                  ? toggles.kitchen_display
+                          {canManage && (
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span>
+                                    <Switch
+                                      checked={toggles.kitchen_display}
+                                      disabled={updating === "kitchen_display"}
+                                      onCheckedChange={(checked) =>
+                                        handleFeatureToggle("kitchen_display", checked)
+                                      }
+                                      aria-label="Toggle Kitchen Display"
+                                    />
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {toggles.kitchen_display
                                     ? "Disable Kitchen Display for all staff"
-                                    : "Enable Kitchen Display for all staff"
-                                  : "Synced with Administrator toggle"}
-                              </TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
+                                    : "Enable Kitchen Display for all staff"}
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          )}
                           <ChefHat className="h-4 w-4 text-orange-600 dark:text-orange-400" />
                         </div>
                       </CardHeader>
@@ -1429,29 +1435,29 @@ function DashboardContent() {
                           Order Board
                         </CardTitle>
                         <div className="flex items-center gap-2">
-                          <TooltipProvider>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span>
-                                  <Switch
-                                    checked={toggles.order_board}
-                                    disabled={!canManage || updating === "order_board"}
-                                    onCheckedChange={(checked) =>
-                                      handleFeatureToggle("order_board", checked)
-                                    }
-                                    aria-label="Toggle Order Board"
-                                  />
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                {canManage
-                                  ? toggles.order_board
+                          {canManage && (
+                            <TooltipProvider>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <span>
+                                    <Switch
+                                      checked={toggles.order_board}
+                                      disabled={updating === "order_board"}
+                                      onCheckedChange={(checked) =>
+                                        handleFeatureToggle("order_board", checked)
+                                      }
+                                      aria-label="Toggle Order Board"
+                                    />
+                                  </span>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {toggles.order_board
                                     ? "Disable Order Board for all staff"
-                                    : "Enable Order Board for all staff"
-                                  : "Synced with Administrator toggle"}
-                              </TooltipContent>
-                            </Tooltip>
-                          </TooltipProvider>
+                                    : "Enable Order Board for all staff"}
+                                </TooltipContent>
+                              </Tooltip>
+                            </TooltipProvider>
+                          )}
                           <Grid3X3 className="h-4 w-4 text-orange-600 dark:text-orange-400" />
                         </div>
                       </CardHeader>
@@ -1534,31 +1540,7 @@ function DashboardContent() {
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
-                    <Card
-                      data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
-                      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Maintenance Reporting
-                        </CardTitle>
-                        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                      </CardHeader>
-                      <CardContent className="relative z-10">
-                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Maintenance
-                        </p>
-                        <p className="text-base leading-6 text-muted-foreground">
-                          Report room or facility faults and track technical repair progress
-                        </p>
-                      </CardContent>
-                      <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
-                          Open Maintenance Desk
-                        </DashboardLaunchButton>
-                      </CardFooter>
-                    </Card>
+                    <MaintenanceReportingCard />
                   )}
                 </>
               )}
@@ -1789,31 +1771,7 @@ function DashboardContent() {
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
-                    <Card
-                      data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
-                      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Maintenance Reporting
-                        </CardTitle>
-                        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                      </CardHeader>
-                      <CardContent className="relative z-10">
-                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Maintenance
-                        </p>
-                        <p className="text-base leading-6 text-muted-foreground">
-                          Report room or facility faults and track technical repair progress
-                        </p>
-                      </CardContent>
-                      <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
-                          Open Maintenance Desk
-                        </DashboardLaunchButton>
-                      </CardFooter>
-                    </Card>
+                    <MaintenanceReportingCard />
                   )}
                 </>
               )}
@@ -1857,31 +1815,7 @@ function DashboardContent() {
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
-                    <Card
-                      data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
-                      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Maintenance Reporting
-                        </CardTitle>
-                        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                      </CardHeader>
-                      <CardContent className="relative z-10">
-                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Maintenance
-                        </p>
-                        <p className="text-base leading-6 text-muted-foreground">
-                          Report room or facility faults and track technical repair progress
-                        </p>
-                      </CardContent>
-                      <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
-                          Open Maintenance Desk
-                        </DashboardLaunchButton>
-                      </CardFooter>
-                    </Card>
+                    <MaintenanceReportingCard />
                   )}
                 </>
               )}
@@ -1926,31 +1860,7 @@ function DashboardContent() {
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
-                    <Card
-                      data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
-                      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Maintenance Reporting
-                        </CardTitle>
-                        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                      </CardHeader>
-                      <CardContent className="relative z-10">
-                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Maintenance
-                        </p>
-                        <p className="text-base leading-6 text-muted-foreground">
-                          Report room or facility faults and track technical repair progress
-                        </p>
-                      </CardContent>
-                      <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
-                          Open Maintenance Desk
-                        </DashboardLaunchButton>
-                      </CardFooter>
-                    </Card>
+                    <MaintenanceReportingCard />
                   )}
                 </>
               )}
@@ -1996,31 +1906,7 @@ function DashboardContent() {
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
-                    <Card
-                      data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
-                      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Maintenance Reporting
-                        </CardTitle>
-                        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                      </CardHeader>
-                      <CardContent className="relative z-10">
-                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Maintenance
-                        </p>
-                        <p className="text-base leading-6 text-muted-foreground">
-                          Report room or facility faults and track technical repair progress
-                        </p>
-                      </CardContent>
-                      <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
-                          Open Maintenance Desk
-                        </DashboardLaunchButton>
-                      </CardFooter>
-                    </Card>
+                    <MaintenanceReportingCard />
                   )}
                 </>
               )}
@@ -2190,31 +2076,7 @@ function DashboardContent() {
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (
-                    <Card
-                      data-dashboard-category="technical"
-                      className="hover:shadow-xl transition-all duration-300 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-3xl relative overflow-hidden dashboard-launcher-card"
-                    >
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20" />
-                      <CardHeader className="relative z-10 flex flex-row items-center justify-between rounded-t-3xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 pb-2 dark:from-orange-400/10 dark:via-amber-400/10 dark:to-yellow-400/10">
-                        <CardTitle className="min-w-0 text-pretty text-base font-medium text-gray-800 dark:text-gray-200">
-                          Maintenance Reporting
-                        </CardTitle>
-                        <Wrench className="h-4 w-4 text-orange-600 dark:text-orange-400" aria-hidden="true" />
-                      </CardHeader>
-                      <CardContent className="relative z-10">
-                        <p className="text-2xl font-bold text-orange-700 dark:text-orange-300">
-                          Maintenance
-                        </p>
-                        <p className="text-base leading-6 text-muted-foreground">
-                          Report room or facility faults and track technical repair progress
-                        </p>
-                      </CardContent>
-                      <CardFooter className="relative z-10">
-                        <DashboardLaunchButton href="/hotels/housekeeping?tab=maintenance">
-                          Open Maintenance Desk
-                        </DashboardLaunchButton>
-                      </CardFooter>
-                    </Card>
+                    <MaintenanceReportingCard />
                   )}
                 </>
               )}
@@ -2238,7 +2100,7 @@ function DashboardContent() {
           )}
         </div>
 
-        {!isHousekeeping && user.role === "kitchen" && (
+        {!attendanceRestricted && !isHousekeeping && user.role === "kitchen" && (
           <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:grid-cols-7 mb-4">
             <ChefRecipeCard />
           </div>

@@ -18,6 +18,7 @@ import {
 import { usePathname } from "next/navigation";
 import { useOptionalAuth } from "@/components/auth-provider";
 import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
+import { rolePermissions, type UserRole } from "@/lib/roles";
 import { useToast } from "@/hooks/use-toast";
 
 interface IntegrationContextType {
@@ -40,6 +41,10 @@ export function IntegrationProvider({
   const pathname = usePathname();
   const auth = useOptionalAuth();
   const userId = auth?.user?.id ?? null;
+  const userRole = auth?.user?.role as UserRole | undefined;
+  const rolePerms = userRole ? rolePermissions[userRole] : undefined;
+  const enableRefunds = Boolean(rolePerms?.refunds);
+  const enableHardware = Boolean(rolePerms?.pos || rolePerms?.receipt || rolePerms?.system);
   const [isInitialized, setIsInitialized] = useState(false);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [events, setEvents] = useState<IntegrationEvent[]>([]);
@@ -47,9 +52,12 @@ export function IntegrationProvider({
   const isAuthPage = isPublicUnauthenticatedPath(pathname);
 
   const initialize = useCallback(
-    async (options?: { notifyOnFailure?: boolean }): Promise<boolean> => {
+    async (options?: { notifyOnFailure?: boolean; enableRefunds?: boolean; enableHardware?: boolean }): Promise<boolean> => {
       try {
-        const success = await initializeIntegrationService();
+        const success = await initializeIntegrationService({
+          enableRefunds: options?.enableRefunds ?? enableRefunds,
+          enableHardware: options?.enableHardware ?? enableHardware,
+        });
         setIsInitialized(success);
 
         if (!success && options?.notifyOnFailure) {
@@ -74,7 +82,7 @@ export function IntegrationProvider({
         return false;
       }
     },
-    [toast]
+    [enableHardware, enableRefunds, toast]
   );
 
   const refreshStatus = () => {
@@ -85,7 +93,7 @@ export function IntegrationProvider({
     if (typeof window === "undefined" || !userId || isAuthPage) return;
 
     // Background initialize on mount without disruptive global toast
-    initialize({ notifyOnFailure: false });
+    initialize({ notifyOnFailure: false, enableRefunds, enableHardware });
 
     // Subscribe to status changes
     const unsubscribeStatus = subscribeToSystemStatus((status) => {
@@ -104,7 +112,7 @@ export function IntegrationProvider({
       unsubscribeStatus();
       unsubscribeEvents();
     };
-  }, [initialize, userId, isAuthPage]);
+  }, [enableHardware, enableRefunds, initialize, userId, isAuthPage]);
 
   const value: IntegrationContextType = {
     isInitialized,

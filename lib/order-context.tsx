@@ -9,7 +9,7 @@ import {
   useCallback,
 } from "react";
 import type { OrderItem } from "./types";
-import { apiFetch, isExpectedRequestError } from "./api-client";
+import { ApiError, apiFetch, isExpectedRequestError } from "./api-client";
 import { useRealtime } from "@/components/realtime-provider";
 
 export interface KitchenOrder {
@@ -33,8 +33,15 @@ export interface KitchenOrder {
   performedBy?: { id?: string; name?: string | null; email?: string; role?: string };
 }
 
+export interface OrderLoadError {
+  status?: number;
+  code?: string;
+  message: string;
+}
+
 interface OrderContextType {
   orders: KitchenOrder[];
+  loadError: OrderLoadError | null;
   updateOrderStatus: (orderId: string, status: KitchenOrder["status"]) => void;
   updateOrderItemStatus: (
     orderId: string,
@@ -65,6 +72,7 @@ const OrderContext = createContext<OrderContextType | undefined>(undefined);
 
 export function OrderProvider({ children }: { children: React.ReactNode }) {
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
+  const [loadError, setLoadError] = useState<OrderLoadError | null>(null);
   const { lastEvent } = useRealtime();
 
   // Load orders from API
@@ -72,9 +80,24 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
     try {
       const data = await apiFetch<KitchenOrder[]>("/api/orders");
       setOrders(data);
+      setLoadError(null);
       return true;
     } catch (error) {
-      if (!isExpectedRequestError(error)) console.error("Error loading orders:", error);
+      if (error instanceof ApiError) {
+        if (error.status === 401 || error.status === 403) {
+          setOrders([]);
+        }
+        setLoadError({
+          status: error.status,
+          code: error.code,
+          message: error.message,
+        });
+      } else if (!isExpectedRequestError(error)) {
+        console.error("Error loading orders:", error);
+        setLoadError({
+          message: error instanceof Error ? error.message : "Failed to load orders",
+        });
+      }
       return false;
     }
   }, []);
@@ -470,6 +493,7 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
     <OrderContext.Provider
       value={{
         orders,
+        loadError,
         updateOrderStatus,
         updateOrderItemStatus,
         updateOrderBatchItemStatus,

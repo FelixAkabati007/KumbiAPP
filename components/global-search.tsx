@@ -60,6 +60,13 @@ export function GlobalSearch({ role }: { role?: string | null }) {
           description: "Manage dish recipes, ingredients, and cooking steps",
         };
       }
+      if (item.href === "/attendance" && userRole && !managementRoles.includes(userRole)) {
+        return {
+          ...item,
+          href: "/staff/attendance",
+          description: "Check in/out, view shift schedule, leave & points",
+        };
+      }
       return item;
     });
   }, [userRole]);

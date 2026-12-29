@@ -1,17 +1,13 @@
-const CACHE_NAME = "kumbi-offline-v7";
+const CACHE_NAME = "kumbi-offline-v8";
 const APP_SHELL = [
-  "/",
-  "/pos",
-  "/inventory",
-  "/attendance",
   "/manifest.webmanifest",
-  "/favicon.svg",
+  "/favicon.ico",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      // Use individual puts so a single missing page doesn't abort the entire install
+      // Only precache static assets; never precache auth-gated routes that may redirect
       return Promise.all(
         APP_SHELL.map((url) =>
           cache.add(url).catch((err) => {
@@ -109,20 +105,16 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3. Navigation / HTML Pages (only genuine HTML page navigations)
+  // 3. Navigation / HTML Pages (preserve server redirects & status codes cleanly)
   event.respondWith(
     fetch(event.request)
       .then(async (response) => {
-        // Intercept 403 Forbidden HTML pages from external gateways/proxies and recover cleanly
-        if (!response.ok && response.status === 403) {
-          const cached = await caches.match(event.request);
-          if (cached) return cached;
-          const shell = await caches.match("/");
-          if (shell) return shell;
-          return new Response("", { status: 204 });
+        // Never cache or rewrite redirects / opaqueredirects / auth-error responses
+        if (response.type === "opaqueredirect" || response.redirected || !response.ok) {
+          return response;
         }
         const contentType = response.headers.get("content-type") || "";
-        if (response.ok && contentType.includes("text/html")) {
+        if (contentType.includes("text/html")) {
           const cloneForCheck = response.clone();
           const htmlPreview = await cloneForCheck.text().catch(() => "");
           if (
@@ -130,13 +122,11 @@ self.addEventListener("fetch", (event) => {
             htmlPreview.includes("Error 403 - Forbidden")
           ) {
             const cached = await caches.match(event.request);
-            if (cached) return cached;
-            const shell = await caches.match("/");
-            if (shell) return shell;
+            if (cached && !cached.redirected) return cached;
           }
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        } else if (response.ok) {
+        } else {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }
@@ -144,10 +134,7 @@ self.addEventListener("fetch", (event) => {
       })
       .catch(async () => {
         const cached = await caches.match(event.request);
-        if (cached) return cached;
-        // Fallback to app shell
-        const shell = await caches.match("/");
-        if (shell) return shell;
+        if (cached && !cached.redirected) return cached;
         return new Response("KumbiAPP is currently offline.", {
           status: 503,
           headers: { "Content-Type": "text/plain" },

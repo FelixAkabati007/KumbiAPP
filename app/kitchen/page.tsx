@@ -111,6 +111,7 @@ function KitchenContent() {
   const { user } = useAuth();
   const {
     orders,
+    loadError,
     updateOrderItemStatus,
     updateOrderBatchItemStatus,
     updateOrderNotes,
@@ -752,80 +753,82 @@ function KitchenContent() {
                 />
               </div>
 
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <Filter className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="w-full md:w-48 rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50">
-                    <SelectValue placeholder="Status" />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
-                    <SelectItem value="all">
-                      <div className="flex items-center gap-2 w-full">
-                        <span>All Status</span>
-                        <Badge
-                          variant="secondary"
-                          className="ml-2 text-xs h-5 px-1.5 min-w-[1.5rem] justify-center"
-                        >
-                          {statusCounts.all}
-                        </Badge>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="pending">
-                      <div className="flex items-center gap-2 w-full">
-                        <Circle className="h-2 w-2 text-orange-500 fill-orange-500" />
-                        <span>Pending</span>
-                        <Badge
-                          variant="secondary"
-                          className="ml-2 text-xs h-5 px-1.5 min-w-[1.5rem] justify-center bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
-                        >
-                          {statusCounts.pending}
-                        </Badge>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="in-progress">
-                      <div className="flex items-center gap-2 w-full">
-                        <Play className="h-2 w-2 text-blue-500 fill-blue-500" />
-                        <span>In Progress</span>
-                        <Badge
-                          variant="secondary"
-                          className="ml-2 text-xs h-5 px-1.5 min-w-[1.5rem] justify-center bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
-                        >
-                          {statusCounts["in-progress"]}
-                        </Badge>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="ready">
-                      <div className="flex items-center gap-2 w-full">
-                        <CheckCircle className="h-2 w-2 text-green-500 fill-green-500" />
-                        <span>Ready</span>
-                        <Badge
-                          variant="secondary"
-                          className="ml-2 text-xs h-5 px-1.5 min-w-[1.5rem] justify-center bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-                        >
-                          {statusCounts.ready}
-                        </Badge>
-                      </div>
-                    </SelectItem>
-                    <SelectItem value="completed">
-                      <div className="flex items-center gap-2 w-full">
-                        <CheckCircle className="h-2 w-2 text-gray-500" />
-                        <span>Completed</span>
-                        <Badge
-                          variant="secondary"
-                          className="ml-2 text-xs h-5 px-1.5 min-w-[1.5rem] justify-center bg-gray-100 text-gray-700 dark:bg-gray-900/30 dark:text-gray-400"
-                        >
-                          {statusCounts.completed}
-                        </Badge>
-                      </div>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+              <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+                <div className="col-span-2 flex items-center gap-2 sm:col-span-1 sm:w-auto">
+                  <Filter className="h-4 w-4 shrink-0 text-orange-600 dark:text-orange-400" />
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className="w-full rounded-2xl border-orange-200 bg-white/50 focus:border-orange-500 dark:border-orange-700 dark:bg-gray-800/50 dark:focus:border-orange-400 sm:w-44">
+                      <SelectValue placeholder="Status" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
+                      <SelectItem value="all">
+                        <div className="flex w-full items-center gap-2 whitespace-nowrap">
+                          <span>All Status</span>
+                          <Badge
+                            variant="secondary"
+                            className="ml-2 h-5 min-w-[1.5rem] justify-center px-1.5 text-xs"
+                          >
+                            {statusCounts.all}
+                          </Badge>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="pending">
+                        <div className="flex w-full items-center gap-2 whitespace-nowrap">
+                          <Circle className="h-2 w-2 fill-orange-500 text-orange-500" />
+                          <span>Pending</span>
+                          <Badge
+                            variant="secondary"
+                            className="ml-2 h-5 min-w-[1.5rem] justify-center bg-orange-100 px-1.5 text-xs text-orange-700 dark:bg-orange-900/30 dark:text-orange-400"
+                          >
+                            {statusCounts.pending}
+                          </Badge>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="in-progress">
+                        <div className="flex w-full items-center gap-2 whitespace-nowrap">
+                          <Play className="h-2 w-2 fill-blue-500 text-blue-500" />
+                          <span>In Progress</span>
+                          <Badge
+                            variant="secondary"
+                            className="ml-2 h-5 min-w-[1.5rem] justify-center bg-blue-100 px-1.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
+                          >
+                            {statusCounts["in-progress"]}
+                          </Badge>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="ready">
+                        <div className="flex w-full items-center gap-2 whitespace-nowrap">
+                          <CheckCircle className="h-2 w-2 fill-green-500 text-green-500" />
+                          <span>Ready</span>
+                          <Badge
+                            variant="secondary"
+                            className="ml-2 h-5 min-w-[1.5rem] justify-center bg-green-100 px-1.5 text-xs text-green-700 dark:bg-green-900/30 dark:text-green-400"
+                          >
+                            {statusCounts.ready}
+                          </Badge>
+                        </div>
+                      </SelectItem>
+                      <SelectItem value="completed">
+                        <div className="flex w-full items-center gap-2 whitespace-nowrap">
+                          <CheckCircle className="h-2 w-2 text-gray-500" />
+                          <span>Completed</span>
+                          <Badge
+                            variant="secondary"
+                            className="ml-2 h-5 min-w-[1.5rem] justify-center bg-gray-100 px-1.5 text-xs text-gray-700 dark:bg-gray-900/30 dark:text-gray-400"
+                          >
+                            {statusCounts.completed}
+                          </Badge>
+                        </div>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
 
                 <Select
                   value={priorityFilter}
                   onValueChange={setPriorityFilter}
                 >
-                  <SelectTrigger className="w-32 rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50">
+                  <SelectTrigger className="w-full rounded-2xl border-orange-200 bg-white/50 focus:border-orange-500 dark:border-orange-700 dark:bg-gray-800/50 dark:focus:border-orange-400 sm:w-36">
                     <SelectValue placeholder="Priority" />
                   </SelectTrigger>
                   <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
@@ -837,31 +840,34 @@ function KitchenContent() {
                   </SelectContent>
                 </Select>
 
-                <Select value={sortBy} onValueChange={setSortBy}>
-                  <SelectTrigger className="w-40 rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50">
-                    <SelectValue placeholder="Sort by" />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
-                    <SelectItem value="createdAt">Order Time</SelectItem>
-                    <SelectItem value="priority">Priority</SelectItem>
-                    <SelectItem value="estimatedTime">Est. Time</SelectItem>
-                  </SelectContent>
-                </Select>
+                <div className="flex items-center gap-1.5">
+                  <Select value={sortBy} onValueChange={setSortBy}>
+                    <SelectTrigger className="w-full rounded-2xl border-orange-200 bg-white/50 focus:border-orange-500 dark:border-orange-700 dark:bg-gray-800/50 dark:focus:border-orange-400 sm:w-40">
+                      <SelectValue placeholder="Sort by" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-2xl border-orange-200 dark:border-orange-700">
+                      <SelectItem value="createdAt">Order Time</SelectItem>
+                      <SelectItem value="priority">Priority</SelectItem>
+                      <SelectItem value="estimatedTime">Est. Time</SelectItem>
+                    </SelectContent>
+                  </Select>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setSortOrder(sortOrder === "asc" ? "desc" : "asc")
-                  }
-                  className="rounded-2xl border-orange-200 dark:border-orange-700 hover:bg-orange-50 dark:hover:bg-orange-900/20 text-orange-700 dark:text-orange-300 bg-transparent"
-                >
-                  {sortOrder === "asc" ? (
-                    <SortAsc className="h-4 w-4" />
-                  ) : (
-                    <SortDesc className="h-4 w-4" />
-                  )}
-                </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setSortOrder(sortOrder === "asc" ? "desc" : "asc")
+                    }
+                    aria-label={sortOrder === "asc" ? "Sort ascending" : "Sort descending"}
+                    className="h-9 shrink-0 rounded-2xl border-orange-200 bg-transparent text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-300 dark:hover:bg-orange-900/20"
+                  >
+                    {sortOrder === "asc" ? (
+                      <SortAsc className="h-4 w-4" />
+                    ) : (
+                      <SortDesc className="h-4 w-4" />
+                    )}
+                  </Button>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 pt-2">
                 <Button
@@ -917,6 +923,28 @@ function KitchenContent() {
 
           {/* Orders List */}
           <ScrollArea className="min-h-[24rem] flex-1 p-4">
+            {loadError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-3 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100"
+              >
+                <span>
+                  {loadError.code === "ATTENDANCE_APPROVAL_REQUIRED"
+                    ? "Shift attendance check-in and manager approval are required before live kitchen orders can be accessed."
+                    : `Unable to load kitchen orders: ${loadError.message}`}
+                </span>
+                <div className="flex items-center gap-2">
+                  {loadError.code === "ATTENDANCE_APPROVAL_REQUIRED" && (
+                    <Button asChild size="sm" variant="outline" className="rounded-xl border-amber-400 bg-white/80 dark:bg-gray-900">
+                      <Link href="/staff/attendance">Open Attendance</Link>
+                    </Button>
+                  )}
+                  <Button size="sm" variant="outline" onClick={() => void handleRefresh()} className="rounded-xl">
+                    Retry
+                  </Button>
+                </div>
+              </div>
+            )}
             <div className="space-y-4">
               {filteredAndSortedOrders.map((order) => {
                 const visibleItems = foodOnlyMode && orderHasFoodItems(order)

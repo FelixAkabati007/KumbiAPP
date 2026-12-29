@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
-import { getSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/api-auth";
 import { getInventoryUnitSqlExpression, getRecipeDeductionQuantity } from "@/lib/inventory-units";
 
 const inventoryUnitSql = `COALESCE(${getInventoryUnitSqlExpression("i.container_unit")}, ${getInventoryUnitSqlExpression("i.unit")})`;
@@ -26,10 +26,8 @@ const parseNullableNumber = (value: unknown) =>
     : null;
 
 export async function GET() {
-  const session = await getSession();
-  if (!session || !["kitchen", "admin", "manager", "restaurantManager"].includes(session.role)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-  }
+  const { error } = await requirePermission("kitchen");
+  if (error) return error;
 
   const result = await query<{
     id: string;

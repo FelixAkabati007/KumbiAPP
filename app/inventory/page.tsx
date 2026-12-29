@@ -75,7 +75,7 @@ import { playNotificationSound } from "@/lib/notifications";
 import { RoleGuard } from "@/components/role-guard";
 import { useAuth } from "@/components/auth-provider";
 import { getInventoryBaseUnit } from "@/lib/inventory-units";
-import { canAccessPageRoute, canTopUpInventory, canReviewInventoryVariance } from "@/lib/roles";
+import { canAccessApiRoute, canAccessPageRoute, canTopUpInventory, canReviewInventoryVariance } from "@/lib/roles";
 import { useRealtime } from "@/components/realtime-provider";
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({
@@ -384,11 +384,18 @@ function InventoryContent() {
   // Load inventory items on component mount
   useEffect(() => {
     void loadInventory();
+  }, [loadInventory]);
+
+  useEffect(() => {
+    if (!canAccessApiRoute(user?.role, "/api/hotel-activity")) {
+      setHotelActivityCount(0);
+      return;
+    }
     fetch("/api/hotel-activity?limit=100")
-      .then((response) => response.ok ? response.json() : [])
+      .then((response) => (response.ok ? response.json() : []))
       .then((events) => setHotelActivityCount(Array.isArray(events) ? events.length : 0))
       .catch(() => setHotelActivityCount(0));
-  }, []);
+  }, [user?.role]);
 
   const loadPendingVariances = useCallback(async () => {
     if (!canReviewVariance) return;
@@ -1347,7 +1354,35 @@ function InventoryContent() {
             </CardHeader>
             <CardContent>
               <div className="max-h-56 overflow-y-auto rounded-xl border border-orange-200 bg-background/70 p-2 dark:border-orange-800">
-                {selectedCategoryItems.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{selectedCategoryItems.map((item) => <button key={item.id} type="button" onClick={() => handleEditItem(item)} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-transparent bg-background px-3 py-2 text-left transition-colors hover:border-orange-300 hover:bg-orange-50 dark:hover:border-orange-700 dark:hover:bg-orange-950/30"><span className="min-w-0 truncate font-medium">{item.name}</span><span className="shrink-0 text-xs text-muted-foreground">{item.quantity} {item.unit}</span></button>)}</div> : <p className="p-4 text-center text-sm text-muted-foreground">No {selectedCategory} match your search.</p>}
+                {selectedCategoryItems.length > 0 ? <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{selectedCategoryItems.map((item) => {
+                  const canClickCategoryCard = canMutateExistingInventory || canTopUpStock;
+                  if (!canClickCategoryCard) {
+                    return (
+                      <div key={item.id} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-orange-200/70 bg-background px-3 py-2 text-left">
+                        <span className="min-w-0 truncate font-medium">{item.name}</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{item.quantity} {item.unit}</span>
+                      </div>
+                    );
+                  }
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (canMutateExistingInventory) {
+                          handleEditItem(item);
+                        } else if (canTopUpStock) {
+                          setTopUpItem(item);
+                          setTopUpPurchaseUnit(item.unit || "units");
+                        }
+                      }}
+                      className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-transparent bg-background px-3 py-2 text-left transition-colors hover:border-orange-300 hover:bg-orange-50 dark:hover:border-orange-700 dark:hover:bg-orange-950/30"
+                    >
+                      <span className="min-w-0 truncate font-medium">{item.name}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{item.quantity} {item.unit}</span>
+                    </button>
+                  );
+                })}</div> : <p className="p-4 text-center text-sm text-muted-foreground">No {selectedCategory} match your search.</p>}
               </div>
             </CardContent>
           </Card>
@@ -3112,7 +3147,9 @@ function InventoryContent() {
                           </div>
                           <p className="text-muted-foreground">{entry.reason || "Manual stock top-up"}</p>
                           <p className="text-xs text-muted-foreground">Staff ID: {entry.performed_by || "Unavailable"} · Role: {entry.performed_by_role || "Unavailable"}</p>
-                          <p className="text-xs text-muted-foreground">Price: {entry.purchase_packaging_price_before ?? "—"} → {entry.purchase_packaging_price_after ?? "—"}</p>
+                          {!hideFinancialValues && (
+                            <p className="text-xs text-muted-foreground">Price: {entry.purchase_packaging_price_before ?? "—"} → {entry.purchase_packaging_price_after ?? "—"}</p>
+                          )}
                           {entry.review_notes && <p className="text-xs text-amber-700 dark:text-amber-300">Review note: {entry.review_notes} (by {entry.reviewed_by_name || "Manager"})</p>}
                           {entry.evidence_pathname && (
                             <div className="mt-1">
