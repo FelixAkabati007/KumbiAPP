@@ -9,6 +9,7 @@ import {
 import { getAuthoritativeNow } from "@/lib/property-time";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 import { calculateTaxes, getTaxConfiguration, roundMoney } from "@/lib/tax";
+import { logAudit } from "@/lib/audit";
 
 const paramsSchema = z.object({
   reservationId: z.string().uuid({ message: "Invalid reservation id" }),
@@ -20,9 +21,10 @@ const addChargeSchema = z.object({
     .number()
     .positive({ message: "Amount must be greater than zero" })
     .max(1_000_000, { message: "Amount is too large" }),
+  unitAmount: z.coerce.number().positive().max(1_000_000).optional(),
   description: z.string().max(255).optional(),
   inventoryItemId: z.string().uuid().optional(),
-  quantity: z.coerce.number().positive().optional(),
+  quantity: z.coerce.number().positive().max(1000).optional(),
   payNow: z.boolean().optional(),
   paymentMethod: z.enum(["cash", "card", "mobile"]).optional(),
 });
@@ -118,7 +120,8 @@ export async function GET(
     }
 
     const items = await query(
-      `SELECT i.id, i.category, i.description, i.quantity, i.unit_amount, i.total_amount, i.source_type, i.source_id, i.created_at,
+      `SELECT i.id, i.category, i.description, i.quantity, i.unit_amount, i.total_amount,
+              i.net_amount, i.tax_amount, i.source_type, i.source_id, i.created_at,
               i.created_by,
               u.name AS performed_by_name, u.email AS performed_by_email, u.role AS performed_by_role
        FROM guest_folio_items i
@@ -193,10 +196,18 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    const { chargeType, amount: baseAmount, payNow = false, paymentMethod = "cash" } = validationResult.data;
+    const {
+      chargeType,
+      amount: rawAmount,
+      unitAmount: rawUnitAmount,
+      quantity: rawQuantity,
+      inventoryItemId,
+      payNow = false,
+      paymentMethod = "cash",
+    } = validationResult.data;
+    const qty = Number(rawQuantity ?? 1);
     const taxModule = chargeType === "food" ? "pos" : "rooms";
-    const taxes = calculateTaxes(baseAmount, await getTaxConfiguration(), taxModule);
-    const amount = roundMoney(taxes.total);
+    const taxConfig = await getTaxConfiguration();
     const column = chargeColumn[chargeType];
 
     const result = await transaction(async (client) => {
@@ -215,22 +226,105 @@ export async function PATCH(
         throw new Error("RESERVATION_NOT_CHECKED_IN");
       }
 
-      const rawDescription = validationResult.data.description?.trim() || `${chargeType} charge`;
+      let resolvedDescription = validationResult.data.description?.trim() || `${chargeType} charge`;
+      let baseAmount = rawUnitAmount != null ? roundMoney(rawUnitAmount * qty) : roundMoney(rawAmount);
+      let inventoryAuditItem: { id: string; name: string; unitSellingPrice: number } | null = null;
+
+      if (inventoryItemId) {
+        const supplyRes = await client.query<{
+          id: string;
+          name: string | null;
+          category: string | null;
+          department_scope: string | null;
+          is_guest_folio_item: boolean | null;
+          quantity: string | number | null;
+          unit: string | null;
+          selling_price: string | number | null;
+        }>(
+          `SELECT id, name, category, COALESCE(department_scope, 'shared') AS department_scope,
+                  COALESCE(is_guest_folio_item, false) AS is_guest_folio_item,
+                  quantity, unit, selling_price
+           FROM inventory
+           WHERE id = $1
+           FOR UPDATE`,
+          [inventoryItemId],
+        );
+        const supply = supplyRes.rows[0];
+        if (!supply) {
+          throw new Error("Selected inventory item was not found");
+        }
+        const scope = String(supply.department_scope ?? "shared").toLowerCase();
+        const storedSellingPrice =
+          supply.selling_price !== null && supply.selling_price !== undefined
+            ? Number(supply.selling_price)
+            : 0;
+        if (
+          String(supply.category ?? "").toLowerCase() !== "supply" ||
+          !["hotel", "shared"].includes(scope) ||
+          !Boolean(supply.is_guest_folio_item) ||
+          storedSellingPrice <= 0
+        ) {
+          await logAudit({
+            action: "FOLIO_NON_RETAIL_SUPPLY_BLOCKED",
+            entityType: "INVENTORY",
+            entityId: supply.id,
+            performedBy: session.id,
+            details: {
+              reservationId,
+              reservationNumber: folio.reservation_number,
+              itemName: supply.name,
+              category: supply.category,
+              departmentScope: scope,
+              isGuestFolioItem: Boolean(supply.is_guest_folio_item),
+              sellingPrice: storedSellingPrice,
+              actorRole: session.role,
+              actorEmail: session.email,
+            },
+          });
+          throw new Error("Only approved Guest Retail supplies with an active Folio selling price can be billed here");
+        }
+        if (Number(supply.quantity ?? 0) < qty) {
+          throw new Error("Selected inventory item is out of stock");
+        }
+        const canOverrideConfiguredPrice = ["admin", "manager", "hotelManager"].includes(session.role);
+        if (!canOverrideConfiguredPrice) {
+          baseAmount = roundMoney(storedSellingPrice * qty);
+        }
+        inventoryAuditItem = {
+          id: supply.id,
+          name: supply.name ?? resolvedDescription,
+          unitSellingPrice: storedSellingPrice,
+        };
+        if (!validationResult.data.description?.trim() && supply.name) {
+          resolvedDescription = supply.name.trim();
+        }
+      }
+
+      const taxes = calculateTaxes(baseAmount, taxConfig, taxModule);
+      const amount = roundMoney(taxes.total);
+      const unitTaxInclusiveAmount = roundMoney(amount / qty);
+
+      const rawDescription = resolvedDescription;
       const itemDescription = payNow
         ? `${rawDescription} (Paid Instantly · ${paymentMethod})`
         : rawDescription;
 
       await client.query(
         `INSERT INTO guest_folio_items
-          (reservation_id, folio_id, category, description, quantity, unit_amount, total_amount, source_type, created_by)
-         VALUES ($1, $2, $3, $4, 1, $5, $5, $6, $7)`,
+          (reservation_id, folio_id, category, description, quantity, unit_amount, total_amount, net_amount, tax_amount, source_type, source_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
         [
           reservationId,
           folio.id,
           chargeType,
           itemDescription,
+          qty,
+          unitTaxInclusiveAmount,
           amount,
+          taxes.subtotal,
+          taxes.tax,
           payNow ? "folio_instant" : "folio",
+          inventoryItemId ?? null,
           session.id,
         ],
       );
@@ -248,10 +342,20 @@ export async function PATCH(
         customerName: folio.guest_name,
         roomNumber: folio.room_number,
         chargeType,
+        inventoryItemId: inventoryItemId ?? null,
+        quantity: qty,
         payNow,
         paymentMethod: payNow ? paymentMethod : "guest-folio",
         description: rawDescription,
-        items: [{ name: rawDescription, quantity: 1, price: amount, category: chargeType }],
+        items: [
+          {
+            name: rawDescription,
+            quantity: qty,
+            price: unitTaxInclusiveAmount,
+            total: amount,
+            category: chargeType,
+          },
+        ],
         grossAmount: amount,
         subtotal: taxes.subtotal,
         taxAmount: taxes.tax,
@@ -317,8 +421,8 @@ export async function PATCH(
         });
       }
 
-      if (validationResult.data.inventoryItemId && validationResult.data.quantity) {
-        const deductQty = Number(validationResult.data.quantity);
+      if (validationResult.data.inventoryItemId) {
+        const deductQty = qty;
         const invRow = await client.query(
           `UPDATE inventory
            SET quantity = quantity - $1,
@@ -342,9 +446,31 @@ export async function PATCH(
             -deductQty,
             chargeReference,
             session.id,
-            `Manual folio charge: ${validationResult.data.description || chargeType}`,
+            `Guest folio sale (${deductQty}x): ${rawDescription}`,
           ]
         );
+        await logAudit({
+          action: "HOTEL_FOLIO_SUPPLY_SOLD",
+          entityType: "INVENTORY",
+          entityId: validationResult.data.inventoryItemId,
+          performedBy: session.id,
+          details: {
+            reservationId,
+            reservationNumber: folio.reservation_number,
+            roomNumber: folio.room_number,
+            itemName: inventoryAuditItem?.name ?? rawDescription,
+            quantitySold: deductQty,
+            unitSellingPrice: inventoryAuditItem?.unitSellingPrice ?? null,
+            netSubtotal: taxes.subtotal,
+            taxAmount: taxes.tax,
+            totalBilled: amount,
+            payNow,
+            paymentMethod: payNow ? paymentMethod : "guest-folio",
+            chargeReference,
+            actorName: session.name,
+            actorRole: session.role,
+          },
+        });
       }
 
       const updated = await client.query(
@@ -359,7 +485,8 @@ export async function PATCH(
       );
       if (!updated.rows[0]) return null;
       const items = await client.query(
-        `SELECT i.id, i.category, i.description, i.quantity, i.unit_amount, i.total_amount, i.source_type, i.source_id, i.created_at,
+        `SELECT i.id, i.category, i.description, i.quantity, i.unit_amount, i.total_amount,
+                i.net_amount, i.tax_amount, i.source_type, i.source_id, i.created_at,
                 i.created_by,
                 u.name AS performed_by_name, u.email AS performed_by_email, u.role AS performed_by_role
          FROM guest_folio_items i
@@ -367,7 +494,17 @@ export async function PATCH(
          WHERE i.folio_id = $1 ORDER BY i.created_at ASC`,
         [folio.id],
       );
-      return { ...updated.rows[0], items: items.rows };
+      return {
+        ...updated.rows[0],
+        items: items.rows,
+        addedCharge: {
+          subtotal: taxes.subtotal,
+          tax: taxes.tax,
+          total: amount,
+          breakdown: taxes.breakdown,
+          quantity: qty,
+        },
+      };
     });
 
     if (!result) {
@@ -384,7 +521,11 @@ export async function PATCH(
         { status: 409 },
       );
     }
-    if (message === "Selected inventory item is out of stock") {
+    if (
+      message === "Selected inventory item is out of stock" ||
+      message === "Selected inventory item was not found" ||
+      message === "Only approved Guest Retail supplies with an active Folio selling price can be billed here"
+    ) {
       return NextResponse.json({ error: message }, { status: 409 });
     }
     return NextResponse.json(

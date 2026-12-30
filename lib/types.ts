@@ -50,6 +50,8 @@ export interface InventoryItem {
   containerCount?: string;
   costPerContainer?: string;
   costPerItem?: string;
+  sellingPrice?: string;
+  isGuestFolioItem?: boolean;
   reorderLevel: string;
   cost: string;
   supplier: string;

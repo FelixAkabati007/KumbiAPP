@@ -57,6 +57,7 @@ import { printHotelReceipt, type HotelReceiptItem } from "@/lib/hotel-receipt-pr
 import { useReceiptSettings } from "@/components/receipt-settings-provider";
 import { useSettings } from "@/components/settings-provider";
 import { calculateHotelStayPricing } from "@/lib/hotels/stay-pricing";
+import { calculateTaxes } from "@/lib/tax-calc";
 import { StatutoryLevyTotalsSection } from "@/components/receipt/statutory-levy-totals-section";
 import {
   LiveSyncToolbar,
@@ -136,6 +137,17 @@ interface MenuItem {
   category: string;
 }
 
+interface FolioSupplyItem {
+  id: string;
+  name: string;
+  sku: string;
+  category: string;
+  departmentScope: string;
+  quantity: number;
+  unit: string;
+  sellingPrice: number | null;
+}
+
 interface GuestFolio {
   id: string;
   reservation_id: string;
@@ -153,7 +165,11 @@ interface GuestFolio {
   items?: Array<{
     id: string;
     description: string;
+    quantity?: string | number;
+    unit_amount?: string | number;
     total_amount: string;
+    net_amount?: string | number | null;
+    tax_amount?: string | number | null;
     category?: string;
     source_type?: string;
     source_id?: string | null;
@@ -248,6 +264,11 @@ function CheckInPage() {
   );
   const [chargeAmount, setChargeAmount] = useState("");
   const [chargeDescription, setChargeDescription] = useState("");
+  const [chargeQuantity, setChargeQuantity] = useState("1");
+  const [folioSupplies, setFolioSupplies] = useState<FolioSupplyItem[]>([]);
+  const [loadingFolioSupplies, setLoadingFolioSupplies] = useState(false);
+  const [supplySearch, setSupplySearch] = useState("");
+  const [selectedSupplyId, setSelectedSupplyId] = useState<string>("custom");
   const [instantPayMethod, setInstantPayMethod] = useState<"cash" | "card" | "mobile">("cash");
   const [addingCharge, setAddingCharge] = useState(false);
   const [folioRefundTarget, setFolioRefundTarget] = useState<{
@@ -916,6 +937,17 @@ function CheckInPage() {
     setChargeType("service");
     setChargeAmount("");
     setChargeDescription("");
+    setChargeQuantity("1");
+    setSelectedSupplyId("custom");
+    setSupplySearch("");
+    setLoadingFolioSupplies(true);
+    fetch("/api/hotels/folios/supplies", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        setFolioSupplies(Array.isArray(data?.supplies) ? data.supplies : []);
+      })
+      .catch(() => setFolioSupplies([]))
+      .finally(() => setLoadingFolioSupplies(false));
     setLoadingFolio(true);
     try {
       const response = await fetch(`/api/hotels/folios/${guest.id}`, {
@@ -1011,15 +1043,41 @@ function CheckInPage() {
 
   const handleAddCharge = async (payNow = false) => {
     if (!folioGuest) return;
-    const amount = Number(chargeAmount);
-    if (!chargeAmount || isNaN(amount) || amount <= 0) {
+    const selectedSupply =
+      chargeType === "other" && selectedSupplyId !== "custom"
+        ? folioSupplies.find((s) => s.id === selectedSupplyId) ?? null
+        : null;
+    const parsedQty = Math.max(1, Number(chargeQuantity || 1));
+    const unitAmount = Number(chargeAmount);
+    if (!chargeAmount || !Number.isFinite(unitAmount) || unitAmount <= 0) {
       toast({
         title: "Invalid amount",
-        description: "Enter a charge amount greater than zero.",
+        description: "Enter a unit price greater than zero.",
         variant: "destructive",
       });
       return;
     }
+    if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+      toast({
+        title: "Invalid quantity",
+        description: "Quantity must be at least 1.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (selectedSupply && parsedQty > selectedSupply.quantity) {
+      toast({
+        title: "Insufficient stock",
+        description: `Only ${selectedSupply.quantity} ${selectedSupply.unit} of ${selectedSupply.name} available in stock.`,
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const lineNetAmount = Math.round(unitAmount * parsedQty * 100) / 100;
+    const effectiveDescription =
+      chargeDescription.trim() ||
+      (selectedSupply ? `${selectedSupply.name}${parsedQty > 1 ? ` (${parsedQty} ${selectedSupply.unit})` : ""}` : "");
 
     setAddingCharge(true);
     try {
@@ -1028,8 +1086,11 @@ function CheckInPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           chargeType,
-          amount,
-          description: chargeDescription || undefined,
+          amount: lineNetAmount,
+          unitAmount,
+          quantity: parsedQty,
+          inventoryItemId: selectedSupply?.id,
+          description: effectiveDescription || undefined,
           payNow,
           paymentMethod: payNow ? instantPayMethod : undefined,
         }),
@@ -1044,11 +1105,23 @@ function CheckInPage() {
       }));
       setChargeAmount("");
       setChargeDescription("");
+      setChargeQuantity("1");
+      setSelectedSupplyId("custom");
+      setSupplySearch("");
+      if (selectedSupply) {
+        fetch("/api/hotels/folios/supplies", { cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (Array.isArray(data?.supplies)) setFolioSupplies(data.supplies);
+          })
+          .catch(() => undefined);
+      }
+      const taxedChargedTotal = Number(payload?.addedCharge?.total ?? lineNetAmount);
       toast({
         title: payNow ? "Instant payment confirmed" : "Charge added to folio",
         description: payNow
-          ? `GHS ${amount.toFixed(2)} paid immediately (${instantPayMethod}). Outstanding folio balance remains clear for checkout.`
-          : "Added to guest folio balance for payment at checkout.",
+          ? `GHS ${taxedChargedTotal.toFixed(2)} (incl. GRA levies) paid immediately (${instantPayMethod}). Outstanding folio balance remains clear for checkout.`
+          : `GHS ${taxedChargedTotal.toFixed(2)} (incl. GRA levies) added to guest folio balance for payment at checkout.`,
       });
       await fetchCheckedInGuests();
     } catch (error) {
@@ -2339,7 +2412,7 @@ Select active menu items, take payment immediately, and send the
                     </p>
                   </div>
                   <Badge variant="outline" className="shrink-0">
-                    GHS {restaurantTotal.toFixed(2)}
+                    GHS {(restaurantTotal > 0 ? calculateTaxes(restaurantTotal, appSettings.system.taxConfiguration, "pos").total : 0).toFixed(2)}
                   </Badge>
                 </div>
                 {loadingRestaurantMenu ? (
@@ -2416,6 +2489,30 @@ Select active menu items, take payment immediately, and send the
                     </div>
                   </div>
                 )}
+                {restaurantTotal > 0 && (() => {
+                  const posTaxes = calculateTaxes(
+                    restaurantTotal,
+                    appSettings.system.taxConfiguration,
+                    "pos",
+                  );
+                  return (
+                    <div
+                      data-testid="folio-fb-tax-preview"
+                      className="rounded-lg border border-orange-200 bg-background/90 p-2.5 text-xs dark:border-orange-800"
+                    >
+                      <StatutoryLevyTotalsSection
+                        grossSubtotal={restaurantTotal}
+                        subtotal={posTaxes.subtotal}
+                        taxResult={posTaxes}
+                        total={posTaxes.total}
+                        config={appSettings.system.taxConfiguration}
+                        currencyPrefix="GHS "
+                        module="pos"
+                        totalLabel="Total Payable (Incl. GRA Tax):"
+                      />
+                    </div>
+                  );
+                })()}
                 {latestRestaurantOrder && (
                   <p className="rounded-lg bg-emerald-50 p-2 text-xs text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
                     {latestRestaurantOrder.orderNumber} sent to restaurant and
@@ -2450,36 +2547,210 @@ Select active menu items, take payment immediately, and send the
                     Instant pay keeps checkout balance at GHS 0.00
                   </Badge>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <Select
-                    value={chargeType}
-                    onValueChange={(v) => setChargeType(v as typeof chargeType)}
-                  >
-                    <SelectTrigger className="rounded-lg">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="service">Service</SelectItem>
-                      <SelectItem value="food">Food & Beverage</SelectItem>
-                      <SelectItem value="other">Other</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    placeholder="Amount (GHS)"
-                    value={chargeAmount}
-                    onChange={(e) => setChargeAmount(e.target.value)}
-                    className="rounded-lg"
-                  />
-                </div>
-                <Input
-                  placeholder="Item or service description (e.g. Toothbrush, Laundry)"
-                  value={chargeDescription}
-                  onChange={(e) => setChargeDescription(e.target.value)}
-                  className="rounded-lg"
-                />
+                {(() => {
+                  const selectedSupply =
+                    chargeType === "other" && selectedSupplyId !== "custom"
+                      ? folioSupplies.find((s) => s.id === selectedSupplyId) ?? null
+                      : null;
+                  const supplyFilter = supplySearch.trim().toLowerCase();
+                  const filteredSupplies = folioSupplies.filter(
+                    (s) =>
+                      !supplyFilter ||
+                      `${s.name} ${s.sku} ${s.departmentScope}`.toLowerCase().includes(supplyFilter),
+                  );
+                  const unitPriceNum = Number(chargeAmount || 0);
+                  const qtyNum = Math.max(1, Number(chargeQuantity || 1));
+                  const lineNet = Number.isFinite(unitPriceNum) && unitPriceNum > 0
+                    ? Math.round(unitPriceNum * qtyNum * 100) / 100
+                    : 0;
+                  const chargeTaxModule = chargeType === "food" ? "pos" : "rooms";
+                  const chargeTaxPreview =
+                    lineNet > 0
+                      ? calculateTaxes(lineNet, appSettings.system.taxConfiguration, chargeTaxModule)
+                      : null;
+
+                  return (
+                    <>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <Select
+                          value={chargeType}
+                          onValueChange={(v) => {
+                            const nextType = v as typeof chargeType;
+                            setChargeType(nextType);
+                            if (nextType !== "other") {
+                              setSelectedSupplyId("custom");
+                              setChargeQuantity("1");
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="rounded-lg" aria-label="Charge category">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="service">Service</SelectItem>
+                            <SelectItem value="food">Food &amp; Beverage</SelectItem>
+                            <SelectItem value="other">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <Input
+                          type="number"
+                          min={1}
+                          step={1}
+                          max={selectedSupply ? selectedSupply.quantity : undefined}
+                          placeholder="Qty"
+                          aria-label="Quantity"
+                          value={chargeQuantity}
+                          onChange={(e) => setChargeQuantity(e.target.value)}
+                          className="rounded-lg"
+                        />
+                        <Input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          placeholder={qtyNum > 1 ? "Unit Price (GHS)" : "Amount (GHS)"}
+                          aria-label="Unit price (GHS)"
+                          value={chargeAmount}
+                          onChange={(e) => setChargeAmount(e.target.value)}
+                          className="rounded-lg"
+                        />
+                      </div>
+
+                      {chargeType === "other" && (
+                        <div
+                          data-testid="folio-other-supplies-picker"
+                          className="space-y-2 rounded-lg border border-orange-200 bg-orange-50/40 p-2.5 dark:border-orange-900/50 dark:bg-orange-950/20"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-semibold text-orange-900 dark:text-orange-100">
+                              Guest Retail Amenities (Bulbs, Cleaning &amp; Kitchen Excluded)
+                            </p>
+                            <Badge variant="outline" className="text-[10px]">
+                              {folioSupplies.length} retail items
+                            </Badge>
+                          </div>
+                          <Input
+                            value={supplySearch}
+                            onChange={(e) => setSupplySearch(e.target.value)}
+                            placeholder="Search Toothbrush, Pepsodent, Deodorant, Spray..."
+                            aria-label="Search hotel supplies"
+                            className="h-8 rounded-lg bg-background text-xs"
+                          />
+                          {loadingFolioSupplies ? (
+                            <Skeleton className="h-16 w-full" />
+                          ) : (
+                            <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedSupplyId("custom");
+                                  setChargeDescription("");
+                                  setChargeAmount("");
+                                  setChargeQuantity("1");
+                                }}
+                                className={`flex w-full items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-xs transition ${
+                                  selectedSupplyId === "custom"
+                                    ? "border-orange-500 bg-orange-100/70 font-semibold text-orange-950 dark:bg-orange-950/60 dark:text-orange-100"
+                                    : "bg-background hover:bg-muted/60"
+                                }`}
+                              >
+                                <span>Custom / Service Item (e.g. Laundry, Keycard)</span>
+                                <span className="text-[10px] text-muted-foreground">Manual price</span>
+                              </button>
+                              {filteredSupplies.map((supply) => {
+                                const isSelected = selectedSupplyId === supply.id;
+                                const isOutOfStock = supply.quantity <= 0;
+                                const hasGuestPrice =
+                                  supply.sellingPrice !== null && supply.sellingPrice > 0;
+                                return (
+                                  <button
+                                    key={supply.id}
+                                    type="button"
+                                    disabled={isOutOfStock}
+                                    onClick={() => {
+                                      setSelectedSupplyId(supply.id);
+                                      setChargeDescription(supply.name);
+                                      setChargeQuantity("1");
+                                      setChargeAmount(
+                                        hasGuestPrice ? Number(supply.sellingPrice).toFixed(2) : "",
+                                      );
+                                    }}
+                                    className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                      isSelected
+                                        ? "border-orange-500 bg-orange-100/80 text-orange-950 dark:bg-orange-950/60 dark:text-orange-100"
+                                        : "bg-background hover:bg-muted/60"
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="truncate font-medium">{supply.name}</p>
+                                      <p className="text-[11px] text-muted-foreground capitalize">
+                                        {supply.departmentScope} · {supply.quantity} {supply.unit} left
+                                      </p>
+                                    </div>
+                                    <Badge
+                                      variant={hasGuestPrice ? "secondary" : "outline"}
+                                      className={
+                                        hasGuestPrice
+                                          ? "shrink-0 bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+                                          : "shrink-0 text-[10px]"
+                                      }
+                                    >
+                                      {hasGuestPrice
+                                        ? `GHS ${Number(supply.sellingPrice).toFixed(2)}`
+                                        : "Enter price"}
+                                    </Badge>
+                                  </button>
+                                );
+                              })}
+                              {filteredSupplies.length === 0 && (
+                                <p className="rounded-lg border border-dashed p-2 text-center text-xs text-muted-foreground">
+                                  {folioSupplies.length === 0
+                                    ? "No guest retail amenities are enabled yet. In Inventory, edit a Hotel/Shared supply (e.g. Toothbrush, Pepsodent) and enable 'Sell to Guests on Folio'."
+                                    : "No guest retail amenities match that search."}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <Input
+                        placeholder={
+                          chargeType === "other"
+                            ? "Selected item or custom description (e.g. Toothbrush, Laundry)"
+                            : "Item or service description (e.g. Laundry, Pressing, Room Service)"
+                        }
+                        value={chargeDescription}
+                        onChange={(e) => setChargeDescription(e.target.value)}
+                        className="rounded-lg"
+                      />
+
+                      {chargeTaxPreview && (
+                        <div
+                          data-testid="folio-charge-tax-preview"
+                          className="rounded-lg border border-orange-200 bg-orange-50/60 p-2.5 text-xs dark:border-orange-900/50 dark:bg-orange-950/20"
+                        >
+                          <div className="mb-1 flex items-center justify-between text-[11px] font-medium text-orange-950 dark:text-orange-100">
+                            <span>
+                              {chargeDescription.trim() || selectedSupply?.name || "Folio Charge"} × {qtyNum}
+                            </span>
+                            <span>Net: GHS {lineNet.toFixed(2)}</span>
+                          </div>
+                          <StatutoryLevyTotalsSection
+                            grossSubtotal={lineNet}
+                            subtotal={chargeTaxPreview.subtotal}
+                            taxResult={chargeTaxPreview}
+                            total={chargeTaxPreview.total}
+                            config={appSettings.system.taxConfiguration}
+                            currencyPrefix="GHS "
+                            paymentMethod={instantPayMethod}
+                            module={chargeTaxModule}
+                            totalLabel="Total Payable:"
+                          />
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
                   <Select
                     value={instantPayMethod}
@@ -2635,35 +2906,37 @@ Select active menu items, take payment immediately, and send the
                 variant="outline"
                 className="gap-2"
                 onClick={() => {
-                  const folioItems: HotelReceiptItem[] = [];
-                  if (Number(folio.room_charge || 0) > 0) {
-                    folioItems.push({
-                      description: "Room Accommodation Charges",
-                      quantity: 1,
-                      totalAmount: Number(folio.room_charge),
-                    });
-                  }
-                  if (Number(folio.service_charges || 0) > 0) {
-                    folioItems.push({
-                      description: "Incidental Service Charges",
-                      quantity: 1,
-                      totalAmount: Number(folio.service_charges),
-                    });
-                  }
-                  if (Number(folio.food_charges || 0) > 0) {
-                    folioItems.push({
-                      description: "Food & Beverage Charges",
-                      quantity: 1,
-                      totalAmount: Number(folio.food_charges),
-                    });
-                  }
-                  if (Number(folio.other_charges || 0) > 0) {
-                    folioItems.push({
-                      description: "Other Miscellaneous Charges",
-                      quantity: 1,
-                      totalAmount: Number(folio.other_charges),
-                    });
-                  }
+                  const rawFolioItems = (folio.items ?? []).filter(
+                    (it) => Number(it.total_amount) > 0,
+                  );
+                  const folioItems: HotelReceiptItem[] = rawFolioItems.length
+                    ? rawFolioItems.map((it) => ({
+                        description: `${it.description}${it.category ? ` (${it.category})` : ""}`,
+                        quantity: Number(it.quantity || 1),
+                        totalAmount: Number(it.total_amount),
+                      }))
+                    : [
+                        ...(Number(folio.room_charge || 0) > 0
+                          ? [{ description: "Room Accommodation Charges", quantity: 1, totalAmount: Number(folio.room_charge) }]
+                          : []),
+                        ...(Number(folio.service_charges || 0) > 0
+                          ? [{ description: "Incidental Service Charges", quantity: 1, totalAmount: Number(folio.service_charges) }]
+                          : []),
+                        ...(Number(folio.food_charges || 0) > 0
+                          ? [{ description: "Food & Beverage Charges", quantity: 1, totalAmount: Number(folio.food_charges) }]
+                          : []),
+                        ...(Number(folio.other_charges || 0) > 0
+                          ? [{ description: "Other Miscellaneous Charges", quantity: 1, totalAmount: Number(folio.other_charges) }]
+                          : []),
+                      ];
+                  const explicitTaxSum = rawFolioItems.reduce(
+                    (sum, it) => sum + Number(it.tax_amount || 0),
+                    0,
+                  );
+                  const explicitNetSum = rawFolioItems.reduce(
+                    (sum, it) => sum + Number(it.net_amount || 0),
+                    0,
+                  );
                   void printHotelReceipt({
                     title: "Guest Folio Statement",
                     hotel: hotelReceiptIdentity,
@@ -2681,7 +2954,11 @@ Select active menu items, take payment immediately, and send the
                             totalAmount: Number(folio.total_charges || 0),
                           },
                         ],
-                    subtotal: Number(folio.total_charges || 0),
+                    subtotal:
+                      explicitNetSum > 0 && explicitTaxSum > 0
+                        ? explicitNetSum
+                        : undefined,
+                    tax: explicitTaxSum > 0 ? explicitTaxSum : undefined,
                     total: Number(folio.total_charges || 0),
                     taxInclusive: true,
                     balance: Number(folio.balance || 0),

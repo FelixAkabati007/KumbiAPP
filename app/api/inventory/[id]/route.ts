@@ -44,6 +44,8 @@ export async function PUT(
       containerCount,
       costPerContainer,
       costPerItem,
+      sellingPrice,
+      isGuestFolioItem,
       baseUnit,
       densityGPerMl,
       recipeUnit,
@@ -62,6 +64,7 @@ export async function PUT(
       [quantityPerContainer, "Quantity per container"],
       [containerCount, "Container count"],
       [costPerContainer, "Cost per container"],
+      [sellingPrice, "Guest selling price"],
       [densityGPerMl, "Density"],
       [conversionRatio, "Conversion ratio"],
       [chefYieldPerStockUnit, "Chef yield per stock unit"],
@@ -133,12 +136,52 @@ export async function PUT(
     if (hasChefYield && (!Number.isFinite(Number(normalizedChefYield)) || Number(normalizedChefYield) <= 0)) return NextResponse.json({ error: "Chef yield must be greater than zero" }, { status: 400 });
 
     const beforeResult = await query(
-      "SELECT id, name, sku, category, quantity, unit, base_unit, container_unit, container_count, supplier, cost_price, cost_per_container, quantity_per_container, cost_per_item, recipe_unit, conversion_ratio, conversion_type, density_g_per_ml, chef_yield_per_stock_unit FROM inventory WHERE id = $1",
+      "SELECT id, name, sku, category, department_scope, is_guest_folio_item, selling_price, quantity, unit, base_unit, container_unit, container_count, supplier, cost_price, cost_per_container, quantity_per_container, cost_per_item, recipe_unit, conversion_ratio, conversion_type, density_g_per_ml, chef_yield_per_stock_unit FROM inventory WHERE id = $1",
       [id],
     );
     const before = beforeResult.rows[0];
     if (!before)
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
+
+    const effectiveCategory = String(category ?? before.category ?? "ingredient").toLowerCase();
+    const effectiveScope = String(
+      departmentScope !== undefined &&
+      ["housekeeping", "kitchen", "restaurant", "hotel", "operations", "shared"].includes(String(departmentScope))
+        ? departmentScope
+        : before.department_scope ?? "shared",
+    ).toLowerCase();
+    const requestedGuestRetail =
+      isGuestFolioItem !== undefined ? Boolean(isGuestFolioItem) : Boolean(before.is_guest_folio_item);
+    const effectiveGuestRetail =
+      effectiveCategory === "supply" && ["hotel", "shared"].includes(effectiveScope)
+        ? requestedGuestRetail
+        : false;
+    const effectiveSellingPriceNum =
+      sellingPrice !== undefined
+        ? sellingPrice === null || String(sellingPrice).trim() === ""
+          ? null
+          : Number(sellingPrice)
+        : before.selling_price != null
+          ? Number(before.selling_price)
+          : null;
+    if (
+      requestedGuestRetail &&
+      (effectiveCategory !== "supply" || !["hotel", "shared"].includes(effectiveScope))
+    ) {
+      return NextResponse.json(
+        { error: "Only Hotel Operations or Shared supplies can be enabled for Guest Folio billing" },
+        { status: 400 },
+      );
+    }
+    if (
+      effectiveGuestRetail &&
+      (effectiveSellingPriceNum === null || !Number.isFinite(effectiveSellingPriceNum) || effectiveSellingPriceNum <= 0)
+    ) {
+      return NextResponse.json(
+        { error: "Set a Guest Selling Price greater than zero before enabling Folio retail billing" },
+        { status: 400 },
+      );
+    }
 
     const effectiveStockUnit = unit === undefined ? before.unit : unit;
     const effectiveContainerUnit =
@@ -279,12 +322,26 @@ export async function PUT(
           ? autoConversionRatio
           : undefined;
 
+    const normalizedSellingPrice =
+      sellingPrice === undefined
+        ? undefined
+        : sellingPrice === null || String(sellingPrice).trim() === ""
+          ? null
+          : Number(sellingPrice).toFixed(2);
+
     for (const [column, value] of [
       ["container_unit", normalizedContainerUnit],
       ["quantity_per_container", quantityPerContainer],
       ["container_count", syncedContainerCount],
       ["cost_per_container", costPerContainer],
       ["cost_per_item", resolvedCostPerItem],
+      ["selling_price", normalizedSellingPrice],
+      [
+        "is_guest_folio_item",
+        isGuestFolioItem !== undefined || category !== undefined || departmentScope !== undefined
+          ? effectiveGuestRetail
+          : undefined,
+      ],
       ["base_unit", normalizedBaseUnit],
       ["density_g_per_ml", normalizedDensity],
       ["recipe_unit", normalizedRecipeUnit],
@@ -409,6 +466,7 @@ export async function PUT(
       name: r.name ?? "",
       sku: r.sku ?? "",
       category: r.category ?? "ingredient",
+      departmentScope: r.department_scope ?? "shared",
       quantity: String(r.quantity),
       unit: r.unit ?? "units",
       containerUnit: r.container_unit ?? "",
@@ -416,6 +474,8 @@ export async function PUT(
       containerCount: String(r.container_count ?? 0),
       costPerContainer: String(r.cost_per_container ?? 0),
       costPerItem: String(r.cost_per_item ?? 0),
+      sellingPrice: r.selling_price != null ? String(r.selling_price) : "",
+      isGuestFolioItem: Boolean(r.is_guest_folio_item),
       reorderLevel: String(r.reorder_level ?? 0),
       cost: String(r.cost_price ?? 0),
       supplier: r.supplier ?? "",

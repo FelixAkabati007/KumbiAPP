@@ -96,6 +96,8 @@ export async function GET() {
           containerCount: String(effectiveContainerCount),
           costPerContainer: String(r.cost_per_container ?? 0),
           costPerItem: String(effectiveCostPerItem),
+          sellingPrice: r.selling_price != null ? String(r.selling_price) : "",
+          isGuestFolioItem: Boolean(r.is_guest_folio_item),
           reorderLevel: String(r.reorder_level ?? 0),
           cost: String(effectiveCostPrice),
           supplier: r.supplier ?? "",
@@ -145,6 +147,8 @@ export async function POST(req: Request) {
       containerCount,
       costPerContainer,
       costPerItem,
+      sellingPrice,
+      isGuestFolioItem,
       baseUnit,
       densityGPerMl,
       recipeUnit,
@@ -162,6 +166,27 @@ export async function POST(req: Request) {
     })) {
       const error = validateInventoryNumber(value, field);
       if (error) return NextResponse.json({ error }, { status: 400 });
+    }
+    const resolvedScope = departmentScope ? String(departmentScope).toLowerCase() : "shared";
+    const resolvedCat = category ? String(category).toLowerCase() : "ingredient";
+    const wantsGuestRetail = Boolean(isGuestFolioItem);
+    const parsedSellingPrice =
+      sellingPrice !== undefined && sellingPrice !== null && String(sellingPrice).trim() !== ""
+        ? Number(sellingPrice)
+        : null;
+    if (wantsGuestRetail) {
+      if (resolvedCat !== "supply" || !["hotel", "shared"].includes(resolvedScope)) {
+        return NextResponse.json(
+          { error: "Only Hotel Operations or Shared supplies can be enabled for Guest Folio billing" },
+          { status: 400 },
+        );
+      }
+      if (parsedSellingPrice === null || !Number.isFinite(parsedSellingPrice) || parsedSellingPrice <= 0) {
+        return NextResponse.json(
+          { error: "Set a Guest Selling Price greater than zero before enabling Folio retail billing" },
+          { status: 400 },
+        );
+      }
     }
     if (unit && !isInventoryUnit(String(unit)))
       return NextResponse.json(
@@ -227,6 +252,7 @@ export async function POST(req: Request) {
       containerCount,
       costPerContainer,
       costPerItem,
+      sellingPrice,
     })) {
       const error = validateInventoryNumber(value, field);
       if (error) return NextResponse.json({ error }, { status: 400 });
@@ -367,6 +393,24 @@ export async function POST(req: Request) {
         [res.rows[0].id, String(departmentScope)],
       );
     }
+
+    const effectiveIsGuestFolio =
+      wantsGuestRetail &&
+      resolvedCat === "supply" &&
+      ["hotel", "shared"].includes(resolvedScope);
+    await client.query(
+      `UPDATE inventory
+       SET selling_price = $2,
+           is_guest_folio_item = $3
+       WHERE id = $1`,
+      [
+        res.rows[0].id,
+        parsedSellingPrice !== null && Number.isFinite(parsedSellingPrice) && parsedSellingPrice >= 0
+          ? parsedSellingPrice.toFixed(2)
+          : null,
+        effectiveIsGuestFolio,
+      ],
+    );
 
     return res;
     });

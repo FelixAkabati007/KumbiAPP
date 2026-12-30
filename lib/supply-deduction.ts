@@ -43,6 +43,7 @@ export type DeductSuppliesOptions = {
   lines: SupplyDeductionLineInput[];
   allowedScopes?: InventoryDepartmentScope[];
   allowedCategories?: string[];
+  rejectGuestFolioItems?: boolean;
   roomId?: string | null;
   roomNumber?: string | null;
   taskId?: string | null;
@@ -102,6 +103,7 @@ export async function deductInventorySupplyLines(
       name: string;
       category: string | null;
       department_scope: string | null;
+      is_guest_folio_item?: boolean | null;
       quantity: string | number;
       unit: string;
       base_unit: string | null;
@@ -112,7 +114,8 @@ export async function deductInventorySupplyLines(
       density_g_per_ml: string | number | null;
       reorder_level: string | number | null;
     }>(
-      `SELECT id, name, category, department_scope, quantity, unit, base_unit, container_unit,
+      `SELECT id, name, category, department_scope, COALESCE(is_guest_folio_item, false) AS is_guest_folio_item,
+              quantity, unit, base_unit, container_unit,
               quantity_per_container, cost_per_container, cost_per_item, density_g_per_ml, reorder_level
        FROM public.inventory
        WHERE id = $1::uuid
@@ -144,6 +147,14 @@ export async function deductInventorySupplyLines(
           `"${item.name}" (${item.category || "uncategorized"}) cannot be deducted from this workspace.`,
         );
       }
+    }
+
+    if (opts.rejectGuestFolioItems && Boolean(item.is_guest_folio_item)) {
+      throw new SupplyDeductionError(
+        403,
+        "RETAIL_ITEM_FORBIDDEN",
+        `"${item.name}" is a Guest Retail Folio item and cannot be deducted as free Housekeeping supply.`,
+      );
     }
 
     const stockUnit = String(item.unit || "unit").trim();

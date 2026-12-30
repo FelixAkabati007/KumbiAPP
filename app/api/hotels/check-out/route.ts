@@ -5,6 +5,7 @@ import { syncOverdueRoomCharges, syncShortStayRoomCharges } from "@/lib/services
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
 import { activeFlagExpr } from "@/lib/db/user-sql";
+import { calculateTaxes, getTaxConfiguration } from "@/lib/tax";
 
 const CHECKOUT_PAYMENT_METHODS = new Set(["cash", "card", "mobile"]);
 
@@ -90,7 +91,7 @@ export async function POST(request: NextRequest) {
       if (folioResult.rowCount !== 1) throw new Error("Guest folio not found");
       const folio = folioResult.rows[0];
       const outstandingBalance = Number(folio.extras_outstanding ?? 0);
-      const folioItems = await client.query(`SELECT category, description, quantity, unit_amount, total_amount FROM guest_folio_items WHERE folio_id = $1 ORDER BY created_at ASC`, [folio.id]);
+      const folioItems = await client.query(`SELECT category, description, quantity, unit_amount, total_amount, net_amount, tax_amount FROM guest_folio_items WHERE folio_id = $1 ORDER BY created_at ASC`, [folio.id]);
       const complimentaryResult = await client.query(`SELECT COALESCE(SUM(u.amount_used), 0) AS complimentary_amount FROM complimentary_authorization_usage u JOIN complimentary_authorizations a ON a.id = u.authorization_id WHERE a.reservation_id = $1`, [reservationId]);
       const grossSpent = Number(folio.total_charges ?? 0);
       const complimentaryAmount = Number(complimentaryResult.rows[0]?.complimentary_amount || 0);
@@ -114,9 +115,20 @@ export async function POST(request: NextRequest) {
       const formattedItems = folioItems.rows.map((item) => ({
         description: item.description,
         quantity: Number(item.quantity) || 1,
+        unit_amount: Number(item.unit_amount) || 0,
         total_amount: Number(item.total_amount) || 0,
+        net_amount: item.net_amount != null ? Number(item.net_amount) : null,
+        tax_amount: item.tax_amount != null ? Number(item.tax_amount) : null,
         category: item.category,
       }));
+      const checkoutTaxes =
+        roundedPaid > 0
+          ? calculateTaxes(
+              roundedPaid,
+              { ...(await getTaxConfiguration()), pricingMode: "inclusive" },
+              "rooms",
+            )
+          : null;
       if (roundedPaid > 0) {
         await client.query(`UPDATE guest_folios SET paid_amount = COALESCE(paid_amount, 0) + $1, balance = GREATEST(0, balance - $1), last_updated = $3::timestamptz WHERE reservation_id = $2::uuid`, [roundedPaid, reservationId, canonicalNow]);
 
@@ -143,6 +155,10 @@ export async function POST(request: NextRequest) {
               customerName: currentReservation.guest_name,
               roomNumber: currentReservation.room_number,
               paymentMethod: normalizedMethod,
+              grossAmount: roundedPaid,
+              subtotal: checkoutTaxes?.subtotal ?? roundedPaid,
+              taxAmount: checkoutTaxes?.tax ?? 0,
+              taxBreakdown: checkoutTaxes?.breakdown ?? null,
               description: checkoutItemSummary.length ? `Checkout: ${checkoutItemSummary.join(", ")}` : `Room ${currentReservation.room_number || ""} checkout settlement`.trim(),
               items: formattedItems.map((i) => ({ name: i.description, quantity: i.quantity, price: i.total_amount, category: i.category })),
               performedBy: checkoutActor,
@@ -167,6 +183,10 @@ export async function POST(request: NextRequest) {
             reservationNumber: currentReservation.reservation_number,
             customerName: currentReservation.guest_name,
             roomNumber: currentReservation.room_number,
+            grossAmount: roundedPaid,
+            subtotal: checkoutTaxes?.subtotal ?? roundedPaid,
+            taxAmount: checkoutTaxes?.tax ?? 0,
+            taxBreakdown: checkoutTaxes?.breakdown ?? null,
             description: checkoutItemSummary.length ? `Checkout: ${checkoutItemSummary.join(", ")}` : `Room ${currentReservation.room_number || ""} checkout settlement`.trim(),
             items: formattedItems.map((i) => ({ name: i.description, quantity: i.quantity, price: i.total_amount, category: i.category })),
             performedBy: checkoutActor,

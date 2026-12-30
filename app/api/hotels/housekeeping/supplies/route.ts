@@ -7,6 +7,7 @@ import { activeFlagExpr } from "@/lib/db/user-sql";
 import { deductInventorySupplyLines, SupplyDeductionError } from "@/lib/supply-deduction";
 import { updateSystemState } from "@/lib/system-sync";
 import { publishRealtime } from "@/lib/realtime";
+import { logAudit } from "@/lib/audit";
 
 const deductSchema = z.object({
   taskId: z.string().uuid().optional().nullable(),
@@ -63,6 +64,7 @@ export async function GET() {
          FROM public.inventory
          WHERE category = 'supply'
            AND department_scope IN ('housekeeping', 'hotel', 'shared')
+           AND COALESCE(is_guest_folio_item, false) = false
          ORDER BY
            CASE department_scope WHEN 'housekeeping' THEN 0 WHEN 'hotel' THEN 1 ELSE 2 END,
            name ASC`,
@@ -145,16 +147,50 @@ export async function POST(request: NextRequest) {
   }
 
   const data = parsed.data;
+  if (!isManagerial && !data.taskId) {
+    await logAudit({
+      action: "HOUSEKEEPING_UNLINKED_DEDUCTION_BLOCKED",
+      entityType: "HOUSEKEEPING",
+      performedBy: access.session.id,
+      details: {
+        roomId: data.roomId ?? null,
+        items: data.items,
+        actorName: access.session.name,
+        actorRole: access.session.role,
+      },
+    });
+    return NextResponse.json(
+      { error: "Select a room cleaning task before deducting housekeeping supplies", code: "TASK_REQUIRED" },
+      { status: 400 },
+    );
+  }
 
   try {
+    let auditTaskType = "cleaning";
+    let auditRoomNumber: string | null = null;
+    let auditRoomId: string | null = data.roomId || null;
+    let auditExcessLines: Array<{
+      inventoryId: string;
+      name: string;
+      quantityDeducted: number;
+      kitAllowance: number;
+      stockUnit: string;
+    }> = [];
+
     const deducted = await transaction(async (client) => {
       let resolvedRoomId: string | null = data.roomId || null;
       let resolvedRoomNumber: string | null = null;
+      let resolvedTaskType = "cleaning";
       let sourceId: string = randomUUID();
 
       if (data.taskId) {
-        const taskRes = await client.query<{ id: string; room_id: string | null; room_number: string | null }>(
-          `SELECT ht.id, ht.room_id, r.room_number
+        const taskRes = await client.query<{
+          id: string;
+          room_id: string | null;
+          room_number: string | null;
+          task_type: string | null;
+        }>(
+          `SELECT ht.id, ht.room_id, ht.task_type, r.room_number
            FROM public.housekeeping_tasks ht
            LEFT JOIN public.rooms r ON r.id = ht.room_id
            WHERE ht.id = $1::uuid
@@ -167,6 +203,7 @@ export async function POST(request: NextRequest) {
         }
         resolvedRoomId = task.room_id;
         resolvedRoomNumber = task.room_number;
+        resolvedTaskType = task.task_type || "cleaning";
         sourceId = `hk-task:${task.id}`;
       } else if (resolvedRoomId) {
         const roomRes = await client.query<{ room_number: string }>(
@@ -175,6 +212,10 @@ export async function POST(request: NextRequest) {
         );
         resolvedRoomNumber = roomRes.rows[0]?.room_number || null;
       }
+
+      auditTaskType = resolvedTaskType;
+      auditRoomId = resolvedRoomId;
+      auditRoomNumber = resolvedRoomNumber;
 
       const linesSummary = await deductInventorySupplyLines(client, {
         session: access.session,
@@ -189,12 +230,74 @@ export async function POST(request: NextRequest) {
         lines: data.items,
         allowedScopes: ["housekeeping", "hotel", "shared"],
         allowedCategories: ["supply"],
+        rejectGuestFolioItems: true,
         roomId: resolvedRoomId,
         roomNumber: resolvedRoomNumber,
         taskId: data.taskId ?? null,
       });
 
       const netDeducted = linesSummary.filter((l) => !l.duplicateSkipped);
+      const kitAllowancesRes = netDeducted.length
+        ? await client.query<{ inventory_id: string; quantity: string | number }>(
+            `SELECT inventory_id, quantity
+             FROM public.housekeeping_supply_kits
+             WHERE task_type = $1 AND is_active = true`,
+            [resolvedTaskType],
+          ).catch(() => ({ rows: [] as Array<{ inventory_id: string; quantity: string | number }> }))
+        : { rows: [] as Array<{ inventory_id: string; quantity: string | number }> };
+
+      const kitQuotaMap = new Map(
+        kitAllowancesRes.rows.map((row) => [String(row.inventory_id), Number(row.quantity ?? 0)]),
+      );
+      const excessLines = netDeducted
+        .map((line) => {
+          const kitAllowance = kitQuotaMap.get(line.inventoryId) ?? 0;
+          if (kitAllowance > 0 && line.quantityDeducted > kitAllowance + 1e-6) {
+            return {
+              inventoryId: line.inventoryId,
+              name: line.name,
+              quantityDeducted: line.quantityDeducted,
+              kitAllowance,
+              stockUnit: line.stockUnit,
+            };
+          }
+          return null;
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+      auditExcessLines = excessLines;
+
+      if (excessLines.length > 0) {
+        const excessSummary = excessLines
+          .map((e) => `${e.name} (${e.quantityDeducted} vs kit ${e.kitAllowance} ${e.stockUnit})`)
+          .join(", ");
+        const excessDedupe = `hk-excess:${sourceId}:${excessLines.map((e) => `${e.inventoryId}:${e.quantityDeducted}`).join(",")}`;
+        await client.query(
+          `INSERT INTO public.notifications (recipient_user_id, title, message, type, metadata)
+           SELECT u.id, $1::varchar, $2::text, 'housekeeping', $3::jsonb
+           FROM public.users u
+           WHERE u.role::text IN ('admin', 'manager', 'hotelManager')
+             AND ${activeFlagExpr("u")}
+             AND NOT EXISTS (
+               SELECT 1 FROM public.notifications n
+               WHERE n.recipient_user_id::text = u.id::text
+                 AND n.type = 'housekeeping'
+                 AND n.metadata->>'dedupeKey' = $4::text
+             )`,
+          [
+            `Excess Housekeeping Usage${resolvedRoomNumber ? `: Room ${resolvedRoomNumber}` : ""}`,
+            `${access.session.name || access.session.email} deducted above standard kit quota: ${excessSummary}.`,
+            JSON.stringify({
+              dedupeKey: excessDedupe,
+              taskId: data.taskId ?? null,
+              roomId: resolvedRoomId,
+              roomNumber: resolvedRoomNumber,
+              excessLines,
+            }),
+            excessDedupe,
+          ],
+        );
+      }
+
       if (netDeducted.length > 0 && resolvedRoomId) {
         await client.query(
           `INSERT INTO public.hotel_activity_ledger (event_type, entity_type, entity_id, room_id, amount, description, metadata)
@@ -202,7 +305,14 @@ export async function POST(request: NextRequest) {
           [
             String(resolvedRoomId),
             `Housekeeping deducted ${netDeducted.map((l) => `${l.quantityDeducted} ${l.stockUnit} ${l.name}`).join(", ")} for Room ${resolvedRoomNumber || resolvedRoomId}`,
-            JSON.stringify({ source: "housekeeping", taskId: data.taskId ?? null, lines: netDeducted }),
+            JSON.stringify({
+              source: "housekeeping",
+              taskId: data.taskId ?? null,
+              taskType: resolvedTaskType,
+              excessDetected: excessLines.length > 0,
+              excessLines,
+              lines: netDeducted,
+            }),
           ],
         );
       }
@@ -210,13 +320,51 @@ export async function POST(request: NextRequest) {
       return linesSummary;
     });
 
+    await logAudit({
+      action:
+        auditExcessLines.length > 0
+          ? "HOUSEKEEPING_EXCESS_SUPPLY_CONSUMPTION"
+          : "HOUSEKEEPING_SUPPLY_DEDUCTED",
+      entityType: "HOUSEKEEPING",
+      entityId: data.taskId ?? auditRoomId ?? undefined,
+      performedBy: access.session.id,
+      details: {
+        taskId: data.taskId ?? null,
+        taskType: auditTaskType,
+        roomId: auditRoomId,
+        roomNumber: auditRoomNumber,
+        actorName: access.session.name,
+        actorRole: access.session.role,
+        excessDetected: auditExcessLines.length > 0,
+        excessLines: auditExcessLines,
+        deducted,
+      },
+    });
+
     await updateSystemState("inventory").catch(() => undefined);
     await publishRealtime("inventory.updated", "housekeeping").catch(() => undefined);
     await publishRealtime("notifications.updated", "housekeeping-supplies").catch(() => undefined);
 
-    return NextResponse.json({ deducted }, { status: 201 });
+    return NextResponse.json({ deducted, excessDetected: auditExcessLines.length > 0 }, { status: 201 });
   } catch (error) {
     if (error instanceof SupplyDeductionError) {
+      if (["RETAIL_ITEM_FORBIDDEN", "SCOPE_FORBIDDEN", "CATEGORY_FORBIDDEN"].includes(error.code)) {
+        await logAudit({
+          action: "HOUSEKEEPING_DEDUCTION_SECURITY_BLOCK",
+          entityType: "INVENTORY",
+          entityId: data.taskId ?? data.roomId ?? undefined,
+          performedBy: access.session.id,
+          details: {
+            code: error.code,
+            message: error.message,
+            taskId: data.taskId ?? null,
+            roomId: data.roomId ?? null,
+            items: data.items,
+            actorName: access.session.name,
+            actorRole: access.session.role,
+          },
+        });
+      }
       return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     }
     console.error("Failed to deduct housekeeping supplies:", error);
@@ -257,12 +405,14 @@ export async function PUT(request: NextRequest) {
       for (const item of items) {
         const invCheck = await client.query<{ id: string }>(
           `SELECT id FROM public.inventory
-           WHERE id = $1::uuid AND department_scope IN ('housekeeping', 'hotel', 'shared')
+           WHERE id = $1::uuid
+             AND department_scope IN ('housekeeping', 'hotel', 'shared')
+             AND COALESCE(is_guest_folio_item, false) = false
            LIMIT 1`,
           [item.inventoryId],
         );
         if (invCheck.rowCount === 0) {
-          throw new SupplyDeductionError(400, "INVALID_KIT_ITEM", "Kit items must belong to housekeeping or shared supplies");
+          throw new SupplyDeductionError(400, "INVALID_KIT_ITEM", "Kit items must belong to internal housekeeping or shared non-retail supplies");
         }
         await client.query(
           `INSERT INTO public.housekeeping_supply_kits (kit_name, task_type, inventory_id, quantity, unit, updated_by, updated_at)

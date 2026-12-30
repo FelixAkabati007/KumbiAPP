@@ -159,7 +159,7 @@ export async function POST(
         await client.query(`INSERT INTO complimentary_authorization_usage (authorization_id, transaction_id, applied_by, transaction_type, amount_used, note) VALUES ($1,$2,$3,'restaurant',$4,$5)`, [authorization.id, String(orderId), session.id, taxedTotal.toFixed(2), `Restaurant order ${orderNumber} waived through VIP authorization`]);
       }
       const finance = await client.query(`SELECT id FROM transactions WHERE transaction_reference = $1 LIMIT 1`, [orderNumber]);
-      const orderMetadata = { source: "hotel-restaurant-paid-at-order", department: "restaurant", departmentLabel: "Restaurant", businessUnit: "restaurant", orderNumber, orderId, items: orderItems, orderType: "room-service", tableNumber: folioDetails.room_number, customerName, reservationId: params.data.reservationId, kitchenOrderId: orderId, grossAmount: total, paidAtOrder: true, complimentary: isWaived, performedBy: { id: session.id, name: session.name, email: session.email, role: session.role } };
+      const orderMetadata = { source: "hotel-restaurant-paid-at-order", department: "restaurant", departmentLabel: "Restaurant", businessUnit: "restaurant", orderNumber, orderId, items: orderItems, orderType: "room-service", tableNumber: folioDetails.room_number, customerName, reservationId: params.data.reservationId, kitchenOrderId: orderId, grossAmount: total, subtotal: taxes.subtotal, taxAmount: taxes.tax, taxBreakdown: taxes.breakdown, paidAtOrder: true, complimentary: isWaived, performedBy: { id: session.id, name: session.name, email: session.email, role: session.role } };
       if (!finance.rowCount) {
         await client.query(
           `INSERT INTO transactions (order_id, transaction_reference, amount, currency, method, status, metadata, performed_by)
@@ -179,7 +179,7 @@ export async function POST(
         metadata: orderMetadata,
       });
 
-      return { orderId, orderNumber, total, folio, idempotent: false, paidAtOrder: true };
+      return { orderId, orderNumber, total: taxedTotal, grossAmount: total, subtotal: taxes.subtotal, tax: taxes.tax, taxBreakdown: taxes.breakdown, folio, idempotent: false, paidAtOrder: true };
     });
 
     if (!result.idempotent) {

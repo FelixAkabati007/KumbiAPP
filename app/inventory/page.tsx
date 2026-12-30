@@ -74,6 +74,9 @@ import { PropertyClock } from "@/components/property-clock";
 import { playNotificationSound } from "@/lib/notifications";
 import { RoleGuard } from "@/components/role-guard";
 import { useAuth } from "@/components/auth-provider";
+import { useSettings } from "@/components/settings-provider";
+import { calculateTaxes } from "@/lib/tax-calc";
+import { StatutoryLevyTotalsSection } from "@/components/receipt/statutory-levy-totals-section";
 import { getInventoryBaseUnit } from "@/lib/inventory-units";
 import { canAccessApiRoute, canAccessPageRoute, canTopUpInventory, canReviewInventoryVariance } from "@/lib/roles";
 import { useRealtime } from "@/components/realtime-provider";
@@ -148,6 +151,7 @@ interface VarianceReviewItem {
 function InventoryContent() {
   const { toast } = useToast();
   const { user } = useAuth();
+  const { settings: appSettings } = useSettings();
   const canMutateExistingInventory = user?.role === "admin";
   const canCreateInventory =
     user?.role === "admin" || user?.role === "manager" || user?.role === "restaurantManager";
@@ -608,6 +612,7 @@ function InventoryContent() {
       name: "",
       sku: "",
       category: "ingredient",
+      departmentScope: "shared",
       quantity: "0",
       unit: "unit",
       containerUnit: "",
@@ -615,6 +620,8 @@ function InventoryContent() {
       containerCount: "0",
       costPerContainer: "0",
       costPerItem: "0",
+      sellingPrice: "",
+      isGuestFolioItem: false,
       reorderLevel: "5",
       cost: "0",
       supplier: "",
@@ -647,6 +654,7 @@ function InventoryContent() {
         name: item.name || "",
         sku: item.sku || "",
         category: item.category || "ingredient",
+        departmentScope: item.departmentScope || "shared",
         quantity: item.quantity?.toString() || "0",
         unit: item.unit || "units",
         containerUnit: item.containerUnit || "",
@@ -654,6 +662,8 @@ function InventoryContent() {
         containerCount: item.containerCount?.toString() || "0",
         costPerContainer: item.costPerContainer?.toString() || "0",
         costPerItem: item.costPerItem?.toString() || "0",
+        sellingPrice: item.sellingPrice?.toString() || "",
+        isGuestFolioItem: Boolean(item.isGuestFolioItem),
         reorderLevel: item.reorderLevel?.toString() || "0",
         cost: item.cost?.toString() || "0",
         supplier: item.supplier || "",
@@ -807,6 +817,19 @@ function InventoryContent() {
       }
       if (chefYieldPerStockUnit !== null && (!Number.isFinite(chefYieldPerStockUnit) || chefYieldPerStockUnit <= 0)) {
         nextErrors.chefYieldPerStockUnit = `Portions per ${editingItem.unit || "unit"} must be greater than zero.`;
+      }
+    }
+    const sellingPriceRaw = editingItem.sellingPrice?.trim() ?? "";
+    if (sellingPriceRaw !== "") {
+      const parsedSellingPrice = Number(sellingPriceRaw);
+      if (!Number.isFinite(parsedSellingPrice) || parsedSellingPrice < 0) {
+        nextErrors.sellingPrice = "Enter a valid non-negative guest selling price.";
+      }
+    }
+    if (editingItem.isGuestFolioItem) {
+      const parsedSellingPrice = Number(sellingPriceRaw);
+      if (!sellingPriceRaw || !Number.isFinite(parsedSellingPrice) || parsedSellingPrice <= 0) {
+        nextErrors.sellingPrice = "Guest selling price must be greater than zero when Folio billing is enabled.";
       }
     }
     setEditorErrors(nextErrors);
@@ -1554,6 +1577,16 @@ function InventoryContent() {
                                 <span>•</span>
                                 <span className="capitalize font-medium text-orange-700 dark:text-orange-300">
                                   {item.departmentScope}
+                                </span>
+                              </>
+                            )}
+                            {item.category === "supply" &&
+                              item.isGuestFolioItem &&
+                              Number(item.sellingPrice || 0) > 0 && (
+                              <>
+                                <span>•</span>
+                                <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                                  Guest Retail · Folio: ₵{Number(item.sellingPrice).toFixed(2)}
                                 </span>
                               </>
                             )}
@@ -2666,15 +2699,18 @@ function InventoryContent() {
                     </Label>
                     <Select
                       value={editingItem.category}
-                      onValueChange={(value) =>
+                      onValueChange={(value) => {
+                        const nextCategory = value as "ingredient" | "beverage" | "supply";
                         setEditingItem({
                           ...editingItem,
-                          category: value as
-                            | "ingredient"
-                            | "beverage"
-                            | "supply",
-                        })
-                      }
+                          category: nextCategory,
+                          isGuestFolioItem:
+                            nextCategory === "supply" &&
+                            ["hotel", "shared"].includes(editingItem.departmentScope || "shared")
+                              ? editingItem.isGuestFolioItem
+                              : false,
+                        });
+                      }}
                     >
                       <SelectTrigger className="rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">
                         <SelectValue />
@@ -2692,12 +2728,18 @@ function InventoryContent() {
                     </Label>
                     <Select
                       value={editingItem.departmentScope || "shared"}
-                      onValueChange={(value) =>
+                      onValueChange={(value) => {
+                        const nextScope = value as NonNullable<InventoryItem["departmentScope"]>;
                         setEditingItem({
                           ...editingItem,
-                          departmentScope: value as NonNullable<InventoryItem["departmentScope"]>,
-                        })
-                      }
+                          departmentScope: nextScope,
+                          isGuestFolioItem:
+                            editingItem.category === "supply" &&
+                            ["hotel", "shared"].includes(nextScope)
+                              ? editingItem.isGuestFolioItem
+                              : false,
+                        });
+                      }}
                     >
                       <SelectTrigger id="departmentScope" className="rounded-2xl border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">
                         <SelectValue />
@@ -2950,6 +2992,123 @@ function InventoryContent() {
                     </span>
                   </div>
                 </div>
+                {editingItem.category === "supply" &&
+                  ["hotel", "shared"].includes(
+                    editingItem.departmentScope || "shared",
+                  ) && (() => {
+                    const isRetailEnabled = Boolean(editingItem.isGuestFolioItem);
+                    const unitSellingPrice = Number(editingItem.sellingPrice || 0);
+                    const hasSellingPrice =
+                      Boolean(editingItem.sellingPrice?.trim()) &&
+                      Number.isFinite(unitSellingPrice) &&
+                      unitSellingPrice > 0;
+                    const unitCost = Number(editingItem.costPerItem || 0);
+                    const margin = hasSellingPrice ? unitSellingPrice - unitCost : 0;
+                    const guestTaxPreview =
+                      isRetailEnabled && hasSellingPrice
+                        ? calculateTaxes(
+                            unitSellingPrice,
+                            appSettings.system.taxConfiguration,
+                            "rooms",
+                          )
+                        : null;
+                    return (
+                      <div
+                        data-testid="inventory-folio-pricing-panel"
+                        className="space-y-3 rounded-2xl border-2 border-emerald-300/80 bg-emerald-50/70 p-4 dark:border-emerald-700 dark:bg-emerald-950/20"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">
+                              Guest Retail Amenity (Folio Billing Security)
+                            </p>
+                            <p className="text-xs text-emerald-800 dark:text-emerald-300">
+                              Leave OFF for operational consumables (e.g. light bulbs, cleaning chemicals). Turn ON only for guest retail amenities (Toothbrush, Pepsodent, Deodorant, Spray) to lock them out of free Housekeeping usage.
+                            </p>
+                          </div>
+                          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300 bg-white/90 px-3 py-1.5 text-xs font-semibold text-emerald-900 shadow-sm transition hover:bg-emerald-100/60 dark:border-emerald-700 dark:bg-gray-900 dark:text-emerald-100">
+                            <input
+                              id="isGuestFolioItem"
+                              type="checkbox"
+                              checked={isRetailEnabled}
+                              onChange={(e) =>
+                                setEditingItem({
+                                  ...editingItem,
+                                  isGuestFolioItem: e.target.checked,
+                                })
+                              }
+                              className="h-4 w-4 rounded border-emerald-400 text-emerald-600 focus:ring-emerald-500"
+                            />
+                            <span>Sell to Guests on Folio</span>
+                          </label>
+                        </div>
+
+                        {isRetailEnabled && (
+                          <>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                              <div className="grid gap-1.5">
+                                <Label
+                                  htmlFor="sellingPrice"
+                                  className="text-emerald-900 dark:text-emerald-200"
+                                >
+                                  Guest Folio Price per {editingItem.unit || "unit"} (₵, excl. GRA tax) *
+                                </Label>
+                                <Input
+                                  id="sellingPrice"
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  placeholder="e.g. 15.00 for Toothbrush, 25.00 for Pepsodent"
+                                  aria-invalid={Boolean(editorErrors.sellingPrice)}
+                                  aria-describedby={editorErrors.sellingPrice ? "selling-price-error" : undefined}
+                                  value={editingItem.sellingPrice || ""}
+                                  onChange={(e) =>
+                                    setEditingItem({
+                                      ...editingItem,
+                                      sellingPrice: e.target.value,
+                                    })
+                                  }
+                                  className="rounded-xl border-emerald-300 bg-white dark:border-emerald-700 dark:bg-gray-900"
+                                />
+                                {editorErrors.sellingPrice && (
+                                  <p id="selling-price-error" className="text-xs text-destructive">
+                                    {editorErrors.sellingPrice}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex flex-col justify-center rounded-xl border border-emerald-200/80 bg-white/70 px-3 py-2 text-xs dark:border-emerald-800 dark:bg-gray-900/40">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-muted-foreground">Purchase Cost / {editingItem.unit || "unit"}:</span>
+                                  <span className="font-medium">₵{unitCost.toFixed(2)}</span>
+                                </div>
+                                <div className="mt-1 flex items-center justify-between">
+                                  <span className="text-muted-foreground">Estimated Margin / {editingItem.unit || "unit"}:</span>
+                                  <span className={`font-semibold ${margin >= 0 ? "text-emerald-700 dark:text-emerald-300" : "text-red-600"}`}>
+                                    {hasSellingPrice ? `${margin >= 0 ? "+" : ""}₵${margin.toFixed(2)}` : "Enter selling price"}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {guestTaxPreview && (
+                              <div className="rounded-xl border border-emerald-200 bg-white/80 p-3 text-xs dark:border-emerald-800 dark:bg-gray-900/50">
+                                <StatutoryLevyTotalsSection
+                                  grossSubtotal={unitSellingPrice}
+                                  subtotal={guestTaxPreview.subtotal}
+                                  taxResult={guestTaxPreview}
+                                  total={guestTaxPreview.total}
+                                  config={appSettings.system.taxConfiguration}
+                                  currencyPrefix="GHS "
+                                  module="rooms"
+                                  totalLabel="Guest Folio Total (Incl. GRA Tax):"
+                                />
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
                 {/* Recipe & Portion Conversion (Optional Density / Custom Yield — primary setup lives in Menu Management) */}
                 <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3 dark:border-orange-700 dark:bg-orange-950/20">
                   <div className="flex flex-wrap items-center justify-between gap-2">
