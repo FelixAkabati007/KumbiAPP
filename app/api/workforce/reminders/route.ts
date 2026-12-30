@@ -6,6 +6,7 @@ import {
   dispatchWorkforceShiftReminders,
   maybeDispatchDueWorkforceReminders,
 } from "@/lib/workforce-schedule";
+import { maybeDispatchDueShortStayAlerts } from "@/lib/hotels/short-stay-alerts";
 
 export const dynamic = "force-dynamic";
 
@@ -40,8 +41,12 @@ export async function POST(request: Request) {
       fallbackRole: session.role,
     });
     await maybeDispatchDueWorkforceReminders(canonicalNow);
+    const shortStayRes = await maybeDispatchDueShortStayAlerts(canonicalNow);
 
-    return NextResponse.json({ created: selfRes.created });
+    return NextResponse.json({
+      created: selfRes.created + shortStayRes.warningsCreated + shortStayRes.overstaysCreated,
+      shortStayAlerts: shortStayRes,
+    });
   } catch (cause) {
     console.error("[workforce] reminder creation failed", cause);
     return NextResponse.json({ error: "Unable to create shift reminder" }, { status: 500 });

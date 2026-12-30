@@ -1163,6 +1163,7 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/hotels/check-in": rolesWithAnySection("checkIn"),
   "/api/hotels/check-out": rolesWithAnySection("checkOut"),
   "/api/hotels/checked-in": rolesWithAnySection("checkIn", "checkOut", "guestFolio"),
+  "/api/hotels/short-stay": rolesWithAnySection("checkIn", "checkOut", "guestFolio"),
   "/api/hotels/folios": rolesWithAnySection("guestFolio", "checkIn", "checkOut", "finance"),
   "/api/hotels/guests": rolesWithAnySection("reservations", "checkIn", "checkOut", "guestFolio"),
   "/api/hotels/housekeeping": rolesWithAnySection("housekeeping", "rooms"),

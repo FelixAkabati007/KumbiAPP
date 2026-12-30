@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Card,
@@ -47,12 +47,16 @@ import {
   SprayCan,
   CreditCard,
   RotateCcw,
+  Clock,
+  AlertTriangle,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { hasPermission, type UserRole } from "@/lib/roles";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
-import { PropertyClock } from "@/components/property-clock";
+import { PropertyClock, usePropertyTime } from "@/components/property-clock";
+import { getShortStayAlertStatus, formatCountdown } from "@/lib/hotels/short-stay";
+import { playNotificationSound } from "@/lib/notifications";
 import { printHotelReceipt, type HotelReceiptItem } from "@/lib/hotel-receipt-print";
 import { useReceiptSettings } from "@/components/receipt-settings-provider";
 import { useSettings } from "@/components/settings-provider";
@@ -116,10 +120,14 @@ interface CheckedInGuest {
   room_id: string | null;
   room_number: string | null;
   room_type_name: string;
+  stay_type?: string | null;
   first_name: string;
   last_name: string;
   check_in_date: string;
   check_in_at?: string | null;
+  checkout_due_at?: string | null;
+  reminder_sent_at?: string | null;
+  overstay_started_at?: string | null;
   check_out_date: string;
   total_charges: string | null;
   paid_amount: string | null;
@@ -218,6 +226,8 @@ function CheckInPage() {
     string | null
   >(null);
   const { toast } = useToast();
+  const { currentTime: authoritativeTime } = usePropertyTime();
+  const shortStaySyncKeysRef = useRef<Set<string>>(new Set());
 
   // Room selection dialog state for check-in
   const [selectedReservation, setSelectedReservation] =
@@ -1201,6 +1211,83 @@ function CheckInPage() {
   const liveSync = useHotelLiveSync(async () => {
     await Promise.all([fetchReservations(), fetchCheckedInGuests()]);
   });
+
+  const shortStayStatuses = useMemo(() => {
+    const map = new Map<
+      string,
+      NonNullable<ReturnType<typeof getShortStayAlertStatus>>
+    >();
+    if (!authoritativeTime) return map;
+    for (const guest of checkedInGuests) {
+      const status = getShortStayAlertStatus({
+        checkInAt: guest.check_in_at,
+        checkoutDueAt: guest.checkout_due_at,
+        stayType: guest.stay_type,
+        roomNumber: guest.room_number,
+        roomTypeName: guest.room_type_name,
+        now: authoritativeTime,
+      });
+      if (status) map.set(guest.id, status);
+    }
+    return map;
+  }, [checkedInGuests, authoritativeTime]);
+
+  const urgentShortStayGuests = useMemo(
+    () =>
+      checkedInGuests
+        .map((guest) => {
+          const status = shortStayStatuses.get(guest.id);
+          if (!status || status.phase === "active") return null;
+          return { guest, status };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null),
+    [checkedInGuests, shortStayStatuses],
+  );
+
+  useEffect(() => {
+    if (!authoritativeTime || urgentShortStayGuests.length === 0) return;
+    let shouldDispatchServer = false;
+
+    for (const { guest, status } of urgentShortStayGuests) {
+      const phaseKey = `${guest.id}:${status.phase}`;
+      if (shortStaySyncKeysRef.current.has(phaseKey)) continue;
+      shortStaySyncKeysRef.current.add(phaseKey);
+
+      const needsServerPersist =
+        (status.phase === "warning" && !guest.reminder_sent_at) ||
+        (status.phase === "overstay" && !guest.overstay_started_at);
+      if (needsServerPersist) {
+        shouldDispatchServer = true;
+      }
+
+      playNotificationSound();
+      toast({
+        title:
+          status.phase === "overstay"
+            ? `Short-Stay Exceeded: Room ${guest.room_number || "N/A"}`
+            : `Short-Stay 2h Alert: Room ${guest.room_number || "N/A"}`,
+        description:
+          status.phase === "overstay"
+            ? `${guest.first_name} ${guest.last_name} exceeded the 2h 10m maximum short stay.`
+            : `${guest.first_name} ${guest.last_name} has reached 2 hours (${formatCountdown(status.remainingMs)} remaining before 2h 10m limit).`,
+        variant: status.phase === "overstay" ? "destructive" : "default",
+      });
+    }
+
+    if (shouldDispatchServer) {
+      fetch("/api/hotels/short-stay/alerts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((payload) => {
+          if (payload && (payload.warningsCreated > 0 || payload.overstaysCreated > 0)) {
+            void fetchCheckedInGuests();
+          }
+        })
+        .catch(() => undefined);
+    }
+  }, [authoritativeTime, urgentShortStayGuests, toast]);
   const normalizedCheckoutQuery = checkoutSearchTerm.trim().toLowerCase();
   const filteredCheckedInGuests = normalizedCheckoutQuery
     ? checkedInGuests.filter(
@@ -1403,6 +1490,74 @@ function CheckInPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {urgentShortStayGuests.length > 0 && (
+        <Card
+          data-testid="short-stay-alert-banner"
+          className="border-red-300 bg-gradient-to-r from-red-50 via-amber-50 to-orange-50 shadow-sm dark:border-red-800 dark:from-red-950/50 dark:via-amber-950/40 dark:to-orange-950/40"
+        >
+          <CardContent className="space-y-2.5 p-4">
+            <div className="flex items-center gap-2 text-red-800 dark:text-red-200">
+              <AlertTriangle className="h-5 w-5 shrink-0 animate-pulse" />
+              <p className="font-semibold">
+                Short-Stay 2-Hour Front Desk Alert ({urgentShortStayGuests.length})
+              </p>
+            </div>
+            <div className="space-y-2">
+              {urgentShortStayGuests.map(({ guest, status }) => (
+                <div
+                  key={`urgent-${guest.id}`}
+                  className="flex flex-col gap-2 rounded-xl border border-red-200/80 bg-white/90 p-3 text-sm dark:border-red-900/60 dark:bg-gray-900/80 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900 dark:text-gray-100">
+                      Room {guest.room_number || "N/A"} · {guest.first_name} {guest.last_name}{" "}
+                      <span className="text-xs font-normal text-muted-foreground">
+                        ({guest.reservation_number})
+                      </span>
+                    </p>
+                    <p
+                      className={`text-xs font-medium ${
+                        status.phase === "overstay"
+                          ? "text-red-700 dark:text-red-300"
+                          : "text-amber-800 dark:text-amber-300"
+                      }`}
+                    >
+                      {status.phase === "overstay"
+                        ? `Max 2h 10m exceeded by ${formatCountdown(status.overstayMs)} — additional short-stay room block applies.`
+                        : `2h reached — ${formatCountdown(status.remainingMs)} remaining before 2h 10m limit.`}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setActiveTab("check-out");
+                        void openFolio(guest);
+                      }}
+                    >
+                      Folio
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="bg-red-600 text-white hover:bg-red-700"
+                      onClick={() => {
+                        setActiveTab("check-out");
+                        void openCheckout(guest);
+                      }}
+                    >
+                      Check Out
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {latestReceiptId && (
         <Card className="border-emerald-200 bg-emerald-50/70 dark:border-emerald-800 dark:bg-emerald-950/20">
@@ -1649,6 +1804,7 @@ function CheckInPage() {
                 >
                   {filteredCheckedInGuests.map((guest) => {
                     const balance = Number(guest.balance || 0);
+                    const shortStayStatus = shortStayStatuses.get(guest.id);
                     return (
                       <Card
                         key={guest.id}
@@ -1694,6 +1850,26 @@ function CheckInPage() {
                               <p className="font-semibold">
                                 {guest.room_type_name}
                               </p>
+                              {shortStayStatus && (
+                                <Badge
+                                  data-testid={`short-stay-badge-${guest.id}`}
+                                  variant="outline"
+                                  className={`mt-1 inline-flex items-center gap-1 text-[11px] ${
+                                    shortStayStatus.phase === "overstay"
+                                      ? "border-red-500 bg-red-100 text-red-900 dark:border-red-700 dark:bg-red-950/60 dark:text-red-200"
+                                      : shortStayStatus.phase === "warning"
+                                        ? "animate-pulse border-amber-500 bg-amber-100 text-amber-950 dark:border-amber-600 dark:bg-amber-950/60 dark:text-amber-200"
+                                        : "border-blue-300 bg-blue-50 text-blue-900 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-200"
+                                  }`}
+                                >
+                                  <Clock className="h-3 w-3" />
+                                  {shortStayStatus.phase === "overstay"
+                                    ? `Overstay +${formatCountdown(shortStayStatus.overstayMs)}`
+                                    : shortStayStatus.phase === "warning"
+                                      ? `2h Alert · ${formatCountdown(shortStayStatus.remainingMs)} left`
+                                      : `Short Stay · ${formatCountdown(shortStayStatus.remainingMs)} left`}
+                                </Badge>
+                              )}
                             </div>
                             <div>
                               <p className="text-xs text-muted-foreground">

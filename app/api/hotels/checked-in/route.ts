@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
+import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
+import { maybeDispatchDueShortStayAlerts } from "@/lib/hotels/short-stay-alerts";
 
 export const dynamic = "force-dynamic";
 
@@ -11,14 +13,21 @@ export async function GET() {
     const { error } = await requirePermission("checkIn");
     if (error) return error;
 
+    const canonicalNow = await getCanonicalTransactionTimestamp().catch(() => new Date().toISOString());
+    await maybeDispatchDueShortStayAlerts(canonicalNow);
+
     const sql = `
       SELECT
         r.id,
         r.reservation_number,
         r.room_id,
-  r.check_in_date,
-  r.check_in_at,
-  r.check_out_date,
+        r.stay_type,
+        r.check_in_date,
+        r.check_in_at,
+        r.checkout_due_at,
+        r.reminder_sent_at,
+        r.overstay_started_at,
+        r.check_out_date,
         g.first_name,
         g.last_name,
         rm.room_number,

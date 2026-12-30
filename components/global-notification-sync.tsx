@@ -155,13 +155,18 @@ export function GlobalNotificationSync() {
           Number.isFinite(createdMs) &&
           Math.abs(nowMs - createdMs) <= 30 * 60 * 1000 &&
           !hasAlertedInSessionStorage(item.id);
+        const isUnreadShortStayAlert =
+          !item.read_at &&
+          (item.type === "short_stay_warning" || item.type === "short_stay_overstay") &&
+          !hasAlertedInSessionStorage(item.id);
 
-        if (isFreshShiftReminder) {
+        if (isFreshShiftReminder || isUnreadShortStayAlert) {
           markAlertedInSessionStorage(item.id);
           playNotificationSound();
           toast({
             title: item.title,
             description: item.message,
+            variant: item.type === "short_stay_overstay" ? "destructive" : "default",
           });
         }
       });
@@ -196,12 +201,11 @@ export function GlobalNotificationSync() {
       playNotificationSound();
 
       unreadNew.forEach((item) => {
-        const isCheckInOut =
-          item.type === "attendance_check_in" || item.type === "attendance_check_out";
+        const isDestructive = item.type === "short_stay_overstay";
         toast({
           title: item.title,
           description: item.message,
-          variant: isCheckInOut ? "default" : undefined,
+          variant: isDestructive ? "destructive" : "default",
         });
 
         if (
