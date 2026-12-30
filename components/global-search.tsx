@@ -6,9 +6,27 @@ import { Search, Command, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { canEditRecipes, managementRoles, rolePermissions, type AppSection, type UserRole } from "@/lib/roles";
+import {
+  canAccessPageRoute,
+  canEditRecipes,
+  isUserRole,
+  managementRoles,
+  rolePermissions,
+  type AppSection,
+  type UserRole,
+} from "@/lib/roles";
 
-const destinations: Array<{ section: AppSection | "all"; label: string; description: string; href: string; managementOnly?: boolean }> = [
+export interface SearchDestination {
+  section: AppSection | "all";
+  label: string;
+  description: string;
+  href: string;
+  managementOnly?: boolean;
+  /** Check route matrix (`ROUTE_PERMISSIONS`) instead of `rolePermissions[section]` alone (e.g. `/settings`, `/system`, `/payroll`). */
+  useRoutePermissionOnly?: boolean;
+}
+
+export const SEARCH_DESTINATIONS: SearchDestination[] = [
   { section: "pos", label: "POS Terminal", description: "Create orders and manage checkout", href: "/pos" },
   { section: "kitchen", label: "Kitchen Display", description: "View active kitchen tickets", href: "/kitchen" },
   { section: "orderBoard", label: "Order Board", description: "Track order progress", href: "/order-display" },
@@ -30,8 +48,8 @@ const destinations: Array<{ section: AppSection | "all"; label: string; descript
   { section: "operations", label: "Operations", description: "Coordinate operational work", href: "/operations" },
   { section: "events", label: "Event Organization", description: "Plan and coordinate events", href: "/events" },
   { section: "gym", label: "Gym & Fitness", description: "Book gym sessions, memberships, and settlements", href: "/gym" },
-  { section: "system", label: "System Controls", description: "Diagnostics, audit logs, and hardware monitoring", href: "/system" },
-  { section: "system", label: "Application Settings", description: "Configure staff, schedules, tax, and resets", href: "/settings" },
+  { section: "system", label: "System Controls", description: "Diagnostics, audit logs, and hardware monitoring", href: "/system", useRoutePermissionOnly: true },
+  { section: "system", label: "Application Settings", description: "Configure staff, schedules, tax, and resets", href: "/settings", useRoutePermissionOnly: true },
   { section: "all", label: "Attendance Register", description: "Track staff check-in/out and leave requests", href: "/attendance" },
   { section: "all", managementOnly: true, label: "Attendance Reports", description: "Management attendance summary & exception approvals", href: "/attendance/reports" },
   { section: "all", label: "Staff Performance", description: "Review and award workforce points", href: "/performance" },
@@ -39,53 +57,135 @@ const destinations: Array<{ section: AppSection | "all"; label: string; descript
   { section: "all", label: "Announcements", description: "Publish management notices to eligible roles", href: "/announcements" },
 ];
 
-export function GlobalSearch({ role }: { role?: string | null }) {
+export function getPermittedSearchDestinations(options: {
+  role?: string | null;
+  attendanceRestricted?: boolean;
+  sectionAccess?: Partial<Record<AppSection, boolean>>;
+}): SearchDestination[] {
+  const { role, attendanceRestricted = false, sectionAccess } = options;
+  if (!isUserRole(role)) return [];
+
+  const userRole: UserRole = role;
+  const isManager = managementRoles.includes(userRole);
+
+  // Enforce the exact same pre-approval attendance gate used by dashboard cards:
+  // unapproved non-managerial staff can only navigate to Staff Attendance to clock in.
+  if (attendanceRestricted) {
+    const attendanceHref = isManager ? "/attendance" : "/staff/attendance";
+    if (!canAccessPageRoute(userRole, attendanceHref)) return [];
+    return [
+      {
+        section: "all",
+        label: "Attendance Register",
+        description: isManager
+          ? "Track staff check-in/out and leave requests"
+          : "Check in/out, view shift schedule, leave & points",
+        href: attendanceHref,
+      },
+    ];
+  }
+
+  const effectiveSection = (section: AppSection): boolean => {
+    if (sectionAccess && section in sectionAccess) {
+      return Boolean(sectionAccess[section]);
+    }
+    return Boolean(rolePermissions[userRole]?.[section]);
+  };
+
+  const maintenanceHref = effectiveSection("operations")
+    ? "/hotels/maintenance"
+    : "/hotels/housekeeping?tab=maintenance";
+  const hasFullMenuAccess = effectiveSection("menu");
+
+  return SEARCH_DESTINATIONS.map((item): SearchDestination => {
+    if (item.section === "maintenance") {
+      return { ...item, href: maintenanceHref };
+    }
+    if (item.href === "/menu" && !hasFullMenuAccess && canEditRecipes(userRole)) {
+      return {
+        ...item,
+        label: "Recipes & Menu",
+        description: "Manage dish recipes, ingredients, and cooking steps",
+      };
+    }
+    if (item.href === "/attendance" && !isManager) {
+      return {
+        ...item,
+        href: "/staff/attendance",
+        description: "Check in/out, view shift schedule, leave & points",
+      };
+    }
+    if (item.href === "/settings" && userRole !== "admin") {
+      return {
+        ...item,
+        description: "Configure work schedules, taxes, receipts, and preferences",
+      };
+    }
+    if (item.href === "/performance") {
+      if (!isManager) {
+        return {
+          ...item,
+          description: "View your shift points & claim staff rewards",
+        };
+      }
+      if (userRole === "finance") {
+        return {
+          ...item,
+          description: "Review approved staff performance & reward payouts",
+        };
+      }
+    }
+    if (item.href === "/announcements" && !isManager) {
+      return {
+        ...item,
+        description: "Read official announcements from management",
+      };
+    }
+    return item;
+  }).filter((item) => {
+    if (item.managementOnly && !isManager) return false;
+
+    // 1) Always enforce canonical ROUTE_PERMISSIONS / middleware route policy
+    const routePath = item.href.split("?")[0];
+    if (!canAccessPageRoute(userRole, routePath)) return false;
+
+    // 2) Enforce section capability rules
+    if (item.href === "/menu") {
+      return Boolean(effectiveSection("menu") || canEditRecipes(userRole));
+    }
+    if (item.href === "/menu-inventory-split-workspace") {
+      return Boolean(
+        (effectiveSection("menu") || canEditRecipes(userRole)) &&
+          effectiveSection("inventory"),
+      );
+    }
+    if (item.useRoutePermissionOnly || item.section === "all") {
+      return true;
+    }
+    return effectiveSection(item.section);
+  });
+}
+
+export function GlobalSearch({
+  role,
+  attendanceRestricted = false,
+  sectionAccess,
+}: {
+  role?: string | null;
+  attendanceRestricted?: boolean;
+  sectionAccess?: Partial<Record<AppSection, boolean>>;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const userRole = role as UserRole;
-  const destinationsList = useMemo(() => {
-    const maintenanceHref = rolePermissions[userRole]?.operations
-      ? "/hotels/maintenance"
-      : "/hotels/housekeeping?tab=maintenance";
-    const hasFullMenuAccess = Boolean(rolePermissions[userRole]?.menu);
-    return destinations.map((item) => {
-      if (item.section === "maintenance") {
-        return { ...item, href: maintenanceHref };
-      }
-      if (item.href === "/menu" && !hasFullMenuAccess && canEditRecipes(userRole)) {
-        return {
-          ...item,
-          label: "Recipes & Menu",
-          description: "Manage dish recipes, ingredients, and cooking steps",
-        };
-      }
-      if (item.href === "/attendance" && userRole && !managementRoles.includes(userRole)) {
-        return {
-          ...item,
-          href: "/staff/attendance",
-          description: "Check in/out, view shift schedule, leave & points",
-        };
-      }
-      return item;
-    });
-  }, [userRole]);
   const permitted = useMemo(
     () =>
-      destinationsList.filter((item) => {
-        if (item.managementOnly && !managementRoles.includes(userRole)) return false;
-        if (item.href === "/menu") {
-          return Boolean(rolePermissions[userRole]?.menu || canEditRecipes(userRole));
-        }
-        if (item.href === "/menu-inventory-split-workspace") {
-          return Boolean(
-            (rolePermissions[userRole]?.menu || canEditRecipes(userRole)) &&
-              rolePermissions[userRole]?.inventory,
-          );
-        }
-        return item.section === "all" || Boolean(rolePermissions[userRole]?.[item.section]);
+      getPermittedSearchDestinations({
+        role,
+        attendanceRestricted,
+        sectionAccess,
       }),
-    [destinationsList, userRole],
+    [role, attendanceRestricted, sectionAccess],
   );
   const results = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -105,8 +205,14 @@ export function GlobalSearch({ role }: { role?: string | null }) {
   }, []);
 
   function navigate(href: string) {
+    const targetPath = href.split("?")[0];
+    const isPermittedTarget =
+      isUserRole(role) &&
+      canAccessPageRoute(role, targetPath) &&
+      permitted.some((item) => item.href === href);
     setOpen(false);
     setQuery("");
+    if (!isPermittedTarget) return;
     router.push(href);
   }
 
@@ -133,7 +239,11 @@ export function GlobalSearch({ role }: { role?: string | null }) {
       <DialogContent className="top-[10%] sm:top-[18%] w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-xl translate-y-0 overflow-hidden rounded-2xl sm:rounded-3xl border-orange-200 p-0 dark:border-orange-800">
         <DialogHeader className="border-b border-orange-100 bg-orange-50/70 px-5 py-4 dark:border-orange-900 dark:bg-orange-950/40">
           <DialogTitle className="flex items-center gap-2 text-lg"><Command className="h-4 w-4 text-orange-600" />Global search</DialogTitle>
-          <DialogDescription>Find a permitted workspace or feature.</DialogDescription>
+          <DialogDescription>
+            {attendanceRestricted
+              ? "Complete and verify shift attendance before opening operational workspaces."
+              : "Find a permitted workspace or feature."}
+          </DialogDescription>
         </DialogHeader>
         <div className="p-4">
           <div className="relative">

@@ -876,6 +876,7 @@ rolePermissions.hotelManager = {
 
 rolePermissions.restaurantManager = {
   ...rolePermissions.manager,
+  operations: false,
   rooms: false,
   reservations: false,
   checkIn: false,

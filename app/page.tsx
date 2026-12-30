@@ -833,7 +833,11 @@ function DashboardContent() {
           >
             {/* Global Search: Icon button on mobile, proportional input on larger screens */}
             <div className="shrink-0 w-10 sm:w-36 md:w-44 lg:w-52 xl:w-64 2xl:w-72">
-              <GlobalSearch role={user?.role} />
+              <GlobalSearch
+                role={user?.role}
+                attendanceRestricted={attendanceRestricted}
+                sectionAccess={dashboardAccess}
+              />
             </div>
 
             {/* Offline Sync Status */}

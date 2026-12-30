@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, CalendarDays, CheckCircle2, Clock3, Download, FileBarChart2, Users, XCircle } from "lucide-react";
 import { LogoDisplay } from "@/components/logo-display";
+import { RoleGuard } from "@/components/role-guard";
+import { managementRoles } from "@/lib/roles";
 
 interface AttendanceRecord {
   id: string;
@@ -70,6 +72,7 @@ export default function AttendanceReportsPage() {
   }, [range]);
 
   return (
+    <RoleGuard section="operations" allowedRoles={managementRoles}>
     <main className="min-h-screen bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 text-foreground dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
       <header className="workspace-navbar border-orange-200 bg-white/90 dark:border-orange-700 dark:bg-gray-900/90">
         <div className="workspace-navbar-inner">
@@ -104,5 +107,6 @@ export default function AttendanceReportsPage() {
         </section>
       </div>
     </main>
+    </RoleGuard>
   );
 }
