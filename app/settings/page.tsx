@@ -389,9 +389,11 @@ function SettingsPageContent() {
               size="sm"
               onClick={handleResetSettings}
               disabled={!isAdmin}
-              className="h-9 rounded-xl border-orange-200 bg-white/60 px-2.5 text-xs text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/60 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3 sm:text-sm"
+              className="h-9 shrink-0 whitespace-nowrap rounded-xl border-orange-200 bg-white/60 px-2.5 text-xs text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-800/60 dark:text-orange-300 dark:hover:bg-orange-900/20 sm:px-3 sm:text-sm"
             >
-              Reset<span className="hidden sm:inline">&nbsp;to Defaults</span>
+              <span>
+                Reset<span className="hidden sm:inline"> to Defaults</span>
+              </span>
             </Button>
             <Button
               onClick={handleSaveSettings}
@@ -573,7 +575,6 @@ function SettingsPageContent() {
                             ? "border-orange-500 bg-gradient-to-br from-orange-50 to-amber-100 dark:from-orange-900 dark:to-amber-800 shadow-lg scale-105"
                             : "border-orange-200 dark:border-orange-700 hover:border-orange-400 dark:hover:border-orange-500 bg-white/50 dark:bg-gray-800/50"
                         }`}
-                        onClick={() => handleThemeChange("light")}
                       >
                         {theme === "light" && (
                           <div className="absolute inset-0 bg-gradient-to-br from-orange-200/30 via-amber-200/30 to-yellow-200/30 animate-pulse pointer-events-none"></div>
@@ -605,7 +606,6 @@ function SettingsPageContent() {
                             ? "border-orange-500 bg-gradient-to-br from-orange-50 to-amber-100 dark:from-orange-900 dark:to-amber-800 shadow-lg scale-105"
                             : "border-orange-200 dark:border-orange-700 hover:border-orange-400 dark:hover:border-orange-500 bg-white/50 dark:bg-gray-800/50"
                         }`}
-                        onClick={() => handleThemeChange("dark")}
                       >
                         {theme === "dark" && (
                           <div className="absolute inset-0 bg-gradient-to-br from-orange-200/30 via-amber-200/30 to-yellow-200/30 animate-pulse pointer-events-none"></div>
@@ -637,7 +637,6 @@ function SettingsPageContent() {
                             ? "border-orange-500 bg-gradient-to-br from-orange-50 to-amber-100 dark:from-orange-900 dark:to-amber-800 shadow-lg scale-105"
                             : "border-orange-200 dark:border-orange-700 hover:border-orange-400 dark:hover:border-orange-500 bg-white/50 dark:bg-gray-800/50"
                         }`}
-                        onClick={() => handleThemeChange("system")}
                       >
                         {theme === "system" && (
                           <div className="absolute inset-0 bg-gradient-to-br from-orange-200/30 via-amber-200/30 to-yellow-200/30 animate-pulse pointer-events-none"></div>
@@ -795,7 +794,7 @@ function SettingsPageContent() {
                         handleInputChange("account", "email", e.target.value)
                       }
                       className="w-full rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50"
-                      disabled={!canManageOperationalSettings}
+                      disabled={!isAdmin}
                     />
                   </div>
                   <div className="grid gap-2">
@@ -1076,6 +1075,7 @@ function SettingsPageContent() {
                         onValueChange={(value) =>
                           handleInputChange("system", "currency", value)
                         }
+                        disabled={!isAdmin}
                       >
                         <SelectTrigger className="w-full rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50">
                           <SelectValue placeholder="Select currency" />
@@ -1100,6 +1100,7 @@ function SettingsPageContent() {
                         onValueChange={(value) =>
                           handleInputChange("system", "language", value)
                         }
+                        disabled={!isAdmin}
                       >
                         <SelectTrigger className="w-full rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50">
                           <SelectValue placeholder="Select language" />
@@ -1981,6 +1982,50 @@ function SettingsPageContent() {
                         disabled={!isAdmin}
                       />
                     </div>
+                    <div className="flex items-center justify-between gap-4 p-4 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 rounded-2xl border border-orange-200 dark:border-orange-700 shadow-sm">
+                      <div className="min-w-0 flex-1">
+                        <Label className="text-sm sm:text-base text-gray-700 dark:text-gray-300">
+                          Two-Factor Authentication
+                        </Label>
+                        <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">
+                          Require an extra verification step on privileged sign-ins
+                        </p>
+                      </div>
+                      <Switch
+                        checked={Boolean(settings.security.twoFactorAuth)}
+                        onCheckedChange={(checked) =>
+                          handleInputChange("security", "twoFactorAuth", checked)
+                        }
+                        className="data-[state=checked]:bg-gradient-to-r data-[state=checked]:from-orange-500 data-[state=checked]:via-amber-500 data-[state=checked]:to-yellow-500"
+                        disabled={!isAdmin}
+                      />
+                    </div>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 dark:from-orange-900/30 dark:via-amber-900/30 dark:to-yellow-900/30 rounded-2xl border border-orange-200 dark:border-orange-700 shadow-sm">
+                      <div className="min-w-0 flex-1">
+                        <Label htmlFor="security-session-timeout" className="text-sm sm:text-base text-gray-700 dark:text-gray-300">
+                          Session Timeout (Minutes)
+                        </Label>
+                        <p className="text-xs sm:text-sm text-gray-500 dark:text-gray-400">
+                          Automatically lock inactive sessions after this duration (5–240 minutes)
+                        </p>
+                      </div>
+                      <Input
+                        id="security-session-timeout"
+                        type="number"
+                        min={5}
+                        max={240}
+                        value={settings.security.sessionTimeout ?? 30}
+                        onChange={(e) =>
+                          handleInputChange(
+                            "security",
+                            "sessionTimeout",
+                            Math.max(5, Math.min(240, Number(e.target.value) || 30))
+                          )
+                        }
+                        className="w-28 rounded-xl border-orange-200 bg-white/70 dark:border-orange-700 dark:bg-gray-800/70"
+                        disabled={!isAdmin}
+                      />
+                    </div>
                   </div>
                 </div>
               </CardContent>
@@ -1997,6 +2042,7 @@ function SettingsPageContent() {
         </Tabs>
 
         {/* Mobile Reset Button */}
+        {isAdmin && (
         <div className="sm:hidden mt-4">
           <Button
             variant="outline"
@@ -2006,6 +2052,7 @@ function SettingsPageContent() {
             Reset to Defaults
           </Button>
         </div>
+        )}
       {/* Floating Bottom Save Action Bar */}
         <SettingsSaveBar
           saveState={saveState}

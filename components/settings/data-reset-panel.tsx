@@ -244,7 +244,7 @@ export function DataResetPanel() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold">{item.label}</span>
                     {item.id === "go_live" && (
-                      <Badge variant="outline" className="border-orange-300 text-[10px] text-orange-700 dark:text-orange-300">
+                      <Badge variant="outline" className="shrink-0 whitespace-nowrap border-orange-300 text-[10px] text-orange-700 dark:text-orange-300">
                         Recommended
                       </Badge>
                     )}

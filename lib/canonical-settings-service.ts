@@ -80,10 +80,12 @@ async function persistCanonicalSettings({ request, actorId, actorRole, patch }: 
     const nextVersion = currentVersion + 1;
 
     if (account) {
+      const updateEmailClause =
+        account.email !== undefined ? "email = EXCLUDED.email," : "";
       await client.query(`INSERT INTO restaurant_profile (id, restaurant_name, owner_name, email, phone, address, logo, updated_at)
         VALUES (1, $1, $2, $3, $4, $5, $6, NOW())
         ON CONFLICT (id) DO UPDATE SET restaurant_name = EXCLUDED.restaurant_name, owner_name = EXCLUDED.owner_name,
-        email = EXCLUDED.email, phone = EXCLUDED.phone, address = EXCLUDED.address, logo = EXCLUDED.logo, updated_at = NOW()`,
+        ${updateEmailClause} phone = EXCLUDED.phone, address = EXCLUDED.address, logo = EXCLUDED.logo, updated_at = NOW()`,
         [account.restaurantName ?? "", account.ownerName ?? "", account.email ?? "", account.phone ?? "", account.address ?? "", account.logo ?? ""]);
     }
 

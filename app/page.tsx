@@ -104,6 +104,7 @@ const ChefRecipeCard = dynamic(
 
 const DASHBOARD_CATEGORIES = [
   ["all", "All Categories"],
+  ["notices", "Notices & Attendance"],
   ["hotel", "Hotel"],
   ["restaurant", "Restaurant"],
   ["finance", "Finance"],
@@ -127,6 +128,12 @@ const CATEGORY_META: Record<
       "Complete operational visibility across hospitality, food & beverage, finance, technical operations, fitness, and administration.",
     icon: Grid3X3,
   },
+  notices: {
+    title: "Operational Notices & Attendance",
+    description:
+      "Daily shift attendance register, reporting schedules, and property announcements.",
+    icon: Clock3,
+  },
   hotel: {
     title: "Hospitality & Hotel Operations",
     description:
@@ -146,7 +153,7 @@ const CATEGORY_META: Record<
     icon: CreditCard,
   },
   technical: {
-    title: "Technical & Facilities Operations",
+    title: "Technical Operations & Maintenance",
     description:
       "Coordinate hotel and restaurant technical maintenance, issue resolution, and facilities upkeep.",
     icon: Wrench,
@@ -176,6 +183,7 @@ const CATEGORY_SECTION_MAP: Record<
   AppSection[]
 > = {
   all: [],
+  notices: [],
   hotel: [
     "rooms",
     "reservations",
@@ -336,7 +344,7 @@ function MaintenanceReportingCard() {
 }
 
 function DashboardContent() {
-  const { user, logout } = useAuth();
+  const { user, isLoading, logout } = useAuth();
   const searchParams = useSearchParams();
   const { settings } = useSettings();
   const { toast } = useToast();
@@ -589,6 +597,7 @@ function DashboardContent() {
   const categoryCounts = useMemo(() => {
     const counts: Record<(typeof DASHBOARD_CATEGORIES)[number][0], number> = {
       all: 0,
+      notices: 2,
       hotel: [
         dashboardAccess.reservations,
         dashboardAccess.rooms,
@@ -624,14 +633,14 @@ function DashboardContent() {
       gym: [dashboardAccess.gym].filter(Boolean).length,
     };
     counts.all =
+      counts.notices +
       counts.hotel +
       counts.restaurant +
       counts.finance +
       counts.technical +
       counts.administration +
       counts.events +
-      counts.gym +
-      2;
+      counts.gym;
     return counts;
   }, [dashboardAccess, isHousekeeping, userRole, canAccessRecipes]);
 
@@ -641,12 +650,13 @@ function DashboardContent() {
         ([category]) =>
           category === "all" ||
           (!attendanceRestricted &&
-            roleDashboard.categories.includes(category) &&
-            ((category === "administration" &&
-              ["admin", "manager", "operationsManager", "hotelManager", "restaurantManager", "finance"].includes(userRole)) ||
-              CATEGORY_SECTION_MAP[category].some(
-                (section) => dashboardAccess[section],
-              ))),
+            (category === "notices" ||
+              (roleDashboard.categories.includes(category) &&
+                ((category === "administration" &&
+                  ["admin", "manager", "operationsManager", "hotelManager", "restaurantManager", "finance"].includes(userRole)) ||
+                  CATEGORY_SECTION_MAP[category].some(
+                    (section) => dashboardAccess[section],
+                  ))))),
       ),
     [attendanceRestricted, roleDashboard.categories, dashboardAccess, userRole],
   );
@@ -731,14 +741,54 @@ function DashboardContent() {
             <CreditCard className="h-4 w-4 text-orange-600 dark:text-orange-400" />
           ),
         },
+        dashboardAccess.finance && {
+          title: "Expense Ledger",
+          description: "Approve and disburse department operating expenses",
+          href: "/expenses",
+          icon: (
+            <Receipt className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+          ),
+        },
+        ["admin", "manager", "finance"].includes(userRole) && {
+          title: "Staff Payroll",
+          description: "Run monthly payroll, deductions, and payslips",
+          href: "/payroll",
+          icon: (
+            <Briefcase className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+          ),
+        },
+        (dashboardAccess.system || userRole === "manager") && {
+          title: "System Monitoring",
+          description: "Check DB diagnostics, hardware health, and audit logs",
+          href: "/system",
+          icon: (
+            <Monitor className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+          ),
+        },
+        ["admin", "manager"].includes(userRole) && {
+          title: "Application Settings",
+          description: "Configure tax rules, shift schedules, and staff access",
+          href: "/settings",
+          icon: (
+            <Settings className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+          ),
+        },
       ].filter(Boolean) as Array<{
         title: string;
         description: string;
         href: string;
         icon: ReactNode;
       }>,
-    [dashboardAccess, canAccessRecipes],
+    [dashboardAccess, canAccessRecipes, userRole],
   );
+
+  if (isLoading && !user) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
+        <Loader2 className="h-8 w-8 animate-spin text-orange-600" aria-label="Checking session" />
+      </div>
+    );
+  }
 
   if (!user) {
     return <SignInForm />;
@@ -789,8 +839,8 @@ function DashboardContent() {
             {/* Offline Sync Status */}
             <OfflineSyncIndicator />
 
-            {/* App updates - visible on lg+ */}
-            <div className="hidden lg:inline-flex">
+            {/* App updates - visible on md+ (Settings & System remain in UserNav on small mobile) */}
+            <div className="hidden md:inline-flex">
               <AppUpdateMenu />
             </div>
 
@@ -978,11 +1028,11 @@ function DashboardContent() {
 
         {!attendanceRestricted && canSwitchDashboardCategories && (
           <div
-            className="w-full flex items-center justify-between gap-2 py-1.5 px-2.5 sm:px-3.5 rounded-2xl sm:rounded-full bg-amber-50/70 dark:bg-amber-950/20 border border-orange-200/70 dark:border-orange-800/40 shadow-sm backdrop-blur-sm"
+            className="w-full flex items-center justify-between gap-2 py-1.5 px-2.5 sm:px-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-orange-200/70 dark:border-orange-800/40 shadow-sm backdrop-blur-sm"
             role="group"
             aria-label="Dashboard category filter"
           >
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none safe-scroll-x max-w-full flex-nowrap w-full py-2 px-1">
+            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto md:overflow-visible scrollbar-none safe-scroll-x max-w-full flex-nowrap md:flex-wrap w-full py-1.5 px-1">
               {availableDashboardCategories.map(([category, label]) => {
                 const count = categoryCounts[category];
                 const isActive = activeDashboardCategory === category;
@@ -1070,7 +1120,7 @@ function DashboardContent() {
 
         <div className="dashboard-category-grid responsive-grid">
           {/* Operational Notices & Register */}
-          {(activeDashboardCategory === "all" || attendanceRestricted) && (
+          {(activeDashboardCategory === "all" || activeDashboardCategory === "notices" || attendanceRestricted) && (
             <>
               {activeDashboardCategory === "all" && !attendanceRestricted && (
                 <CategoryGroupHeader
@@ -1808,10 +1858,12 @@ function DashboardContent() {
                           Plan events, coordinate venues, manage guests, assign delivery
                           teams, and prepare quotations through the Pricing desk.
                         </p>
+                      </CardContent>
+                      <CardFooter className="relative z-10">
                         <DashboardLaunchButton href="/events">
                           Open Event Organization
                         </DashboardLaunchButton>
-                      </CardContent>
+                      </CardFooter>
                     </Card>
                   )}
                   {!dashboardAccess.operations && dashboardAccess.maintenance && (

@@ -5,8 +5,6 @@
  */
 export const PUBLIC_UNAUTHENTICATED_ROUTES = [
   "/login",
-  "/signup",
-  "/sign-up",
   "/forgot-password",
   "/reset-password",
   "/auth",

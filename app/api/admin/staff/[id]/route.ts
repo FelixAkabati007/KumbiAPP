@@ -242,34 +242,63 @@ export async function PATCH(
       };
     }
 
+    const nextFirstName = typeof firstName === "string" ? firstName.trim() : "";
+    const nextLastName = typeof lastName === "string" ? lastName.trim() : "";
+    const hasPhoneUpdate = phone !== undefined;
+    const nextPhone = typeof phone === "string" ? phone.trim() || null : null;
+    const nextStatus = typeof employmentStatus === "string" ? employmentStatus.trim() : "";
+    const nextIsActive = nextStatus
+      ? !["terminated", "suspended"].includes(nextStatus)
+      : null;
+
+    const resolvedFirstName = nextFirstName || currentStaff.first_name;
+    const resolvedLastName = nextLastName || currentStaff.last_name;
+    const resolvedFullName = `${resolvedFirstName} ${resolvedLastName}`.trim();
+
     await transaction(async (client) => {
       await client.query(
         `UPDATE staff_profiles
          SET first_name = COALESCE($1, first_name),
              last_name = COALESCE($2, last_name),
-             phone = COALESCE($3, phone),
+             phone = CASE WHEN $10::boolean THEN $3 ELSE phone END,
              department = COALESCE($4, department),
              position = COALESCE($5, position),
              job_classification = COALESCE($6, job_classification),
              employment_status = COALESCE($7, employment_status),
+             is_active = COALESCE($11::boolean, is_active),
              manager_scope = CASE WHEN $9::text IS NULL THEN manager_scope ELSE $9::text END,
              updated_at = NOW()
          WHERE id = $8`,
         [
-          firstName || null,
-          lastName || null,
-          phone || null,
+          nextFirstName || null,
+          nextLastName || null,
+          nextPhone,
           effectiveDepartment || null,
           effectivePosition || null,
           effectiveClassification || null,
-          employmentStatus || null,
+          nextStatus || null,
           id,
           effectiveScope || null,
+          hasPhoneUpdate,
+          nextIsActive,
         ],
       );
 
-      if (role) {
-        await client.query(`UPDATE users SET role = $1 WHERE id = $2`, [role, currentStaff.user_id]);
+      if (role || nextFirstName || nextLastName || nextIsActive !== null) {
+        await client.query(
+          `UPDATE users
+           SET role = COALESCE($1, role),
+               name = COALESCE($2, name),
+               is_active = COALESCE($3::boolean, is_active),
+               updated_at = NOW()
+           WHERE id = $4`,
+          [
+            role || null,
+            nextFirstName || nextLastName ? resolvedFullName : null,
+            nextIsActive,
+            currentStaff.user_id,
+          ],
+        );
       }
     });
 

@@ -74,9 +74,6 @@ export default function PerformancePage() {
     user?.role && managementRoles.includes(user.role as UserRole),
   );
   const canRecordManualPoints = Boolean(isManagerial && user?.role !== "finance");
-  const canAccessFinance = Boolean(
-    user?.role && ["admin", "manager", "finance"].includes(user.role),
-  );
   const isAdmin = user?.role === "admin";
 
   const [data, setData] = useState<{
@@ -307,14 +304,18 @@ export default function PerformancePage() {
     if (res.ok) await load();
   }
 
+  const isFinanceRole = user?.role === "finance";
+  const backHref = isFinanceRole ? "/finance" : "/";
+  const backLabel = isFinanceRole ? "Back to Finance" : "Back to Dashboard";
+
   return (
     <RoleGuard section="reports" allowedRoles={ALL_USER_ROLES}>
     <DashboardPageShell
       eyebrow="Operations intelligence"
       title="Staff Performance & Rewards"
       description="System-scored attendance, shift completion, front desk check-ins, events, POS service, kitchen, and hotel tasks with an audited reward redemption workflow."
-      backHref={canAccessFinance ? "/finance" : "/"}
-      backLabel={canAccessFinance ? "Back to Finance" : "Back to Dashboard"}
+      backHref={backHref}
+      backLabel={backLabel}
       actions={
         <>
           <Button variant="outline" onClick={() => void load()} disabled={loading}>

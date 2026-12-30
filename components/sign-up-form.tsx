@@ -1,9 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { signupSchema, type SignupInput } from "@/lib/validations/auth";
+import { roleOptions } from "@/lib/roles";
+import { RoleGuard } from "@/components/role-guard";
+import { useSettings } from "@/components/settings-provider";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -15,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
+  ArrowLeft,
   Eye,
   EyeOff,
   Lock,
@@ -44,6 +49,7 @@ import {
 
 export function SignUpForm() {
   const { signup, isLoading, isDatabaseReady } = useAuth();
+  const { settings } = useSettings();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
@@ -79,13 +85,15 @@ export function SignUpForm() {
 
       if (result.success) {
         setSuccess(
-          isDatabaseReady
-            ? "Account created successfully! Please check your email for verification."
-            : "Account created successfully! You can now sign in."
+          `Account provisioned for ${data.name} (${data.email}). Review or edit its profile in Settings -> Staff Management.`
         );
-        setTimeout(() => {
-          window.location.href = "/login";
-        }, 2000);
+        form.reset({
+          email: "",
+          password: "",
+          confirmPassword: "",
+          name: "",
+          role: "staff",
+        });
       } else {
         setError(result.error || "Failed to create account");
       }
@@ -96,8 +104,21 @@ export function SignUpForm() {
   };
 
   return (
+    <RoleGuard section="system" allowedRoles={["admin"]}>
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950 p-4">
       <div className="w-full max-w-2xl space-y-6">
+        <div className="flex items-center justify-between">
+          <Button asChild variant="outline" size="sm" className="rounded-xl border-orange-200 bg-white/75 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/60 dark:text-orange-300">
+            <Link href="/">
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Back to Dashboard
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm" className="rounded-xl border-orange-200 bg-white/75 text-orange-700 hover:bg-orange-50 dark:border-orange-700 dark:bg-gray-900/60 dark:text-orange-300">
+            <Link href="/settings?tab=staff">Manage Staff Directory</Link>
+          </Button>
+        </div>
+
         {/* Header */}
         <div className="text-center space-y-4">
           <div className="flex justify-center">
@@ -107,11 +128,11 @@ export function SignUpForm() {
             <div className="flex items-center justify-center gap-2">
               <Utensils className="h-6 w-6 text-orange-600 dark:text-orange-400" />
               <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-200">
-                Kumbisaly Heritage Restaurant
+                {settings.account.restaurantName || "Kumbisaly Heritage Hotel & Restaurant"}
               </h1>
             </div>
             <p className="text-sm text-gray-600 dark:text-gray-400">
-              Admin Only &middot; Create a New Staff Account
+              Admin Only &middot; Provision a New Staff Account
               {!isDatabaseReady && (
                 <span className="block text-xs text-amber-600 dark:text-amber-400 mt-1">
                   Connecting to Neon database...
@@ -130,10 +151,10 @@ export function SignUpForm() {
               <div className="p-2 bg-gradient-to-br from-orange-500 via-amber-500 to-yellow-500 rounded-full shadow-lg">
                 <Crown className="h-5 w-5 text-white" />
               </div>
-              Join the Team
+              Create Staff Account
             </CardTitle>
             <CardDescription className="text-sm text-gray-600 dark:text-gray-400">
-              Fill in your details to get started
+              Assign credentials and a department role for an ERP team member
             </CardDescription>
           </CardHeader>
 
@@ -160,51 +181,49 @@ export function SignUpForm() {
                 onSubmit={form.handleSubmit(onSubmit)}
                 className="space-y-4"
               >
-                <div className="grid gap-4 md:grid-cols-2">
-                  <FormField
-                    control={form.control}
-                    name="name"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                          Full Name
-                        </FormLabel>
-                        <FormControl>
-                          <div className="relative">
-                            <User className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
-                            <Input
-                              placeholder="John Doe"
-                              className="pl-10 rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50"
-                              disabled={isLoading}
-                              {...field}
-                            />
-                          </div>
-                        </FormControl>
-                        <FormMessage className="text-xs text-red-600 dark:text-red-400" />
-                      </FormItem>
-                    )}
-                  />
-
-                  {/* Honeypot Field (Hidden) */}
-                  <FormField
-                    control={form.control}
-                    name="confirm_email_address"
-                    render={({ field }) => (
-                      <FormItem className="hidden">
-                        <FormLabel>Confirm Email</FormLabel>
-                        <FormControl>
+                <FormField
+                  control={form.control}
+                  name="name"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        Full Name
+                      </FormLabel>
+                      <FormControl>
+                        <div className="relative">
+                          <User className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input
+                            placeholder="e.g. Kwame Mensah"
+                            className="pl-10 rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50"
+                            disabled={isLoading}
                             {...field}
-                            tabIndex={-1}
-                            autoComplete="off"
-                            placeholder="Please leave this blank"
                           />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </div>
+                        </div>
+                      </FormControl>
+                      <FormMessage className="text-xs text-red-600 dark:text-red-400" />
+                    </FormItem>
+                  )}
+                />
+
+                {/* Honeypot Field (Hidden) */}
+                <FormField
+                  control={form.control}
+                  name="confirm_email_address"
+                  render={({ field }) => (
+                    <FormItem className="hidden">
+                      <FormLabel>Confirm Email</FormLabel>
+                      <FormControl>
+                        <Input
+                          {...field}
+                          tabIndex={-1}
+                          autoComplete="off"
+                          placeholder="Please leave this blank"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
                 <FormField
                   control={form.control}
@@ -218,7 +237,7 @@ export function SignUpForm() {
                         <div className="relative">
                           <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
                           <Input
-                            placeholder="name@example.com"
+                            placeholder="name@kumbiapp.com"
                             type="email"
                             className="pl-10 rounded-2xl border-orange-200 dark:border-orange-700 focus:border-orange-500 dark:focus:border-orange-400 bg-white/50 dark:bg-gray-800/50"
                             disabled={isLoading}
@@ -333,7 +352,7 @@ export function SignUpForm() {
                       </FormLabel>
                       <Select
                         onValueChange={field.onChange}
-                        defaultValue={field.value}
+                        value={field.value}
                         disabled={isLoading}
                       >
                         <FormControl>
@@ -342,16 +361,11 @@ export function SignUpForm() {
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="staff">Staff</SelectItem>
-                          <SelectItem value="kitchen">Kitchen Staff</SelectItem>
-                          <SelectItem value="frontDesk">Front Desk</SelectItem>
-                          <SelectItem value="housekeeping">
-                            Housekeeping
-                          </SelectItem>
-                          <SelectItem value="manager">General Manager</SelectItem>
-                          <SelectItem value="hotelManager">Hotel Manager</SelectItem>
-                          <SelectItem value="restaurantManager">Restaurant Manager</SelectItem>
-                          <SelectItem value="admin">Admin</SelectItem>
+                          {roleOptions.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                       <FormMessage className="text-xs text-red-600 dark:text-red-400" />
@@ -380,17 +394,17 @@ export function SignUpForm() {
 
         <div className="text-center text-sm text-gray-600 dark:text-gray-400">
           <p>
-            Already have an account?{" "}
-            <Button
-              variant="link"
-              className="p-0 h-auto font-semibold text-orange-600 dark:text-orange-400 hover:underline"
-              onClick={() => (window.location.href = "/login")}
+            Need to assign department, shift schedule, or scope?{" "}
+            <Link
+              href="/settings?tab=staff"
+              className="font-semibold text-orange-600 dark:text-orange-400 hover:underline"
             >
-              Sign in
-            </Button>
+              Open Staff Management in Settings
+            </Link>
           </p>
         </div>
       </div>
     </div>
+    </RoleGuard>
   );
 }

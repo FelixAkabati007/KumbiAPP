@@ -48,7 +48,8 @@ export function validatePasswordComplexity(password: string): {
 export async function createPasswordResetToken(
   staffId: string,
   initiatedBy: string,
-  reason: string
+  reason: string,
+  staffEmail?: string
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = crypto.randomBytes(32).toString("hex");
   const tokenHash = crypto
@@ -58,15 +59,25 @@ export async function createPasswordResetToken(
   const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour from now
 
   try {
+    let email = staffEmail?.trim() || "";
+    if (!email) {
+      const staffRes = await query<{ business_email?: string | null }>(
+        `SELECT business_email FROM staff_profiles WHERE id = $1 LIMIT 1`,
+        [staffId]
+      );
+      email = String(staffRes.rows[0]?.business_email || "");
+    }
+
     await query(
       `INSERT INTO password_reset_tokens (
         staff_id,
+        email,
         token_hash,
         initiated_by,
         reset_reason,
         expires_at
-      ) VALUES ($1, $2, $3, $4, $5)`,
-      [staffId, tokenHash, initiatedBy, reason, expiresAt]
+      ) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [staffId, email, tokenHash, initiatedBy, reason, expiresAt]
     );
 
     return { token, expiresAt };

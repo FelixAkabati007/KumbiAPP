@@ -30,10 +30,10 @@ export async function GET() {
     openTerminations,
   ] = await Promise.all([
     safeCount(
-      `SELECT COUNT(*)::int AS count FROM attendance_logs WHERE COALESCE(verification_status, 'pending') = 'pending' AND check_in_at IS NOT NULL`,
+      `SELECT COUNT(*)::int AS count FROM attendance_records WHERE COALESCE(verification_status, 'pending') = 'pending' AND check_in_at IS NOT NULL`,
     ),
     safeCount(
-      `SELECT COUNT(*)::int AS count FROM refundrequests WHERE LOWER(COALESCE(status, '')) = 'pending'`,
+      `SELECT COUNT(*)::int AS count FROM refund_requests WHERE LOWER(COALESCE(status::text, '')) = 'pending'`,
     ),
     safeCount(
       `SELECT COUNT(*)::int AS count FROM inventory_top_up_audit WHERE COALESCE(status, request_metadata->>'status', 'pending_review') = 'pending_review'`,

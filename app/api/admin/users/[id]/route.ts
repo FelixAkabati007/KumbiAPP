@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { query } from "@/lib/db";
+import { query, transaction } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { updateSystemState } from "@/lib/system-sync";
-import type { UserRole } from "@/lib/roles";
+import { isUserRole } from "@/lib/roles";
 
 export async function PATCH(
   request: Request,
@@ -18,11 +18,10 @@ export async function PATCH(
     const { id } = await params;
     const body = (await request.json()) as Record<string, unknown>;
     const role = typeof body.role === "string" ? body.role : undefined;
-    const name = typeof body.name === "string" ? body.name : undefined;
-    const email = typeof body.email === "string" ? body.email : undefined;
+    const name = typeof body.name === "string" ? body.name.trim() : undefined;
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : undefined;
 
-    const validRoles: UserRole[] = ["admin", "manager", "finance", "staff", "kitchen", "frontDesk", "housekeeping"];
-    if (role && !validRoles.includes(role as UserRole)) {
+    if (role && !isUserRole(role)) {
       return NextResponse.json({ error: "Invalid role" }, { status: 400 });
     }
 
@@ -62,13 +61,31 @@ export async function PATCH(
       RETURNING id, email, name, role
     `;
 
-    const result = await query(updateQuery, values);
+    const updatedUser = await transaction(async (client) => {
+      const result = await client.query(updateQuery, values);
+      if (result.rowCount === 0) return null;
 
-    if (result.rowCount === 0) {
+      if (name || email) {
+        const parts = name ? name.split(/\s+/).filter(Boolean) : [];
+        const firstName = parts[0] || null;
+        const lastName = parts.slice(1).join(" ") || (name ? "Staff" : null);
+        await client.query(
+          `UPDATE staff_profiles
+           SET first_name = COALESCE($1, first_name),
+               last_name = COALESCE($2, last_name),
+               business_email = COALESCE($3, business_email),
+               updated_at = NOW()
+           WHERE user_id = $4`,
+          [firstName, lastName, email || null, id]
+        );
+      }
+
+      return result.rows[0];
+    });
+
+    if (!updatedUser) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-
-    const updatedUser = result.rows[0];
 
     // Audit Log
     await logAudit({

@@ -56,7 +56,8 @@ describe("Role-synchronized staff classification & profile defaults", () => {
         password_hash VARCHAR(255),
         email_verified BOOLEAN DEFAULT true,
         is_active BOOLEAN DEFAULT true,
-        created_at TIMESTAMPTZ DEFAULT now()
+        created_at TIMESTAMPTZ DEFAULT now(),
+        updated_at TIMESTAMPTZ DEFAULT now()
       );
       CREATE TABLE staff_profiles (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

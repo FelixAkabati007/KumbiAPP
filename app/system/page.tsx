@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ArrowLeft,
@@ -19,6 +19,7 @@ import { SystemDashboard } from "@/components/system-dashboard";
 import {
   AdminAuditLogsPanel,
   AdminDiagnosticsPanel,
+  AdminSystemEventsPanel,
 } from "@/components/system/admin-observability-panels";
 import { useIntegration } from "@/components/integration-provider";
 import { useToast } from "@/hooks/use-toast";
@@ -30,11 +31,40 @@ function SystemContent() {
     useIntegration();
   const { toast } = useToast();
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [dbHealthy, setDbHealthy] = useState<boolean | null>(null);
+  const [connectedServicesCount, setConnectedServicesCount] = useState<number | null>(null);
+
+  const loadKpiHealth = useCallback(async () => {
+    try {
+      const [metricsRes, hwRes] = await Promise.all([
+        fetch("/api/metrics", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+        fetch("/api/hardware/status", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
+      const dbOk = Boolean(metricsRes?.dbHealthy);
+      setDbHealthy(metricsRes ? dbOk : null);
+
+      let services = dbOk ? 1 : 0;
+      if (hwRes?.barcodeScanner?.status === "ready") services += 1;
+      if (hwRes?.cashDrawer?.status === "ready") services += 1;
+      if (hwRes?.printer?.status === "online") services += 1;
+      setConnectedServicesCount(services);
+    } catch {
+      // ignore transient probe errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadKpiHealth();
+  }, [loadKpiHealth]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      await initialize();
+      await Promise.all([initialize(), loadKpiHealth()]);
       refreshStatus();
       toast({
         title: "System Refreshed",
@@ -50,6 +80,9 @@ function SystemContent() {
       setIsRefreshing(false);
     }
   };
+
+  const hardwareIssues = systemStatus?.overall.errors.length ?? 0;
+  const hardwareHealthy = systemStatus ? systemStatus.overall.isHealthy && hardwareIssues === 0 : null;
 
   return (
     <div className="flex min-h-screen w-full flex-col bg-gradient-to-br from-orange-50 via-amber-50 to-yellow-100 dark:from-orange-950 dark:via-amber-950 dark:to-yellow-950">
@@ -117,13 +150,23 @@ function SystemContent() {
             <Card className="border-orange-200 dark:border-orange-700 bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm">
               <CardContent className="pt-4">
                 <div className="flex items-center gap-2">
-                  <HardDrive className="h-4 w-4 text-green-500" />
+                  <HardDrive
+                    className={`h-4 w-4 ${
+                      hardwareHealthy === null
+                        ? "text-muted-foreground"
+                        : hardwareHealthy
+                          ? "text-emerald-600"
+                          : "text-amber-600"
+                    }`}
+                  />
                   <div>
                     <p className="text-sm font-medium">Hardware Health</p>
                     <p className="text-xs text-muted-foreground">
-                      {systemStatus?.overall.isHealthy
-                        ? "Healthy"
-                        : "Issues Detected"}
+                      {hardwareHealthy === null
+                        ? "Checking..."
+                        : hardwareHealthy
+                          ? "Healthy"
+                          : "Issues Detected"}
                     </p>
                   </div>
                 </div>
@@ -137,16 +180,9 @@ function SystemContent() {
                   <div>
                     <p className="text-sm font-medium">Services</p>
                     <p className="text-xs text-muted-foreground">
-                      {systemStatus
-                        ? `${
-                            Object.values(systemStatus).filter(
-                              (s) =>
-                                typeof s === "object" &&
-                                "isConnected" in s &&
-                                s.isConnected
-                            ).length
-                          } Connected`
-                        : "Loading..."}
+                      {connectedServicesCount !== null
+                        ? `${connectedServicesCount} Connected${dbHealthy ? " (DB Online)" : ""}`
+                        : "Checking..."}
                     </p>
                   </div>
                 </div>
@@ -170,7 +206,7 @@ function SystemContent() {
 
           {/* Main Dashboard */}
           <Tabs defaultValue="overview" className="w-full">
-            <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-5 overflow-hidden rounded-xl border border-orange-200 bg-white/70 p-1 shadow-lg dark:border-orange-700 dark:bg-gray-800/70 sm:rounded-full">
+            <TabsList className="grid h-auto w-full grid-cols-2 sm:grid-cols-4 overflow-hidden rounded-xl border border-orange-200 bg-white/70 p-1 shadow-lg dark:border-orange-700 dark:bg-gray-800/70 sm:rounded-full">
               <TabsTrigger
                 value="overview"
                 className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-lg"
@@ -193,17 +229,10 @@ function SystemContent() {
                 Audit Logs
               </TabsTrigger>
               <TabsTrigger
-                value="hardware"
-                className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-lg"
-              >
-                <HardDrive className="h-4 w-4 mr-2" />
-                Hardware
-              </TabsTrigger>
-              <TabsTrigger
                 value="events"
                 className="data-[state=active]:bg-gradient-to-r data-[state=active]:from-orange-500 data-[state=active]:via-amber-500 data-[state=active]:to-yellow-500 data-[state=active]:text-white data-[state=active]:shadow-lg"
               >
-                <Activity className="h-4 w-4 mr-2" />
+                <Activity className="mr-1 h-4 w-4 sm:mr-2" />
                 Events
               </TabsTrigger>
             </TabsList>
@@ -220,202 +249,8 @@ function SystemContent() {
               <AdminAuditLogsPanel />
             </TabsContent>
 
-            <TabsContent value="hardware" className="mt-6">
-              <Card className="border-orange-200 dark:border-orange-700 bg-white/50 dark:bg-gray-800/50">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <HardDrive className="h-5 w-5" />
-                    Hardware Status
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {/* Cash Drawer Status */}
-                    <Card>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">Cash Drawer</CardTitle>
-                      </CardHeader>
-                      <CardContent className="pt-0">
-                        <div className="space-y-2">
-                          <div className="flex justify-between">
-                            <span className="text-sm text-muted-foreground">
-                              Status:
-                            </span>
-                            <span
-                              className={`text-sm font-medium ${
-                                systemStatus?.cashDrawer.isConnected
-                                  ? "text-green-600"
-                                  : "text-red-600"
-                              }`}
-                            >
-                              {systemStatus?.cashDrawer.isConnected
-                                ? "Connected"
-                                : "Disconnected"}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-sm text-muted-foreground">
-                              Drawer:
-                            </span>
-                            <span
-                              className={`text-sm font-medium ${
-                                systemStatus?.cashDrawer.isOpen
-                                  ? "text-blue-600"
-                                  : "text-gray-600"
-                              }`}
-                            >
-                              {systemStatus?.cashDrawer.isOpen
-                                ? "Open"
-                                : "Closed"}
-                            </span>
-                          </div>
-                          {systemStatus?.cashDrawer.error && (
-                            <p className="text-xs text-red-500">
-                              {systemStatus.cashDrawer.error}
-                            </p>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-
-                    {/* Barcode Scanner Status */}
-                    <Card>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">
-                          Barcode Scanner
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="pt-0">
-                        <div className="space-y-2">
-                          <div className="flex justify-between">
-                            <span className="text-sm text-muted-foreground">
-                              Status:
-                            </span>
-                            <span
-                              className={`text-sm font-medium ${
-                                systemStatus?.barcodeScanner.isConnected
-                                  ? "text-green-600"
-                                  : "text-red-600"
-                              }`}
-                            >
-                              {systemStatus?.barcodeScanner.isConnected
-                                ? "Connected"
-                                : "Disconnected"}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-sm text-muted-foreground">
-                              Scanning:
-                            </span>
-                            <span
-                              className={`text-sm font-medium ${
-                                systemStatus?.barcodeScanner.isScanning
-                                  ? "text-blue-600"
-                                  : "text-gray-600"
-                              }`}
-                            >
-                              {systemStatus?.barcodeScanner.isScanning
-                                ? "Active"
-                                : "Idle"}
-                            </span>
-                          </div>
-                          {systemStatus?.barcodeScanner.error && (
-                            <p className="text-xs text-red-500">
-                              {systemStatus.barcodeScanner.error}
-                            </p>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-
-                    {/* Thermal Printer Status */}
-                    <Card>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">
-                          Thermal Printer
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent className="pt-0">
-                        <div className="space-y-2">
-                          <div className="flex justify-between">
-                            <span className="text-sm text-muted-foreground">
-                              Status:
-                            </span>
-                            <span
-                              className={`text-sm font-medium ${
-                                systemStatus?.thermalPrinter.isConnected
-                                  ? "text-green-600"
-                                  : "text-red-600"
-                              }`}
-                            >
-                              {systemStatus?.thermalPrinter.isConnected
-                                ? "Connected"
-                                : "Disconnected"}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-sm text-muted-foreground">
-                              Paper:
-                            </span>
-                            <span
-                              className={`text-sm font-medium ${
-                                systemStatus?.thermalPrinter.paperStatus ===
-                                "ok"
-                                  ? "text-green-600"
-                                  : systemStatus?.thermalPrinter.paperStatus ===
-                                      "low"
-                                    ? "text-yellow-600"
-                                    : "text-red-600"
-                              }`}
-                            >
-                              {systemStatus?.thermalPrinter.paperStatus?.toUpperCase() ||
-                                "Unknown"}
-                            </span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-sm text-muted-foreground">
-                              Printing:
-                            </span>
-                            <span
-                              className={`text-sm font-medium ${
-                                systemStatus?.thermalPrinter.isPrinting
-                                  ? "text-blue-600"
-                                  : "text-gray-600"
-                              }`}
-                            >
-                              {systemStatus?.thermalPrinter.isPrinting
-                                ? "Active"
-                                : "Idle"}
-                            </span>
-                          </div>
-                          {systemStatus?.thermalPrinter.error && (
-                            <p className="text-xs text-red-500">
-                              {systemStatus.thermalPrinter.error}
-                            </p>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
-                </CardContent>
-              </Card>
-            </TabsContent>
-
             <TabsContent value="events" className="mt-6">
-              <Card className="border-blue-200 dark:border-blue-700 bg-white/50 dark:bg-gray-800/50">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Activity className="h-5 w-5" />
-                    System Events
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">
-                    View detailed system events and logs in the main dashboard
-                    overview.
-                  </p>
-                </CardContent>
-              </Card>
+              <AdminSystemEventsPanel />
             </TabsContent>
           </Tabs>
         </div>

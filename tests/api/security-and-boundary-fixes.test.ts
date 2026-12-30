@@ -356,7 +356,7 @@ describe("security, boundary, and backend recommendation fixes", () => {
   it("treats login, tracking, auth verification, and unauthorized routes as public unauthenticated paths", async () => {
     const { isPublicUnauthenticatedPath } = await import("@/lib/public-routes");
     expect(isPublicUnauthenticatedPath("/login")).toBe(true);
-    expect(isPublicUnauthenticatedPath("/sign-up")).toBe(true);
+    expect(isPublicUnauthenticatedPath("/sign-up")).toBe(false);
     expect(isPublicUnauthenticatedPath("/auth/verify")).toBe(true);
     expect(isPublicUnauthenticatedPath("/unauthorized")).toBe(true);
     expect(isPublicUnauthenticatedPath("/track/ORD-TEST-001")).toBe(true);

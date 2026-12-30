@@ -27,6 +27,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -370,20 +377,22 @@ export function StaffSchedulePanel() {
             <Label htmlFor="schedule-shift-period" className="text-xs font-semibold text-muted-foreground">
               Shift period
             </Label>
-            <div className="relative mt-1">
-              <select
-                id="schedule-shift-period"
+            <div className="mt-1">
+              <Select
                 value={form.shiftPeriod}
-                onChange={(e) => setForm({ ...form, shiftPeriod: e.target.value })}
-                className="min-h-10 w-full appearance-none rounded-md border border-input bg-background py-2 pl-3 pr-8 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                onValueChange={(value) => setForm({ ...form, shiftPeriod: value })}
               >
-                {SHIFT_PERIODS.map((sp) => (
-                  <option key={sp.value} value={sp.value}>
-                    {sp.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 top-3 h-4 w-4 text-muted-foreground" />
+                <SelectTrigger id="schedule-shift-period" className="min-h-10 bg-background">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SHIFT_PERIODS.map((sp) => (
+                    <SelectItem key={sp.value} value={sp.value}>
+                      {sp.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
@@ -461,20 +470,26 @@ export function StaffSchedulePanel() {
             <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
           </div>
 
-          <div className="relative w-full sm:w-60">
-            <select
+          <div className="w-full sm:w-60">
+            <Select
               value={departmentFilter}
-              onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="min-h-10 w-full appearance-none rounded-xl border border-border bg-background py-2 pl-3 pr-8 text-sm text-foreground focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500"
+              onValueChange={(value) => setDepartmentFilter(value)}
             >
-              <option value="all">All departments ({schedules.length})</option>
-              {PRESET_DEPARTMENTS.map((dept) => (
-                <option key={dept} value={dept}>
-                  {dept}
-                </option>
-              ))}
-            </select>
-            <Filter className="pointer-events-none absolute right-2.5 top-3 h-4 w-4 text-muted-foreground" />
+              <SelectTrigger aria-label="Filter schedules by department" className="min-h-10 rounded-xl bg-background">
+                <span className="flex items-center gap-2 truncate">
+                  <Filter className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <SelectValue />
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All departments ({schedules.length})</SelectItem>
+                {PRESET_DEPARTMENTS.map((dept) => (
+                  <SelectItem key={dept} value={dept}>
+                    {dept}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
@@ -612,20 +627,22 @@ export function StaffSchedulePanel() {
               <Label htmlFor="edit-shift-period" className="text-xs font-semibold text-muted-foreground">
                 Shift period
               </Label>
-              <div className="relative mt-1">
-                <select
-                  id="edit-shift-period"
+              <div className="mt-1">
+                <Select
                   value={form.shiftPeriod}
-                  onChange={(e) => setForm({ ...form, shiftPeriod: e.target.value })}
-                  className="min-h-10 w-full appearance-none rounded-md border border-input bg-background py-2 pl-3 pr-8 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  onValueChange={(value) => setForm({ ...form, shiftPeriod: value })}
                 >
-                  {SHIFT_PERIODS.map((sp) => (
-                    <option key={sp.value} value={sp.value}>
-                      {sp.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-2.5 top-3 h-4 w-4 text-muted-foreground" />
+                  <SelectTrigger id="edit-shift-period" className="min-h-10 bg-background">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SHIFT_PERIODS.map((sp) => (
+                      <SelectItem key={sp.value} value={sp.value}>
+                        {sp.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

@@ -31,7 +31,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -195,7 +194,9 @@ export function StaffManagementPanel({ currentRole }: { currentRole: string }) {
   const [terminationStaffIds, setTerminationStaffIds] = useState<string[]>([]);
   const [terminationReason, setTerminationReason] = useState("");
   const [terminationRequests, setTerminationRequests] = useState<Array<{ id: string; status: string; reason: string; target_staff_ids: string[]; created_at: string }>>([]);
+  const [deleteTarget, setDeleteTarget] = useState<StaffMember | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
+  const [isDeletingStaff, setIsDeletingStaff] = useState(false);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [editForm, setEditForm] = useState({
     firstName: "",
@@ -230,7 +231,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
     } finally {
       setIsLoading(false);
     }
-  }, [toast]);
+  }, [isAdminActor, toast]);
 
   useEffect(() => {
     if (!isAdminActor) return;
@@ -248,6 +249,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
     if (!response.ok) return toast({ title: "Request failed", description: data.error, variant: "destructive" });
     toast({ title: "Confidential request submitted", description: "The General Manager and Admin have been notified." });
     setTerminationStaffIds([]); setTerminationReason("");
+    fetch("/api/admin/termination-requests").then((res) => res.ok ? res.json() : { requests: [] }).then((listData) => setTerminationRequests(listData.requests || [])).catch(() => undefined);
   };
 
   const reviewTerminationRequest = async (id: string, action: "investigate" | "approve" | "deny" | "archive" | "purge") => {
@@ -290,10 +292,10 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
       toast({ title: "Review access assignment", description: accessProfile.errors.join(" "), variant: "destructive" });
       return;
     }
-    if (createForm.password.length < 8) {
+    if (createForm.password.length < 12) {
       toast({
         title: "Password is too short",
-        description: "Staff passwords must be at least 8 characters.",
+        description: "Staff passwords must be at least 12 characters with mixed case, a number, and a symbol.",
         variant: "destructive",
       });
       return;
@@ -450,6 +452,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
       toast({ title: "Reason required", description: "Provide at least 10 characters explaining this deactivation.", variant: "destructive" });
       return;
     }
+    setIsDeletingStaff(true);
     try {
       const res = await fetch(`/api/admin/staff/${member.id}`, {
         method: "DELETE",
@@ -471,6 +474,8 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
         title: "Staff account removed",
         description: `${member.first_name} ${member.last_name}'s login has been deactivated.`,
       });
+      setDeleteTarget(null);
+      setDeleteReason("");
       loadStaff();
     } catch (error) {
       console.error("[v0] Failed to delete staff:", error);
@@ -479,6 +484,8 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
         description: "Failed to remove the staff account. Please try again.",
         variant: "destructive",
       });
+    } finally {
+      setIsDeletingStaff(false);
     }
   };
 
@@ -529,8 +536,8 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
 
           <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
             <DialogTrigger asChild>
-              <Button className="bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white shadow-lg rounded-2xl">
-                <Plus className="mr-2 h-4 w-4" />
+              <Button className="shrink-0 whitespace-nowrap bg-gradient-to-r from-orange-500 to-amber-600 hover:from-orange-600 hover:to-amber-700 text-white shadow-lg rounded-2xl">
+                <Plus className="mr-2 h-4 w-4 shrink-0" />
                 Add Staff
               </Button>
             </DialogTrigger>
@@ -640,7 +647,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                       }));
                     }}
                   >
-                    <SelectTrigger id="staff-classification"><SelectValue /></SelectTrigger>
+                    <SelectTrigger id="staff-classification" className="text-left [&>span]:text-left [&>span]:w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {staffClassificationOptions.map((option) => (
                         <SelectItem key={option.value} value={option.value}>
@@ -689,7 +696,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                       setCreateForm((f) => syncFormWithRole(f, value as StaffRole))
                     }
                   >
-                    <SelectTrigger id="staff-role">
+                    <SelectTrigger id="staff-role" className="text-left [&>span]:text-left [&>span]:w-full">
   <SelectValue />
   </SelectTrigger>
   <SelectContent>
@@ -708,7 +715,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                 <div className="space-y-1.5 rounded-2xl border border-orange-200/70 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-orange-950/20">
                   <div className="space-y-1"><Label htmlFor="staff-operational-scope">Operational scope</Label><p className="text-xs text-muted-foreground">Where this person works. Scope limits the access role; it does not grant permissions.</p></div>
                   <Select value={createForm.operationalScope} onValueChange={(value) => setCreateForm((f) => ({ ...f, operationalScope: value as typeof f.operationalScope }))}>
-                    <SelectTrigger id="staff-operational-scope"><SelectValue placeholder="Select operational scope" /></SelectTrigger>
+                    <SelectTrigger id="staff-operational-scope" className="text-left [&>span]:text-left [&>span]:w-full"><SelectValue placeholder="Select operational scope" /></SelectTrigger>
                     <SelectContent>{operationalScopeOptions.map((option) => <SelectItem key={option.value} value={option.value}><div className="flex flex-col gap-0.5"><span>{option.label}</span><span className="text-xs text-muted-foreground">{option.description}</span></div></SelectItem>)}</SelectContent>
                   </Select>
                 </div>
@@ -776,18 +783,18 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
           </div>
         ) : (
           <div
-            className="vertical-scroll-panel max-h-[min(62dvh,40rem)] rounded-2xl border border-orange-200 dark:border-orange-700"
+            className="vertical-scroll-panel max-h-[min(62dvh,40rem)] overflow-x-auto rounded-2xl border border-orange-200 dark:border-orange-700"
             aria-label="Staff accounts list"
           >
-            <Table>
+            <Table className="min-w-[780px]">
               <TableHeader className="sticky top-0 z-10 bg-background/95 backdrop-blur">
                 <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Login Email</TableHead>
-                  <TableHead>Role</TableHead>
-                  <TableHead>Department / classification</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className="whitespace-nowrap">Name</TableHead>
+                  <TableHead className="whitespace-nowrap">Login Email</TableHead>
+                  <TableHead className="whitespace-nowrap">Role</TableHead>
+                  <TableHead className="whitespace-nowrap">Department / Classification</TableHead>
+                  <TableHead className="whitespace-nowrap">Status</TableHead>
+                  <TableHead className="whitespace-nowrap text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -949,7 +956,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                                     }))
                                   }
                                 >
-                                  <SelectTrigger>
+                                  <SelectTrigger className="text-left [&>span]:text-left [&>span]:w-full">
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
@@ -1012,7 +1019,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                                       setEditForm((f) => syncFormWithRole(f, value as StaffRole))
                                     }
                                   >
-                                    <SelectTrigger>
+                                    <SelectTrigger className="text-left [&>span]:text-left [&>span]:w-full">
                                       <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -1033,7 +1040,7 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                                 <div className="space-y-1.5 rounded-2xl border border-orange-200/70 bg-orange-50/40 p-3 dark:border-orange-800/60 dark:bg-orange-950/20">
                                   <div className="space-y-1"><Label>Operational scope</Label><p className="text-xs text-muted-foreground">Where this person works. Scope limits the role; it does not grant permissions.</p></div>
                                   <Select value={editForm.operationalScope} onValueChange={(value) => setEditForm((f) => ({ ...f, operationalScope: value as typeof f.operationalScope }))}>
-                                    <SelectTrigger><SelectValue /></SelectTrigger>
+                                    <SelectTrigger className="text-left [&>span]:text-left [&>span]:w-full"><SelectValue /></SelectTrigger>
                                     <SelectContent>{operationalScopeOptions.map((option) => <SelectItem key={option.value} value={option.value}><div className="flex flex-col gap-0.5"><span>{option.label}</span><span className="text-xs text-muted-foreground">{option.description}</span></div></SelectItem>)}</SelectContent>
                                   </Select>
                                 </div>
@@ -1142,7 +1149,18 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                           </Dialog>
                         )}
 
-                        <AlertDialog>
+                        <AlertDialog
+                          open={deleteTarget?.id === member.id}
+                          onOpenChange={(open) => {
+                            if (!open) {
+                              setDeleteTarget(null);
+                              setDeleteReason("");
+                            } else {
+                              setDeleteReason("");
+                              setDeleteTarget(member);
+                            }
+                          }}
+                        >
                           <AlertDialogTrigger asChild>
                             <Button
                               variant="outline"
@@ -1160,8 +1178,9 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                               </AlertDialogTitle>
                               <AlertDialogDescription>
                                 This will deactivate their login and mark them
-                                as terminated. A reason is required and will be
-                                retained in the confidential audit record.
+                                as terminated. A reason of at least 10 characters
+                                is required and will be retained in the confidential
+                                audit record.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <div className="space-y-2 py-2">
@@ -1169,13 +1188,16 @@ operationalScope: "general" as "hotel" | "restaurant" | "general" | "events" | "
                               <textarea id={`delete-reason-${member.id}`} value={deleteReason} onChange={(event) => setDeleteReason(event.target.value)} placeholder="Explain the judgement or decision" className="min-h-24 w-full rounded-xl border border-orange-200 bg-background px-3 py-2 text-sm" />
                             </div>
                             <AlertDialogFooter>
-                              <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction
-                                className="bg-red-600 hover:bg-red-700"
-                                onClick={() => handleDeleteStaff(member)}
+                              <AlertDialogCancel disabled={isDeletingStaff}>Cancel</AlertDialogCancel>
+                              <Button
+                                type="button"
+                                disabled={isDeletingStaff || deleteReason.trim().length < 10}
+                                className="bg-red-600 text-white hover:bg-red-700"
+                                onClick={() => void handleDeleteStaff(member)}
                               >
+                                {isDeletingStaff && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                 Remove Account
-                              </AlertDialogAction>
+                              </Button>
                             </AlertDialogFooter>
                           </AlertDialogContent>
                         </AlertDialog>

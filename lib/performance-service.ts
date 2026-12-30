@@ -49,6 +49,20 @@ export async function ensurePerformanceSchema(
   const isDefault = executor === (query as unknown as PerformanceQueryExecutor);
   if (performanceSchemaEnsured && isDefault) return;
 
+  if (isDefault) {
+    const existing = await executor<{ ready: boolean }>(
+      `SELECT (
+         to_regclass('public.performance_events') IS NOT NULL AND
+         to_regclass('public.reward_catalog') IS NOT NULL AND
+         to_regclass('public.staff_reward_claims') IS NOT NULL
+       ) AS ready`,
+    ).catch(() => ({ rows: [{ ready: false }] }));
+    if (existing.rows[0]?.ready) {
+      performanceSchemaEnsured = true;
+      return;
+    }
+  }
+
   const statements = [
     `CREATE TABLE IF NOT EXISTS performance_events (
        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

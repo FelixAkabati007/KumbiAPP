@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { Settings, User as UserIcon, LogOut, Type } from "lucide-react";
+import { Settings, User as UserIcon, LogOut, Type, Monitor } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { canAccessPageRoute } from "@/lib/roles";
 
@@ -131,6 +131,16 @@ export function UserNav() {
             </span>
           </Link>
         </DropdownMenuItem>
+        {canAccessPageRoute(user?.role, "/system") && (
+          <DropdownMenuItem asChild>
+            <Link href="/system" aria-label="Open System Monitoring">
+              <span className="flex items-center gap-2">
+                <Monitor className="h-4 w-4" aria-hidden="true" />
+                System Monitoring
+              </span>
+            </Link>
+          </DropdownMenuItem>
+        )}
         {canAccessPageRoute(user?.role, "/settings") && (
           <DropdownMenuItem asChild>
             <Link href="/settings" aria-label="Open Settings">

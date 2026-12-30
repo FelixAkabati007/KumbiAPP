@@ -38,10 +38,11 @@ export async function POST(
       );
     }
 
-    // Verify staff member exists
+    // Verify staff member exists (role lives on users, not staff_profiles)
     const staffResult = await query(
-      `SELECT sp.id, sp.first_name, sp.last_name, sp.business_email, sp.role
+      `SELECT sp.id, sp.user_id, sp.first_name, sp.last_name, sp.business_email, u.role
        FROM staff_profiles sp
+       JOIN users u ON u.id = sp.user_id
        WHERE sp.id = $1 AND sp.is_active = true`,
       [id]
     );
@@ -51,13 +52,18 @@ export async function POST(
     }
 
     const staff = staffResult.rows[0];
+    if (staff.user_id === session.id) {
+      return NextResponse.json({ error: "Use your personal password settings to change your own password" }, { status: 400 });
+    }
+
     const ipAddress = request.headers.get("x-forwarded-for") || "unknown";
 
     // Create password reset token
     const { token, expiresAt } = await createPasswordResetToken(
       id,
       session.id,
-      reason
+      reason,
+      String(staff.business_email || "")
     );
 
     // Log to audit trail

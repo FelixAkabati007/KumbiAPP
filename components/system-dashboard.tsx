@@ -46,33 +46,45 @@ import {
   type SystemStatus,
   type IntegrationEvent,
 } from "@/lib/integration-service";
-import { getSettings } from "@/lib/settings";
+import { useSettings } from "@/components/settings-provider";
 import { useToast } from "@/hooks/use-toast";
 
 interface SystemDashboardProps {
   className?: string;
 }
 
+interface LiveHardwareSnapshot {
+  printer: { enabled: boolean; status: string; target?: string; error?: string | null; details?: string };
+  cashDrawer: { enabled: boolean; status: string; port?: string; details?: string };
+  barcodeScanner: { enabled: boolean; status: string; mode?: string; details?: string };
+  printBridge: { online: boolean };
+}
+
 export function SystemDashboard({ className }: SystemDashboardProps) {
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
+  const [liveHardware, setLiveHardware] = useState<LiveHardwareSnapshot | null>(null);
   const [events, setEvents] = useState<IntegrationEvent[]>([]);
   const [isInitializing, setIsInitializing] = useState(false);
   const [showEventLog, setShowEventLog] = useState(false);
-  const [settings] = useState(getSettings());
+  const { settings } = useSettings();
   const { toast } = useToast();
 
   useEffect(() => {
+    let cancelled = false;
     // Initialize integration service
     const initService = async () => {
       setIsInitializing(true);
       try {
-        const success = await initializeIntegrationService();
-        if (success) {
-          toast({
-            title: "System Initialized",
-            description: "All hardware services are ready",
-          });
-        } else {
+        const [success, hwRes] = await Promise.all([
+          initializeIntegrationService(),
+          fetch("/api/hardware/status", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+        ]);
+        if (!cancelled && hwRes) {
+          setLiveHardware(hwRes as LiveHardwareSnapshot);
+        }
+        if (!cancelled && !success) {
           toast({
             title: "Initialization Failed",
             description: "Some hardware services failed to initialize",
@@ -85,17 +97,19 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
           error instanceof Error
             ? error.message
             : "Failed to initialize system";
-        toast({
-          title: "Initialization Error",
-          description: msg,
-          variant: "destructive",
-        });
+        if (!cancelled) {
+          toast({
+            title: "Initialization Error",
+            description: msg,
+            variant: "destructive",
+          });
+        }
       } finally {
-        setIsInitializing(false);
+        if (!cancelled) setIsInitializing(false);
       }
     };
 
-    initService();
+    void initService();
 
     // Subscribe to status changes
     const unsubscribeStatus = subscribeToSystemStatus((status) => {
@@ -111,32 +125,69 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
     setSystemStatus(getSystemStatus());
 
     return () => {
+      cancelled = true;
       unsubscribeStatus();
       unsubscribeEvents();
     };
   }, [toast]);
 
+  const resolvedHardware = useMemo(() => {
+    const cashConnected = Boolean(
+      systemStatus?.cashDrawer.isConnected ||
+        liveHardware?.cashDrawer.status === "ready",
+    );
+    const cashEnabled = liveHardware?.cashDrawer.enabled ?? settings.system.cashDrawer?.enabled ?? false;
+    const cashError =
+      systemStatus?.cashDrawer.error ||
+      (liveHardware?.cashDrawer.status === "printer_offline" ? "Printer/bridge offline" : null);
+
+    const scannerConnected = Boolean(
+      systemStatus?.barcodeScanner.isConnected ||
+        liveHardware?.barcodeScanner.status === "ready",
+    );
+    const scannerEnabled = liveHardware?.barcodeScanner.enabled ?? settings.system.barcodeScanner?.enabled ?? false;
+    const scannerError = systemStatus?.barcodeScanner.error || null;
+
+    const printerConnected = Boolean(
+      systemStatus?.thermalPrinter.isConnected ||
+        liveHardware?.printer.status === "online",
+    );
+    const printerEnabled = liveHardware?.printer.enabled ?? settings.system.thermalPrinter?.enabled ?? false;
+    const printerError =
+      systemStatus?.thermalPrinter.error ||
+      liveHardware?.printer.error ||
+      (liveHardware?.printer.status === "bridge_required" ? "PrintBridge required" : null);
+
+    return {
+      cashDrawer: { connected: cashConnected, enabled: cashEnabled, error: cashError },
+      barcodeScanner: { connected: scannerConnected, enabled: scannerEnabled, error: scannerError },
+      thermalPrinter: { connected: printerConnected, enabled: printerEnabled, error: printerError },
+    };
+  }, [liveHardware, settings.system, systemStatus]);
+
   const diagnosticSummary = useMemo(() => {
     const hardware = [
-      systemStatus?.cashDrawer,
-      systemStatus?.barcodeScanner,
-      systemStatus?.thermalPrinter,
-    ].filter(Boolean);
-    const hardwareErrors = hardware.filter((item) => item?.error).length;
+      resolvedHardware.cashDrawer,
+      resolvedHardware.barcodeScanner,
+      resolvedHardware.thermalPrinter,
+    ];
+    const hardwareErrors = hardware.filter((item) => item.error).length;
     const eventErrors = events.filter((event) => event.type === "error").length;
     return { hardwareErrors, eventErrors, totalEvents: events.length };
-  }, [events, systemStatus]);
+  }, [events, resolvedHardware]);
 
-  const getStatusIcon = (isConnected: boolean, error: string | null) => {
+  const getStatusIcon = (isConnected: boolean, error: string | null, enabled = true) => {
     if (error) return <XCircle className="h-4 w-4 text-red-500" />;
+    if (!enabled) return <AlertTriangle className="h-4 w-4 text-muted-foreground" />;
     if (isConnected) return <CheckCircle className="h-4 w-4 text-green-500" />;
     return <AlertTriangle className="h-4 w-4 text-yellow-500" />;
   };
 
-  const getStatusBadge = (isConnected: boolean, error: string | null) => {
+  const getStatusBadge = (isConnected: boolean, error: string | null, enabled = true) => {
     if (error) return <Badge variant="destructive">Error</Badge>;
+    if (!enabled) return <Badge variant="secondary">Disabled</Badge>;
     if (isConnected) return <Badge variant="default">Connected</Badge>;
-    return <Badge variant="secondary">Disconnected</Badge>;
+    return <Badge variant="secondary">Standby</Badge>;
   };
 
   const getEventIcon = (event: IntegrationEvent) => {
@@ -253,8 +304,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                       Cash Drawer
                     </CardTitle>
                     {getStatusIcon(
-                      systemStatus.cashDrawer.isConnected,
-                      systemStatus.cashDrawer.error,
+                      resolvedHardware.cashDrawer.connected,
+                      resolvedHardware.cashDrawer.error,
+                      resolvedHardware.cashDrawer.enabled,
                     )}
                   </div>
                 </CardHeader>
@@ -265,8 +317,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                         Status:
                       </span>
                       {getStatusBadge(
-                        systemStatus.cashDrawer.isConnected,
-                        systemStatus.cashDrawer.error,
+                        resolvedHardware.cashDrawer.connected,
+                        resolvedHardware.cashDrawer.error,
+                        resolvedHardware.cashDrawer.enabled,
                       )}
                     </div>
                     <div className="flex items-center justify-between">
@@ -283,9 +336,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                         {systemStatus.cashDrawer.isOpen ? "Open" : "Closed"}
                       </Badge>
                     </div>
-                    {systemStatus.cashDrawer.error && (
+                    {resolvedHardware.cashDrawer.error && (
                       <p className="text-xs text-red-500 mt-2">
-                        {systemStatus.cashDrawer.error}
+                        {resolvedHardware.cashDrawer.error}
                       </p>
                     )}
                   </div>
@@ -301,8 +354,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                       Barcode Scanner
                     </CardTitle>
                     {getStatusIcon(
-                      systemStatus.barcodeScanner.isConnected,
-                      systemStatus.barcodeScanner.error,
+                      resolvedHardware.barcodeScanner.connected,
+                      resolvedHardware.barcodeScanner.error,
+                      resolvedHardware.barcodeScanner.enabled,
                     )}
                   </div>
                 </CardHeader>
@@ -313,8 +367,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                         Status:
                       </span>
                       {getStatusBadge(
-                        systemStatus.barcodeScanner.isConnected,
-                        systemStatus.barcodeScanner.error,
+                        resolvedHardware.barcodeScanner.connected,
+                        resolvedHardware.barcodeScanner.error,
+                        resolvedHardware.barcodeScanner.enabled,
                       )}
                     </div>
                     <div className="flex items-center justify-between">
@@ -333,9 +388,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                           : "Idle"}
                       </Badge>
                     </div>
-                    {systemStatus.barcodeScanner.error && (
+                    {resolvedHardware.barcodeScanner.error && (
                       <p className="text-xs text-red-500 mt-2">
-                        {systemStatus.barcodeScanner.error}
+                        {resolvedHardware.barcodeScanner.error}
                       </p>
                     )}
                   </div>
@@ -351,8 +406,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                       Thermal Printer
                     </CardTitle>
                     {getStatusIcon(
-                      systemStatus.thermalPrinter.isConnected,
-                      systemStatus.thermalPrinter.error,
+                      resolvedHardware.thermalPrinter.connected,
+                      resolvedHardware.thermalPrinter.error,
+                      resolvedHardware.thermalPrinter.enabled,
                     )}
                   </div>
                 </CardHeader>
@@ -363,8 +419,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                         Status:
                       </span>
                       {getStatusBadge(
-                        systemStatus.thermalPrinter.isConnected,
-                        systemStatus.thermalPrinter.error,
+                        resolvedHardware.thermalPrinter.connected,
+                        resolvedHardware.thermalPrinter.error,
+                        resolvedHardware.thermalPrinter.enabled,
                       )}
                     </div>
                     <div className="flex items-center justify-between">
@@ -373,14 +430,18 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                       </span>
                       <Badge
                         variant={
-                          systemStatus.thermalPrinter.paperStatus === "ok"
-                            ? "default"
-                            : systemStatus.thermalPrinter.paperStatus === "low"
-                              ? "secondary"
-                              : "destructive"
+                          !resolvedHardware.thermalPrinter.enabled
+                            ? "secondary"
+                            : systemStatus.thermalPrinter.paperStatus === "ok"
+                              ? "default"
+                              : systemStatus.thermalPrinter.paperStatus === "low"
+                                ? "secondary"
+                                : "destructive"
                         }
                       >
-                        {systemStatus.thermalPrinter.paperStatus.toUpperCase()}
+                        {!resolvedHardware.thermalPrinter.enabled
+                          ? "N/A (Disabled)"
+                          : systemStatus.thermalPrinter.paperStatus.toUpperCase()}
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between">
@@ -399,9 +460,9 @@ export function SystemDashboard({ className }: SystemDashboardProps) {
                           : "Idle"}
                       </Badge>
                     </div>
-                    {systemStatus.thermalPrinter.error && (
+                    {resolvedHardware.thermalPrinter.error && (
                       <p className="text-xs text-red-500 mt-2">
-                        {systemStatus.thermalPrinter.error}
+                        {resolvedHardware.thermalPrinter.error}
                       </p>
                     )}
                   </div>

@@ -86,20 +86,30 @@ export function AdminDiagnosticsPanel() {
   const loadDiagnostics = useCallback(async () => {
     setLoading(true);
     try {
-      const [metricsRes, outboxRes, invRes] = await Promise.all([
-        fetch("/api/metrics", { cache: "no-store" }),
-        fetch("/api/system/outbox", { cache: "no-store" }),
-        isAdmin ? fetch("/api/admin/hotel-invariants", { cache: "no-store" }) : Promise.resolve(null),
-      ]);
+      const metricsPromise = fetch("/api/metrics", { cache: "no-store" })
+        .then(async (res) => {
+          if (res.ok) setMetrics(await res.json());
+        })
+        .catch(() => undefined);
 
-      if (metricsRes.ok) setMetrics(await metricsRes.json());
-      if (outboxRes.ok) {
-        const data = await outboxRes.json();
-        setOutboxStatuses(Array.isArray(data.statuses) ? data.statuses : []);
-      }
-      if (invRes && invRes.ok) {
-        setInvariants(await invRes.json());
-      }
+      const outboxPromise = fetch("/api/system/outbox", { cache: "no-store" })
+        .then(async (res) => {
+          if (res.ok) {
+            const data = await res.json();
+            setOutboxStatuses(Array.isArray(data.statuses) ? data.statuses : []);
+          }
+        })
+        .catch(() => undefined);
+
+      const invPromise = isAdmin
+        ? fetch("/api/admin/hotel-invariants", { cache: "no-store" })
+            .then(async (res) => {
+              if (res.ok) setInvariants(await res.json());
+            })
+            .catch(() => undefined)
+        : Promise.resolve();
+
+      await Promise.all([metricsPromise, outboxPromise, invPromise]);
     } catch {
       toast({
         title: "Diagnostics Error",
@@ -264,6 +274,7 @@ export function AdminDiagnosticsPanel() {
 export function AdminAuditLogsPanel() {
   const { user } = useAuth();
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
+  const [logSource, setLogSource] = useState<"staff" | "system">("staff");
   const [actionType, setActionType] = useState("all");
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
@@ -278,8 +289,9 @@ export function AdminAuditLogsPanel() {
       const params = new URLSearchParams({
         limit: String(limit),
         offset: String(offset),
+        source: logSource,
       });
-      if (actionType !== "all") params.set("actionType", actionType);
+      if (logSource === "staff" && actionType !== "all") params.set("actionType", actionType);
       const res = await fetch(`/api/admin/audit-logs?${params.toString()}`, {
         cache: "no-store",
       });
@@ -290,7 +302,7 @@ export function AdminAuditLogsPanel() {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, actionType, offset]);
+  }, [isAdmin, actionType, logSource, offset]);
 
   useEffect(() => {
     void loadLogs();
@@ -319,10 +331,26 @@ export function AdminAuditLogsPanel() {
             Security &amp; Administrative Audit Logs
           </CardTitle>
           <CardDescription>
-            Immutable log of logins, account actions, approvals, and system changes
+            Immutable log of logins, account actions, approvals, settings, and system mutations
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Select
+            value={logSource}
+            onValueChange={(value) => {
+              setOffset(0);
+              setLogSource(value as "staff" | "system");
+            }}
+          >
+            <SelectTrigger className="h-9 w-[170px]" aria-label="Audit log source">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="staff">Staff &amp; Security</SelectItem>
+              <SelectItem value="system">System &amp; Operations</SelectItem>
+            </SelectContent>
+          </Select>
+          {logSource === "staff" && (
           <Select
             value={actionType}
             onValueChange={(value) => {
@@ -347,16 +375,19 @@ export function AdminAuditLogsPanel() {
               <SelectItem value="termination_requested">Termination Requested</SelectItem>
             </SelectContent>
           </Select>
+          )}
           <Button size="sm" variant="outline" onClick={() => void loadLogs()} disabled={loading}>
             <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
+          {logSource === "staff" && (
           <Button size="sm" variant="outline" asChild>
             <a href={exportCsvUrl}>
               <Download className="mr-1.5 h-3.5 w-3.5" />
               Export CSV
             </a>
           </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -427,6 +458,87 @@ export function AdminAuditLogsPanel() {
             </Button>
           </div>
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+interface SystemEventRow {
+  id: string;
+  event_type: string;
+  payload: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export function AdminSystemEventsPanel() {
+  const [events, setEvents] = useState<SystemEventRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadEvents = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/system/events?limit=50", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setEvents(Array.isArray(data.events) ? data.events : []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
+
+  return (
+    <Card className="border-orange-200 dark:border-orange-700 bg-white/70 dark:bg-gray-800/70">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Activity className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+            Persisted System Events
+          </CardTitle>
+          <CardDescription>
+            Live database event log recorded across settings, sync, and operational updates
+          </CardDescription>
+        </div>
+        <Button size="sm" variant="outline" onClick={() => void loadEvents()} disabled={loading}>
+          <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          Refresh
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {loading && events.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Loading system events...</p>
+        ) : events.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No persisted system events recorded yet.</p>
+        ) : (
+          <div className="vertical-scroll-panel max-h-96 space-y-2 pr-1">
+            {events.map((ev) => (
+              <div
+                key={ev.id}
+                className="flex flex-col gap-1 rounded-xl border border-orange-200/70 bg-background/80 p-3 text-sm sm:flex-row sm:items-center sm:justify-between dark:border-orange-800/60"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="border-orange-300 text-orange-800 dark:border-orange-700 dark:text-orange-200">
+                      {ev.event_type}
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(ev.created_at).toLocaleString()}
+                    </span>
+                  </div>
+                  {ev.payload && (
+                    <p className="truncate text-xs text-muted-foreground font-mono">
+                      {JSON.stringify(ev.payload)}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

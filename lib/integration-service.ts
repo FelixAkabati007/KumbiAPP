@@ -139,7 +139,8 @@ class IntegrationService {
         this.initializeRefundService();
       }
 
-      // Start health monitoring
+      // Compute initial health immediately and start periodic health monitoring
+      this.updateOverallStatus();
       this.startHealthMonitoring();
 
       this.isInitialized = true;

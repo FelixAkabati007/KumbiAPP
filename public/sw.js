@@ -1,4 +1,4 @@
-const CACHE_NAME = "kumbi-offline-v8";
+const CACHE_NAME = "kumbi-offline-v10";
 const APP_SHELL = [
   "/manifest.webmanifest",
   "/favicon.ico",
@@ -105,9 +105,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3. Navigation / HTML Pages (preserve server redirects & status codes cleanly)
+  // 3. Navigation / HTML Pages (always bypass HTTP cache so new deployments take effect cleanly)
+  const isNavigation =
+    event.request.mode === "navigate" ||
+    (event.request.headers.get("accept") || "").includes("text/html");
   event.respondWith(
-    fetch(event.request)
+    (isNavigation
+      ? fetch(event.request.url, { cache: "no-store", credentials: "same-origin" })
+      : fetch(event.request)
+    )
       .then(async (response) => {
         // Never cache or rewrite redirects / opaqueredirects / auth-error responses
         if (response.type === "opaqueredirect" || response.redirected || !response.ok) {
