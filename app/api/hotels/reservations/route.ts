@@ -3,6 +3,8 @@ import { query, transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
 import { z } from "zod";
 import { isShortStayRoomType, SHORT_STAY_ROOM_NUMBERS } from "@/lib/hotels/short-stay";
+import { calculateHotelStayPricing } from "@/lib/hotels/stay-pricing";
+import { getTaxConfiguration } from "@/lib/tax";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
 
 let shortStaySchemaReady: Promise<void> | null = null;
@@ -15,7 +17,11 @@ async function ensureShortStaySchema() {
         ADD COLUMN IF NOT EXISTS check_in_at TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS checkout_due_at TIMESTAMPTZ,
         ADD COLUMN IF NOT EXISTS reminder_sent_at TIMESTAMPTZ,
-        ADD COLUMN IF NOT EXISTS overstay_started_at TIMESTAMPTZ
+        ADD COLUMN IF NOT EXISTS overstay_started_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS base_subtotal NUMERIC(12, 2),
+        ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(12, 2),
+        ADD COLUMN IF NOT EXISTS tax_breakdown JSONB
     `).then(() => undefined);
   }
   return shortStaySchemaReady;
@@ -51,8 +57,21 @@ export async function GET(request: NextRequest) {
       SELECT r.*, bg.booking_reference as group_booking_reference,
              g.first_name, g.last_name, g.email, g.phone,
              rt.name as room_type_name,
+             rt.base_price,
              rm.room_number AS assigned_room_number,
              rm.floor AS assigned_room_floor,
+             EXISTS (
+               SELECT 1 FROM transactions t
+               WHERE t.transaction_reference = 'HOTEL-PRECHECKIN-' || r.id::text
+                 AND t.status = 'completed'
+             ) AS precheckin_paid,
+             (
+               SELECT t.method::text FROM transactions t
+               WHERE t.transaction_reference = 'HOTEL-PRECHECKIN-' || r.id::text
+                 AND t.status = 'completed'
+               ORDER BY t.created_at DESC
+               LIMIT 1
+             ) AS precheckin_payment_method,
              COALESCE(ca.id, NULL) AS vip_authorization_id,
              COALESCE(ca.room_waived, false) AS vip_room_waived,
              COALESCE(ca.folio_waived, false) AS vip_folio_waived,
@@ -168,13 +187,22 @@ export async function GET(request: NextRequest) {
     if (!isShortStay && checkOutDate <= checkInDate) {
       return NextResponse.json({ error: "Check-out must be after check-in" }, { status: 400 });
     }
-    const nights = isShortStay ? 1 : Math.ceil((checkOutDate.getTime() - checkInDate.getTime()) / 86400000);
     const rateResult = await query<{ base_price: string }>(`SELECT base_price FROM room_types WHERE id = $1 AND is_active = true`, [roomTypeId]);
     const basePrice = Number(rateResult.rows[0]?.base_price);
     if (!Number.isFinite(basePrice)) {
       return NextResponse.json({ error: "Room type is not available" }, { status: 409 });
     }
-    const totalPrice = Number((basePrice * nights * (1 - discountPercent / 100)).toFixed(2));
+    const taxConfig = await getTaxConfiguration();
+    const stayPricing = calculateHotelStayPricing({
+      basePricePerNight: basePrice,
+      checkInDate,
+      checkOutDate,
+      stayType: isShortStay ? "short_stay" : "overnight",
+      discountPercent,
+      roomsCount: 1,
+      taxConfig,
+    });
+    const totalPrice = stayPricing.totalPayable;
 
     // Enforce capacity on the server so concurrent clients cannot book a
     // fully occupied room type by bypassing the client dialog.
@@ -225,9 +253,9 @@ export async function GET(request: NextRequest) {
       if (!reservationNumber) throw new Error("Unable to generate reservation number");
 
       const inserted = await client.query(
-        `INSERT INTO reservations (reservation_number, guest_id, room_type_id, check_in_date, check_out_date, number_of_guests, total_price, special_requests, source, promo_code, discount_percent, created_by, stay_type, status, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'confirmed', $14::timestamptz, $14::timestamptz) RETURNING *`,
-        [reservationNumber, guestId, roomTypeId, checkInDate, checkOutDate, numberOfGuests || 1, totalPrice || 0, specialRequests || null, source || "walk_in", promoCode || null, discountPercent || 0, session.id, isShortStay ? "short_stay" : "overnight", canonicalNow]
+        `INSERT INTO reservations (reservation_number, guest_id, room_type_id, check_in_date, check_out_date, number_of_guests, total_price, base_subtotal, discount_amount, tax_amount, tax_breakdown, special_requests, source, promo_code, discount_percent, created_by, stay_type, status, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $15, $16, $17, $18::jsonb, $8, $9, $10, $11, $12, $13, 'confirmed', $14::timestamptz, $14::timestamptz) RETURNING *`,
+        [reservationNumber, guestId, roomTypeId, checkInDate, checkOutDate, numberOfGuests || 1, totalPrice || 0, specialRequests || null, source || "walk_in", promoCode || null, discountPercent || 0, session.id, isShortStay ? "short_stay" : "overnight", canonicalNow, stayPricing.grossSubtotal, stayPricing.discountAmount, stayPricing.taxAmount, JSON.stringify(stayPricing.taxResult.breakdown)]
       );
 
       await client.query(

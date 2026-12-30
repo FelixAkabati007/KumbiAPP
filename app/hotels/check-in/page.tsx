@@ -56,6 +56,8 @@ import { PropertyClock } from "@/components/property-clock";
 import { printHotelReceipt, type HotelReceiptItem } from "@/lib/hotel-receipt-print";
 import { useReceiptSettings } from "@/components/receipt-settings-provider";
 import { useSettings } from "@/components/settings-provider";
+import { calculateHotelStayPricing } from "@/lib/hotels/stay-pricing";
+import { StatutoryLevyTotalsSection } from "@/components/receipt/statutory-levy-totals-section";
 import {
   LiveSyncToolbar,
   useHotelLiveSync,
@@ -88,6 +90,16 @@ interface CheckInData {
   unlinked_vip_valid_until?: string | null;
   number_of_guests: number;
   special_requests?: string;
+  stay_type?: "overnight" | "short_stay";
+  discount_percent?: number | string | null;
+  discount_amount?: number | string | null;
+  total_price?: number | string | null;
+  paid_amount?: number | string | null;
+  base_price?: number | string | null;
+  base_subtotal?: number | string | null;
+  tax_amount?: number | string | null;
+  precheckin_paid?: boolean;
+  precheckin_payment_method?: string | null;
 }
 
 interface AvailableRoom {
@@ -199,6 +211,9 @@ function CheckInPage() {
   const [preCheckInPaymentMethod, setPreCheckInPaymentMethod] = useState<
     "cash" | "card" | "mobile" | "complimentary" | ""
   >("");
+  const [recordedPayments, setRecordedPayments] = useState<
+    Record<string, { method: string; amount: number }>
+  >({});
   const [loadingRooms, setLoadingRooms] = useState(false);
 
   // Checkout dialog state
@@ -257,6 +272,9 @@ function CheckInPage() {
       quantity: number;
       totalAmount: number;
     }>;
+    subtotal?: number;
+    tax?: number;
+    taxInclusive?: boolean;
     total: number;
     balance: number;
   } | null>(null);
@@ -400,9 +418,21 @@ function CheckInPage() {
     const hasVipExemption = Boolean(
       reservation.is_vip || reservation.unlinked_vip_authorization_id,
     );
+    const alreadyPaidMethod = reservation.precheckin_paid
+      ? (reservation.precheckin_payment_method as "cash" | "card" | "mobile" | "complimentary" | null) || "cash"
+      : "";
     setSelectedReservation(reservation);
     setSelectedRoomId(reservation.room_id || "");
-    setPreCheckInPaymentMethod(hasVipExemption ? "complimentary" : "");
+    setPreCheckInPaymentMethod(hasVipExemption ? "complimentary" : alreadyPaidMethod);
+    if (reservation.precheckin_paid) {
+      setRecordedPayments((prev) => ({
+        ...prev,
+        [reservation.id]: {
+          method: alreadyPaidMethod || "cash",
+          amount: Number(reservation.paid_amount || reservation.total_price || 0),
+        },
+      }));
+    }
     if (hasPreassignedRoom && reservation.is_vip) {
       setAvailableRooms(
         reservation.room_id
@@ -517,6 +547,29 @@ function CheckInPage() {
             : prev,
         );
         await fetchReservations();
+      } else {
+        const settledAmount = Number(payload?.amount || 0);
+        setRecordedPayments((prev) => ({
+          ...prev,
+          [selectedReservation.id]: {
+            method: methodToRecord,
+            amount: settledAmount,
+          },
+        }));
+        setSelectedReservation((prev) =>
+          prev
+            ? {
+                ...prev,
+                precheckin_paid: true,
+                precheckin_payment_method: methodToRecord,
+                paid_amount: settledAmount,
+                total_price: settledAmount,
+                tax_amount: payload?.taxAmount ?? prev.tax_amount,
+                base_subtotal: payload?.subtotal ?? prev.base_subtotal,
+              }
+            : prev,
+        );
+        await fetchReservations();
       }
       toast({
         title:
@@ -624,6 +677,15 @@ function CheckInPage() {
         roomNumber:
           payload?.receipt?.roomNumber || payload?.roomNumber || selectedRoomId,
         items: checkInItems,
+        subtotal:
+          payload?.receipt?.subtotal != null
+            ? Number(payload.receipt.subtotal)
+            : undefined,
+        tax:
+          payload?.receipt?.tax != null
+            ? Number(payload.receipt.tax)
+            : undefined,
+        taxInclusive: Boolean(payload?.receipt?.taxInclusive),
         total: Number(payload?.receipt?.total ?? payload?.totalCharges ?? 0),
         balance: 0,
         bookedBy: payload?.receipt?.bookedBy,
@@ -1247,6 +1309,7 @@ function CheckInPage() {
                     },
                   ],
                   total: Number(latestRestaurantOrder?.total || 0),
+                  taxInclusive: true,
                   taxConfig: appSettings.system.taxConfiguration,
                   module: "pos",
                   paperSize: receiptSettings.paperSize || "80mm",
@@ -1609,7 +1672,7 @@ function CheckInPage() {
         open={!!selectedReservation}
         onOpenChange={(open) => !open && setSelectedReservation(null)}
       >
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto rounded-2xl p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>
               {selectedReservation?.is_vip && selectedReservation?.room_id
@@ -1770,41 +1833,142 @@ function CheckInPage() {
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Select a method before recording the pre-check-in payment.
+                Select a room and payment method below to preview the GRA tax-inclusive total before recording payment.
               </p>
             )}
           </div>
 
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setSelectedReservation(null)}
-              className="rounded-lg"
-            >
-              Cancel
-            </Button>
-            {preCheckInPaymentMethod !== "complimentary" && (
-              <Button
-                variant="secondary"
-                onClick={() => void handlePreCheckInPayment()}
-                disabled={processing || !selectedRoomId || !preCheckInPaymentMethod}
-                className="rounded-2xl"
+          {(() => {
+            if (!selectedReservation || !selectedRoomId || !preCheckInPaymentMethod) {
+              return null;
+            }
+            const isVip = preCheckInPaymentMethod === "complimentary";
+            const hasPersistedTax =
+              selectedReservation.tax_amount != null &&
+              selectedReservation.base_subtotal != null &&
+              selectedReservation.total_price != null;
+            const checkInPricing = calculateHotelStayPricing({
+              basePricePerNight: Number(selectedReservation.base_price || 0),
+              checkInDate: selectedReservation.check_in_date,
+              checkOutDate: selectedReservation.check_out_date,
+              stayType: selectedReservation.stay_type,
+              discountPercent:
+                selectedReservation.discount_percent != null
+                  ? Number(selectedReservation.discount_percent)
+                  : undefined,
+              roomsCount: 1,
+              taxConfig: appSettings.system.taxConfiguration,
+              existingUntaxedSubtotal:
+                !hasPersistedTax &&
+                selectedReservation.total_price != null &&
+                Number.isFinite(Number(selectedReservation.total_price))
+                  ? Number(selectedReservation.total_price)
+                  : null,
+              storedBaseSubtotal: hasPersistedTax
+                ? Number(selectedReservation.base_subtotal)
+                : null,
+              storedDiscountAmount: hasPersistedTax
+                ? Number(selectedReservation.discount_amount || 0)
+                : null,
+              storedTaxAmount: hasPersistedTax
+                ? Number(selectedReservation.tax_amount)
+                : null,
+              storedTotalPrice: hasPersistedTax
+                ? Number(selectedReservation.total_price)
+                : null,
+            });
+            const chosenRoom = availableRooms.find((r) => r.id === selectedRoomId);
+            const paymentRecord = recordedPayments[selectedReservation.id];
+            const isPaid = Boolean(selectedReservation.precheckin_paid || paymentRecord);
+            const displayMethod =
+              preCheckInPaymentMethod === "mobile"
+                ? "Mobile Money"
+                : preCheckInPaymentMethod === "card"
+                  ? "Card"
+                  : preCheckInPaymentMethod === "cash"
+                    ? "Cash"
+                    : "VIP Exemption";
+
+            if (isVip) return null;
+
+            return (
+              <div
+                className="rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 p-3.5 text-xs dark:border-orange-700 dark:from-orange-950/30 dark:via-amber-950/30 dark:to-yellow-950/30"
+                data-testid="checkin-tax-preview"
               >
-                Record payment
-              </Button>
-            )}
-            <Button
-              onClick={handleCheckIn}
-              disabled={processing || !selectedRoomId}
-              className="rounded-2xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-white text-emerald-950 shadow-sm hover:from-emerald-600 hover:via-emerald-500 hover:to-emerald-50"
-            >
-              {processing
-                ? "Processing…"
-                : preCheckInPaymentMethod === "complimentary"
-                  ? "Confirm VIP Check-In"
-                  : "Confirm Check-In"}
-            </Button>
-          </DialogFooter>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-orange-950 dark:text-orange-100">
+                    {selectedReservation.room_type_name}
+                    {chosenRoom ? ` · Room ${chosenRoom.room_number}` : ""}
+                    {` (${checkInPricing.nights} ${selectedReservation.stay_type === "short_stay" ? "block" : checkInPricing.nights === 1 ? "night" : "nights"})`}
+                  </span>
+                  {isPaid && (
+                    <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">
+                      Payment Recorded
+                    </Badge>
+                  )}
+                </div>
+                <StatutoryLevyTotalsSection
+                  grossSubtotal={checkInPricing.grossSubtotal}
+                  discountTotal={checkInPricing.discountAmount}
+                  subtotal={checkInPricing.taxableSubtotal}
+                  taxResult={checkInPricing.taxResult}
+                  total={checkInPricing.totalPayable}
+                  config={appSettings.system.taxConfiguration}
+                  currencyPrefix="GHS "
+                  paymentMethod={displayMethod}
+                  module="rooms"
+                  totalLabel="Total Payable:"
+                />
+              </div>
+            );
+          })()}
+
+          {(() => {
+            const isPaidForCheckIn = Boolean(
+              selectedReservation &&
+                (selectedReservation.precheckin_paid ||
+                  recordedPayments[selectedReservation.id] ||
+                  preCheckInPaymentMethod === "complimentary"),
+            );
+            return (
+              <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button
+                  variant="outline"
+                  onClick={() => setSelectedReservation(null)}
+                  className="rounded-lg"
+                >
+                  Cancel
+                </Button>
+                {preCheckInPaymentMethod !== "complimentary" && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => void handlePreCheckInPayment()}
+                    disabled={
+                      processing ||
+                      !selectedRoomId ||
+                      !preCheckInPaymentMethod ||
+                      isPaidForCheckIn
+                    }
+                    className="rounded-2xl"
+                  >
+                    {isPaidForCheckIn ? "Payment Recorded" : "Record payment"}
+                  </Button>
+                )}
+                <Button
+                  onClick={handleCheckIn}
+                  disabled={processing || !selectedRoomId || !isPaidForCheckIn}
+                  className="rounded-2xl bg-gradient-to-r from-emerald-500 via-emerald-400 to-white text-emerald-950 shadow-sm hover:from-emerald-600 hover:via-emerald-500 hover:to-emerald-50 disabled:opacity-50"
+                >
+                  {processing
+                    ? "Processing…"
+                    : preCheckInPaymentMethod === "complimentary"
+                      ? "Confirm VIP Check-In"
+                      : "Confirm Check-In"}
+                </Button>
+              </DialogFooter>
+            );
+          })()}
         </DialogContent>
       </Dialog>
 
@@ -2065,6 +2229,7 @@ A short-stay booking includes two hours. Guests may check out at any time after 
                         ],
                     subtotal: checkoutDisclosure.netSpent,
                     total: checkoutDisclosure.netSpent,
+                    taxInclusive: true,
                     taxConfig: appSettings.system.taxConfiguration,
                     module: "rooms",
                     paperSize: receiptSettings.paperSize || "80mm",
@@ -2518,6 +2683,7 @@ Select active menu items, take payment immediately, and send the
                         ],
                     subtotal: Number(folio.total_charges || 0),
                     total: Number(folio.total_charges || 0),
+                    taxInclusive: true,
                     balance: Number(folio.balance || 0),
                     taxConfig: appSettings.system.taxConfiguration,
                     module: "rooms",

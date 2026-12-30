@@ -34,6 +34,8 @@ export interface HotelReceiptData {
   date?: Date;
   items: HotelReceiptItem[];
   subtotal?: number;
+  tax?: number;
+  taxInclusive?: boolean;
   total: number;
   balance?: number;
   footer?: string;
@@ -71,12 +73,37 @@ export async function printHotelReceipt(receipt: HotelReceiptData) {
       ? receipt.taxConfig?.appliesToEvents !== false
       : receipt.taxConfig?.appliesToRooms !== false);
 
-  const subtotal = receipt.subtotal != null ? receipt.subtotal : receipt.total;
-  const levyResult = isTaxEnabled
+  let subtotal = receipt.subtotal != null ? receipt.subtotal : receipt.total;
+  let levyResult = isTaxEnabled
     ? calculateTaxes(subtotal, receipt.taxConfig, moduleName)
     : { breakdown: {}, tax: 0, total: receipt.total };
+  let grandTotal = isTaxEnabled ? levyResult.total : receipt.total;
 
-  const grandTotal = isTaxEnabled ? levyResult.total : receipt.total;
+  if (receipt.taxInclusive) {
+    if (receipt.total <= 0) {
+      subtotal = 0;
+      levyResult = { breakdown: {}, tax: 0, total: 0 };
+      grandTotal = 0;
+    } else if (receipt.subtotal != null && receipt.tax != null && receipt.tax > 0) {
+      subtotal = receipt.subtotal;
+      levyResult = isTaxEnabled
+        ? calculateTaxes(subtotal, receipt.taxConfig, moduleName)
+        : { breakdown: {}, tax: receipt.tax, total: receipt.total };
+      grandTotal = receipt.total;
+    } else if (isTaxEnabled) {
+      const extracted = calculateTaxes(
+        receipt.total,
+        { ...receipt.taxConfig, pricingMode: "inclusive" },
+        moduleName,
+      );
+      levyResult = extracted;
+      subtotal = extracted.subtotal;
+      grandTotal = receipt.total;
+    } else {
+      subtotal = receipt.total;
+      grandTotal = receipt.total;
+    }
+  }
 
   const isFiscal = isTaxEnabled && receipt.taxConfig?.graEVatEnabled !== false;
   const fiscalHeader = isFiscal

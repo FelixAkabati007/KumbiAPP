@@ -70,6 +70,14 @@ vi.mock("@/lib/realtime", () => ({
   publishRealtime: vi.fn(async () => undefined),
 }));
 
+vi.mock("@/lib/tax", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/tax")>();
+  return {
+    ...actual,
+    getTaxConfiguration: vi.fn(async () => ({ ...actual.defaultTaxConfiguration, enabled: false })),
+  };
+});
+
 describe("Hotel Manager (hotelManager) Audit Fixes", () => {
   beforeEach(() => {
     vi.clearAllMocks();

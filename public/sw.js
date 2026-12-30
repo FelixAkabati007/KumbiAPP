@@ -1,4 +1,4 @@
-const CACHE_NAME = "kumbi-offline-v10";
+const CACHE_NAME = "kumbi-offline-v11";
 const APP_SHELL = [
   "/manifest.webmanifest",
   "/favicon.ico",
@@ -120,19 +120,7 @@ self.addEventListener("fetch", (event) => {
           return response;
         }
         const contentType = response.headers.get("content-type") || "";
-        if (contentType.includes("text/html")) {
-          const cloneForCheck = response.clone();
-          const htmlPreview = await cloneForCheck.text().catch(() => "");
-          if (
-            htmlPreview.includes("The web app you have attempted to reach has blocked your access") ||
-            htmlPreview.includes("Error 403 - Forbidden")
-          ) {
-            const cached = await caches.match(event.request);
-            if (cached && !cached.redirected) return cached;
-          }
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        } else {
+        if (!contentType.includes("text/html")) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
         }

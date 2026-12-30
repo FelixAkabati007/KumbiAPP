@@ -248,7 +248,7 @@ export async function POST(request: NextRequest) {
         `UPDATE hotel_receipts
          SET version = version + 1,
              receipt_type = 'check_out',
-             snapshot = snapshot || jsonb_build_object('checkedOutBy', $2::jsonb, 'checkedOutAt', $4::text, 'balance', 0, 'paymentStatus', 'paid', 'total', $5::numeric, 'items', $6::jsonb)
+             snapshot = snapshot || jsonb_build_object('checkedOutBy', $2::jsonb, 'checkedOutAt', $4::text, 'balance', 0, 'paymentStatus', 'paid', 'taxInclusive', true, 'total', $5::numeric, 'items', $6::jsonb)
          WHERE reservation_id = $1::uuid AND (folio_id = $3::uuid OR folio_id IS NULL)
          RETURNING id, snapshot`,
         [
@@ -279,6 +279,7 @@ export async function POST(request: NextRequest) {
           roomNumber: gRow.room_number || "—",
           orderNumber: gRow.reservation_number || String(reservationId),
           items: formattedItems,
+          taxInclusive: true,
           total: Number(grossSpent || folio.total_charges || 0),
           balance: 0,
           paymentStatus: "paid",

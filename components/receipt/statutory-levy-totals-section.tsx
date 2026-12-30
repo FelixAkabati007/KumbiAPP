@@ -14,7 +14,8 @@ export interface StatutoryLevyTotalsSectionProps {
   grossSubtotal?: number;
   discountTotal?: number;
   paymentMethod?: string;
-  module?: "pos" | "rooms" | "events";
+  module?: "pos" | "rooms" | "events" | "gym";
+  totalLabel?: string;
   className?: string;
 }
 
@@ -28,6 +29,7 @@ export function StatutoryLevyTotalsSection({
   discountTotal,
   paymentMethod,
   module = "pos",
+  totalLabel = "TOTAL:",
   className = "",
 }: StatutoryLevyTotalsSectionProps) {
   const isEnabled =
@@ -35,8 +37,10 @@ export function StatutoryLevyTotalsSection({
     (module === "pos"
       ? config?.appliesToPos !== false
       : module === "rooms"
-      ? config?.appliesToRooms !== false
-      : config?.appliesToEvents !== false);
+        ? config?.appliesToRooms !== false
+        : module === "events"
+          ? config?.appliesToEvents !== false
+          : config?.appliesToGym !== false);
 
   const rows = isEnabled
     ? levyRows(taxResult.breakdown, config, subtotal, currencyPrefix)
@@ -82,7 +86,7 @@ export function StatutoryLevyTotalsSection({
       )}
 
       <div className="flex justify-between font-bold text-lg text-orange-700 dark:text-orange-300 border-t border-orange-200 dark:border-orange-600 pt-2">
-        <span>TOTAL:</span>
+        <span>{totalLabel}</span>
         <span className="font-mono">{currencyPrefix}{total.toFixed(2)}</span>
       </div>
 

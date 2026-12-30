@@ -54,6 +54,7 @@ import { useToast } from "@/hooks/use-toast";
 import { canConfirmRefund, hasPermission, type UserRole } from "@/lib/roles";
 import type { TaxConfiguration } from "@/lib/settings";
 import { calculateTaxes, defaultTaxConfiguration } from "@/lib/tax-calc";
+import { StatutoryLevyTotalsSection } from "@/components/receipt/statutory-levy-totals-section";
 
 interface GymPlan {
   id: string;
@@ -420,15 +421,40 @@ function GymWorkspace() {
 
   const bookingPricePreview = useMemo(() => {
     if (selectedMember?.active_membership_id && !quickWalkIn) {
-      return { covered: true, subtotal: 0, tax: 0, total: 0 };
+      return {
+        covered: true,
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+        taxResult: calculateTaxes(0, taxConfig, "gym"),
+      };
     }
     if (!selectedPlan || selectedPlan.code === "GYM-HOTEL-COMP") {
-      return { covered: false, subtotal: 0, tax: 0, total: 0 };
+      return {
+        covered: false,
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+        taxResult: calculateTaxes(0, taxConfig, "gym"),
+      };
     }
     const base = (Number(selectedPlan.base_price) || 0) * Math.max(1, Number(attendeeCount) || 1);
     const calc = calculateTaxes(base, taxConfig, "gym");
-    return { covered: false, subtotal: calc.subtotal, tax: calc.tax, total: calc.total };
+    return {
+      covered: false,
+      subtotal: calc.subtotal,
+      tax: calc.tax,
+      total: calc.total,
+      taxResult: calc,
+    };
   }, [selectedMember, selectedPlan, attendeeCount, taxConfig, quickWalkIn]);
+
+  const membershipPricePreview = useMemo(() => {
+    const plan = plans.find((p) => p.id === subPlanId);
+    if (!plan) return null;
+    const calc = calculateTaxes(Number(plan.base_price) || 0, taxConfig, "gym");
+    return { plan, calc };
+  }, [plans, subPlanId, taxConfig]);
 
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1316,20 +1342,17 @@ function GymWorkspace() {
                           <span>GHS 0.00 Due</span>
                         </div>
                       ) : (
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-muted-foreground">
-                            <span>Subtotal</span>
-                            <span>GHS {bookingPricePreview.subtotal.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between text-muted-foreground">
-                            <span>GRA Statutory Taxes &amp; Levies</span>
-                            <span>GHS {bookingPricePreview.tax.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between border-t border-orange-200 pt-1 text-sm font-bold text-orange-900 dark:border-orange-800 dark:text-orange-100">
-                            <span>Total Payable</span>
-                            <span>GHS {bookingPricePreview.total.toFixed(2)}</span>
-                          </div>
-                        </div>
+                        <StatutoryLevyTotalsSection
+                          grossSubtotal={bookingPricePreview.subtotal}
+                          subtotal={bookingPricePreview.subtotal}
+                          taxResult={bookingPricePreview.taxResult}
+                          total={bookingPricePreview.total}
+                          config={taxConfig}
+                          currencyPrefix="GHS "
+                          module="gym"
+                          totalLabel="Total Payable:"
+                          className="text-xs"
+                        />
                       )}
                     </div>
 
@@ -1634,6 +1657,21 @@ function GymWorkspace() {
                         </SelectContent>
                       </Select>
                     </div>
+                    {membershipPricePreview && (
+                      <div className="rounded-2xl border border-orange-200/80 bg-orange-50/70 p-3 text-xs dark:border-orange-800/70 dark:bg-orange-950/30">
+                        <StatutoryLevyTotalsSection
+                          grossSubtotal={membershipPricePreview.calc.subtotal}
+                          subtotal={membershipPricePreview.calc.subtotal}
+                          taxResult={membershipPricePreview.calc}
+                          total={membershipPricePreview.calc.total}
+                          config={taxConfig}
+                          currencyPrefix="GHS "
+                          module="gym"
+                          totalLabel="Total Payable:"
+                          className="text-xs"
+                        />
+                      </div>
+                    )}
                     <div className="flex items-center gap-2">
                       <Input
                         type="date"

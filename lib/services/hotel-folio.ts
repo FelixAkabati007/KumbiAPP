@@ -1,5 +1,6 @@
 import type { PoolClient } from "@neondatabase/serverless";
 import { SHORT_STAY_DURATION_MINUTES, isShortStayRoom } from "@/lib/hotels/short-stay";
+import { calculateTaxes, getTaxConfiguration, roundMoney } from "@/lib/tax";
 
 export function getShortStayBillableBlocks(elapsedMilliseconds: number) {
   const allowance = SHORT_STAY_DURATION_MINUTES * 60_000;
@@ -51,6 +52,8 @@ export async function syncShortStayRoomCharges(client: PoolClient, reservationId
   // Neon is the single clock for both check-in and checkout billing.
   const elapsed = Number(stay.elapsed_ms || 0);
   const billableBlocks = getShortStayBillableBlocks(elapsed);
+  const taxConfig = await getTaxConfiguration();
+  const taxedBlockTotal = roundMoney(calculateTaxes(Number(stay.room_rate), taxConfig, "rooms").total);
   const inserted = await client.query(
     `INSERT INTO guest_folio_items
       (reservation_id, folio_id, category, description, quantity, unit_amount, total_amount, source_type, source_id)
@@ -62,7 +65,7 @@ export async function syncShortStayRoomCharges(client: PoolClient, reservationId
          AND existing.source_id = $5::text || ':short-stay:' || block_number
      )
      RETURNING id`,
-    [reservationId, folio.rows[0].id, stay.room_rate, billableBlocks, reservationId],
+    [reservationId, folio.rows[0].id, taxedBlockTotal, billableBlocks, reservationId],
   );
 
   await client.query(
@@ -113,6 +116,9 @@ export async function syncOverdueRoomCharges(client: PoolClient, reservationId: 
   }
 
   const propertyDateIso = authoritativeNow.toISOString();
+  const overdueNightTotal = stay.is_vip_room_waived
+    ? 0
+    : roundMoney(calculateTaxes(Number(stay.room_rate), await getTaxConfiguration(), "rooms").total);
   const inserted = stay.is_vip_room_waived
     ? { rowCount: 0 }
     : await client.query(
@@ -138,7 +144,7 @@ export async function syncOverdueRoomCharges(client: PoolClient, reservationId: 
                AND existing.source_id = r.id::text || ':' || night_date::text
            )
          RETURNING id`,
-        [reservationId, stay.room_rate, propertyDateIso]
+        [reservationId, overdueNightTotal, propertyDateIso]
       );
 
   await client.query(

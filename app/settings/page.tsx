@@ -1186,8 +1186,8 @@ function SettingsPageContent() {
                         </div>
                       </div>
                     </div>
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                      {([["appliesToPos", "Apply to restaurant POS"], ["appliesToRooms", "Apply to room billing"], ["appliesToEvents", "Apply to event receipts"]] as const).map(([key, label]) => (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      {([["appliesToPos", "Apply to restaurant POS"], ["appliesToRooms", "Apply to room billing"], ["appliesToEvents", "Apply to event receipts"], ["appliesToGym", "Apply to gym billing"]] as const).map(([key, label]) => (
                         <label className="flex items-center justify-between rounded-xl border p-3 text-sm" key={key}><span>{label}</span><Switch checked={settings.system.taxConfiguration?.[key] ?? true} onCheckedChange={(checked) => handleInputChange("system", "taxConfiguration", { ...settings.system.taxConfiguration, [key]: checked })} disabled={!canManageOperationalSettings} /></label>
                       ))}
                     </div>

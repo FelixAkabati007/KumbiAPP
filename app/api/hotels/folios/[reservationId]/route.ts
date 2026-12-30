@@ -8,6 +8,7 @@ import {
 } from "@/lib/services/hotel-folio";
 import { getAuthoritativeNow } from "@/lib/property-time";
 import { recordFinancialLedgerEntry } from "@/lib/financial-ledger";
+import { calculateTaxes, getTaxConfiguration, roundMoney } from "@/lib/tax";
 
 const paramsSchema = z.object({
   reservationId: z.string().uuid({ message: "Invalid reservation id" }),
@@ -63,21 +64,21 @@ export async function GET(
             AND ca.status = 'active'
             AND ca.valid_until > NOW()
             AND ca.room_waived = true
-        ) THEN 0 ELSE COALESCE(rt.base_price, 0) END,
+        ) THEN 0 ELSE COALESCE(r.total_price, rt.base_price, 0) END,
         CASE WHEN EXISTS (
           SELECT 1 FROM complimentary_authorizations ca
           WHERE ca.reservation_id = r.id
             AND ca.status = 'active'
             AND ca.valid_until > NOW()
             AND ca.room_waived = true
-        ) THEN 0 ELSE COALESCE(rt.base_price, 0) END,
+        ) THEN 0 ELSE COALESCE(r.total_price, rt.base_price, 0) END,
         CASE WHEN EXISTS (
           SELECT 1 FROM complimentary_authorizations ca
           WHERE ca.reservation_id = r.id
             AND ca.status = 'active'
             AND ca.valid_until > NOW()
             AND ca.room_waived = true
-        ) THEN 0 ELSE COALESCE(rt.base_price, 0) END
+        ) THEN 0 ELSE COALESCE(r.total_price, rt.base_price, 0) END
       FROM reservations r
       JOIN room_types rt ON rt.id = r.room_type_id
       WHERE r.id = $1
@@ -192,7 +193,10 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    const { chargeType, amount, payNow = false, paymentMethod = "cash" } = validationResult.data;
+    const { chargeType, amount: baseAmount, payNow = false, paymentMethod = "cash" } = validationResult.data;
+    const taxModule = chargeType === "food" ? "pos" : "rooms";
+    const taxes = calculateTaxes(baseAmount, await getTaxConfiguration(), taxModule);
+    const amount = roundMoney(taxes.total);
     const column = chargeColumn[chargeType];
 
     const result = await transaction(async (client) => {
@@ -249,6 +253,9 @@ export async function PATCH(
         description: rawDescription,
         items: [{ name: rawDescription, quantity: 1, price: amount, category: chargeType }],
         grossAmount: amount,
+        subtotal: taxes.subtotal,
+        taxAmount: taxes.tax,
+        taxBreakdown: taxes.breakdown,
         performedBy: {
           id: session.id,
           name: session.name,

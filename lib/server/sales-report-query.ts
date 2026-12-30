@@ -91,6 +91,8 @@ export async function fetchCanonicalSalesRows(
           WHEN jsonb_typeof(metadata->'items') = 'array' AND jsonb_array_length(metadata->'items') > 0 THEN metadata->'items'
           ELSE '[]'::jsonb
         END AS resolved_items,
+        NULLIF(metadata->>'subtotal', '')::numeric AS meta_subtotal,
+        NULLIF(metadata->>'taxAmount', '')::numeric AS meta_tax,
         created_at
       FROM transaction_logs
       WHERE LOWER(COALESCE(metadata->>'source', '')) NOT IN ('refund', 'payroll', 'expense', 'hotel-folio-charge', 'hotel_folio')
@@ -119,6 +121,8 @@ export async function fetchCanonicalSalesRows(
         tl.customer_name,
         tl.order_type,
         tl.resolved_items AS items,
+        tl.meta_subtotal AS subtotal,
+        tl.meta_tax AS tax,
         tl.created_at,
         3 AS precedence
       FROM tl_normalized tl
@@ -148,6 +152,8 @@ export async function fetchCanonicalSalesRows(
           WHEN jsonb_typeof(t.metadata->'items') = 'array' AND jsonb_array_length(t.metadata->'items') > 0 THEN t.metadata->'items'
           ELSE '[]'::jsonb
         END AS items,
+        NULLIF(t.metadata->>'subtotal', '')::numeric AS subtotal,
+        NULLIF(t.metadata->>'taxAmount', '')::numeric AS tax,
         t.created_at,
         2 AS precedence
       FROM transactions t
@@ -206,6 +212,8 @@ export async function fetchCanonicalSalesRows(
           )
           ELSE '[]'::jsonb
         END AS items,
+        NULLIF(l.metadata->>'subtotal', '')::numeric AS subtotal,
+        NULLIF(l.metadata->>'taxAmount', '')::numeric AS tax,
         l.occurred_at AS created_at,
         4 AS precedence
       FROM canonical_financial_ledger l
@@ -236,6 +244,8 @@ export async function fetchCanonicalSalesRows(
       payment_method,
       customer_name,
       COALESCE(items, '[]'::jsonb) AS items,
+      subtotal,
+      tax,
       created_at
     FROM ranked
     WHERE ${outerFilters.join(" AND ")}
@@ -248,6 +258,8 @@ export async function fetchCanonicalSalesRows(
     orderNumber: String(row.order_number ?? ""),
     date: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
     total: Number(row.amount) || 0,
+    subtotal: row.subtotal != null ? Number(row.subtotal) : undefined,
+    tax: row.tax != null ? Number(row.tax) : undefined,
     source: String(row.source ?? "restaurant"),
     orderType: String(row.order_type ?? row.source ?? "dine-in"),
     paymentMethod: String(row.payment_method ?? "unknown"),

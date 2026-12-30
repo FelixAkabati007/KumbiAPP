@@ -115,8 +115,8 @@ function ReportsPage() {
     try {
       const activeSource = scopedSource ?? sourceFilter;
       const [txRes, refRes] = await Promise.all([
-        fetch(`/api/reports/sales${activeSource !== "all" ? `?source=${activeSource}` : ""}`),
-        fetch("/api/refunds"),
+        fetch(`/api/reports/sales${activeSource !== "all" ? `?source=${activeSource}` : ""}`, { cache: "no-store" }),
+        fetch("/api/refunds", { cache: "no-store" }),
       ]);
 
       const reportPayload = await txRes.json();
@@ -214,6 +214,8 @@ function ReportsPage() {
               })
             : [],
           total: typeof rawTotal === "string" ? Number.parseFloat(rawTotal) : Number(rawTotal) || 0,
+          subtotal: (tx as unknown as { subtotal?: number | null }).subtotal ?? undefined,
+          tax: (tx as unknown as { tax?: number | null }).tax ?? undefined,
           orderType: tx.orderType || metadata.orderType || resolvedSource,
           tableNumber: metadata.tableNumber,
           customerName: tx.customerName || metadata.guestName || metadata.customerName || tx.customer_id,
@@ -263,8 +265,17 @@ function ReportsPage() {
     }
   }, [realtime?.lastEvent, loadData]);
 
+  const activeSourceFilter = scopedSource ?? sourceFilter;
+
   const filteredData = useMemo(() => {
     let filtered = [...data];
+
+    if (activeSourceFilter && activeSourceFilter !== "all") {
+      filtered = filtered.filter(
+        (item) =>
+          normalizeSalesDepartment(item.source, item.orderType, item.orderNumber) === activeSourceFilter,
+      );
+    }
 
     const { startOfToday, startOfWeek, startOfMonth } = getPropertyDateBoundaries();
 
@@ -296,9 +307,7 @@ function ReportsPage() {
     }
 
     return filtered;
-  }, [data, dateFilter, searchQuery]);
-
-  const activeSourceFilter = scopedSource ?? sourceFilter;
+  }, [data, dateFilter, searchQuery, activeSourceFilter]);
 
   const analytics = useMemo(() => {
     return summarizeSalesWorkspace({

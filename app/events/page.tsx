@@ -31,6 +31,9 @@ import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
 
 import { CancelEventDialog, type CancelEventTarget } from "@/components/events/cancel-event-dialog";
+import { useSettings } from "@/components/settings-provider";
+import { calculateTaxes } from "@/lib/tax-calc";
+import { StatutoryLevyTotalsSection } from "@/components/receipt/statutory-levy-totals-section";
 
 type EventRecord = {
   id: string;
@@ -87,6 +90,7 @@ const blankItem: QuoteItem = {
 function EventsWorkspace() {
   const router = useRouter();
   const { user } = useAuth();
+  const { settings: appSettings } = useSettings();
   const canPrice = Boolean(user?.role && hasPermission(user.role, "eventPricing"));
   const canMutateEvents = Boolean(user?.role && canManageEvents(user.role));
 
@@ -99,6 +103,7 @@ function EventsWorkspace() {
   const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([blankItem]);
   const [discount, setDiscount] = useState("0");
   const [tax, setTax] = useState("0");
+  const [autoTaxEnabled, setAutoTaxEnabled] = useState(true);
   const [deposit, setDeposit] = useState("50");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -402,9 +407,18 @@ function EventsWorkspace() {
     (sum, item) => sum + Number(item.quantity || 0) * Number(item.unitPrice || 0),
     0,
   );
+  const netQuoteSubtotal = Math.max(0, quoteSubtotal - Number(discount || 0));
+  const eventTaxResult = useMemo(
+    () => calculateTaxes(netQuoteSubtotal, appSettings.system.taxConfiguration, "events"),
+    [netQuoteSubtotal, appSettings.system.taxConfiguration],
+  );
+  useEffect(() => {
+    if (!autoTaxEnabled) return;
+    setTax(eventTaxResult.tax.toFixed(2));
+  }, [autoTaxEnabled, eventTaxResult.tax]);
   const quoteTotal = Math.max(
     0,
-    quoteSubtotal - Number(discount || 0) + Number(tax || 0),
+    netQuoteSubtotal + Number(tax || 0),
   );
 
   return (
@@ -934,7 +948,10 @@ function EventsWorkspace() {
                     step="0.01"
                     placeholder="Tax (GHS)"
                     value={tax}
-                    onChange={(event) => setTax(event.target.value)}
+                    onChange={(event) => {
+                      setAutoTaxEnabled(false);
+                      setTax(event.target.value);
+                    }}
                   />
                   <Input
                     type="number"
@@ -946,6 +963,41 @@ function EventsWorkspace() {
                     onChange={(event) => setDeposit(event.target.value)}
                   />
                 </div>
+
+                {netQuoteSubtotal > 0 && (
+                  <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3.5 text-xs dark:border-orange-800 dark:bg-orange-950/20">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="font-semibold text-orange-950 dark:text-orange-100">
+                        GRA Event Tax Breakdown
+                      </span>
+                      {!autoTaxEnabled && (
+                        <button
+                          type="button"
+                          onClick={() => setAutoTaxEnabled(true)}
+                          className="text-xs font-medium text-orange-700 underline hover:text-orange-800"
+                        >
+                          Reset to Auto GRA Taxes
+                        </button>
+                      )}
+                    </div>
+                    <StatutoryLevyTotalsSection
+                      grossSubtotal={quoteSubtotal}
+                      discountTotal={Number(discount || 0)}
+                      subtotal={netQuoteSubtotal}
+                      taxResult={
+                        autoTaxEnabled
+                          ? eventTaxResult
+                          : { ...eventTaxResult, tax: Number(tax || 0), total: quoteTotal }
+                      }
+                      total={quoteTotal}
+                      config={appSettings.system.taxConfiguration}
+                      currencyPrefix="GHS "
+                      module="events"
+                      totalLabel="Total Payable:"
+                      className="text-xs"
+                    />
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-muted/20 p-3.5">
                   <p className="text-sm text-muted-foreground">

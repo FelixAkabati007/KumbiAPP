@@ -53,6 +53,7 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
       items?: Array<{ description: string; quantity: number; total_amount: number }>;
       subtotal?: number;
       tax?: number;
+      taxInclusive?: boolean;
       total?: number;
       event?: {
         name?: string;
@@ -97,11 +98,35 @@ export async function GET(_request: Request, context: { params: Promise<{ receip
         ? taxConfiguration.appliesToEvents !== false
         : taxConfiguration.appliesToRooms !== false);
 
-    const subtotal = Number(snapshot.subtotal != null ? snapshot.subtotal : snapshot.total || 0);
-    const levyResult = isTaxEnabled
+    const isLegacyUntaxedReceipt =
+      !isEventBooking &&
+      snapshot.subtotal == null &&
+      snapshot.tax == null &&
+      !snapshot.taxInclusive;
+    const isAlreadyTaxedHotelReceipt =
+      !isEventBooking &&
+      Boolean(snapshot.taxInclusive || (snapshot.tax != null && Number(snapshot.tax) > 0));
+
+    let subtotal = Number(snapshot.subtotal != null ? snapshot.subtotal : snapshot.total || 0);
+    let levyResult = isTaxEnabled && !isLegacyUntaxedReceipt
       ? calculateTaxes(subtotal, taxConfiguration, isEventBooking ? "events" : "rooms")
-      : { breakdown: {}, tax: 0, total: Number(snapshot.total || 0) };
-    const grandTotal = isEventBooking && snapshot.total != null ? Number(snapshot.total) : isTaxEnabled ? levyResult.total : Number(snapshot.total || 0);
+      : { breakdown: {}, subtotal, tax: 0, total: Number(snapshot.total || 0) };
+    const grandTotal =
+      isEventBooking && snapshot.total != null
+        ? Number(snapshot.total)
+        : isAlreadyTaxedHotelReceipt && snapshot.total != null
+          ? Number(snapshot.total)
+          : isLegacyUntaxedReceipt
+            ? Number(snapshot.total || 0)
+            : isTaxEnabled
+              ? levyResult.total
+              : Number(snapshot.total || 0);
+
+    if (isAlreadyTaxedHotelReceipt && isTaxEnabled && snapshot.tax != null && Number(snapshot.tax) === 0 && grandTotal > 0) {
+      const extracted = calculateTaxes(grandTotal, { ...taxConfiguration, pricingMode: "inclusive" }, "rooms");
+      levyResult = extracted;
+      subtotal = extracted.subtotal;
+    }
     const levyRows =
       isTaxEnabled && levyResult.tax > 0
         ? levyRowsHtml(levyResult.breakdown, taxConfiguration, subtotal, "GHS ")

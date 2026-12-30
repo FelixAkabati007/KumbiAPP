@@ -647,11 +647,40 @@ export function summarizeSalesWorkspace(input: {
             : dept === "gym"
               ? "gym"
               : "pos";
-      const orderCalc = calculateTaxes(
-        Number(order.total) || 0,
-        { ...mergedTaxConfig, pricingMode: "inclusive" },
-        moduleKey,
-      );
+      const orderCalc =
+        order.subtotal != null && order.tax != null
+          ? Number(order.tax) === 0
+            ? {
+                subtotal: roundMoney(Number(order.subtotal)),
+                tax: 0,
+                total: roundMoney(Number(order.total) || 0),
+                effectiveRate: 0,
+                breakdown: {
+                  nhil: 0,
+                  getFund: 0,
+                  getfund: 0,
+                  tourism: 0,
+                  covidLevy: 0,
+                  vat: 0,
+                  standardVat: 0,
+                  vatTaxableBase: roundMoney(Number(order.subtotal)),
+                  taxableBase: roundMoney(Number(order.subtotal)),
+                  totalTax: 0,
+                  graEVat: 0,
+                },
+                tin: mergedTaxConfig.tin,
+                isGraEVatEnabled: Boolean(mergedTaxConfig.graEVatEnabled),
+              }
+            : calculateTaxes(
+                Number(order.subtotal),
+                { ...mergedTaxConfig, pricingMode: "exclusive" },
+                moduleKey,
+              )
+          : calculateTaxes(
+              Number(order.total) || 0,
+              { ...mergedTaxConfig, pricingMode: "inclusive" },
+              moduleKey,
+            );
       grossBaseSum += orderCalc.breakdown.taxableBase;
       grossNhil += orderCalc.breakdown.nhil;
       grossGetFund += orderCalc.breakdown.getFund;

@@ -3,6 +3,7 @@ import { transaction } from "@/lib/db";
 import { requirePermission } from "@/lib/api-auth";
 import { z } from "zod";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
+import { calculateTaxes, getTaxConfiguration, roundMoney } from "@/lib/tax";
 
 const schema = z.object({ roomTypeId: z.string().uuid(), roomId: z.string().uuid().optional(), reason: z.string().trim().min(3).max(500) });
 
@@ -14,6 +15,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ re
     const parsed = schema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message || "Invalid room change" }, { status: 400 });
 
+    const taxConfig = await getTaxConfiguration();
     const canonicalNow = await getCanonicalTransactionTimestamp();
     const result = await transaction(async (client) => {
       const reservation = await client.query(`SELECT r.id, r.room_id, r.room_type_id, r.status, rt.base_price AS current_rate FROM reservations r JOIN room_types rt ON rt.id = r.room_type_id WHERE r.id = $1 FOR UPDATE`, [reservationId]);
@@ -22,7 +24,9 @@ export async function POST(request: NextRequest, context: { params: Promise<{ re
       const target = await client.query(`SELECT rt.id, rt.base_price, rm.id AS room_id FROM room_types rt LEFT JOIN rooms rm ON rm.room_type_id = rt.id AND rm.status IN ('available','cleaning') AND rm.is_active = true WHERE rt.id = $1 AND rt.is_active = true AND ($2::uuid IS NULL OR rm.id = $2::uuid) ORDER BY rm.id LIMIT 1 FOR UPDATE`, [parsed.data.roomTypeId, parsed.data.roomId || null]);
       const next = target.rows[0];
       if (!next) throw new Error("No available room matches the selected room type");
-      const difference = Number(next.base_price) - Number(current.current_rate);
+      const rawDifference = Number(next.base_price) - Number(current.current_rate);
+      const diffTaxes = rawDifference !== 0 ? calculateTaxes(Math.abs(rawDifference), taxConfig, "rooms") : null;
+      const difference = rawDifference === 0 ? 0 : roundMoney((rawDifference < 0 ? -1 : 1) * (diffTaxes?.total ?? Math.abs(rawDifference)));
       await client.query(`UPDATE reservations SET room_type_id = $1, room_id = $2, updated_at = $4::timestamptz WHERE id = $3`, [next.id, next.room_id, reservationId, canonicalNow]);
       await client.query(`UPDATE rooms SET status = 'available', current_guest_id = NULL, updated_at = $2::timestamptz WHERE id = $1`, [current.room_id, canonicalNow]);
       await client.query(`UPDATE rooms SET status = 'occupied', current_guest_id = (SELECT guest_id FROM reservations WHERE id = $1), updated_at = $3::timestamptz WHERE id = $2`, [reservationId, next.room_id, canonicalNow]);

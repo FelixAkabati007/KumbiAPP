@@ -17,6 +17,9 @@ import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
 import { LiveSyncToolbar, useHotelLiveSync } from "@/components/hotels/live-sync";
 import { isShortStayRoomType } from "@/lib/hotels/short-stay";
+import { calculateHotelStayPricing } from "@/lib/hotels/stay-pricing";
+import { useSettings } from "@/components/settings-provider";
+import { StatutoryLevyTotalsSection } from "@/components/receipt/statutory-levy-totals-section";
 
 interface Reservation {
   id: string;
@@ -30,6 +33,8 @@ interface Reservation {
   number_of_guests: number;
   status: string;
   total_price: number;
+  base_subtotal?: number | null;
+  tax_amount?: number | null;
   room_type_name: string;
   group_booking_reference?: string | null;
   stay_type?: "overnight" | "short_stay";
@@ -58,6 +63,7 @@ interface GuestProfile {
 function ReservationsPage() {
   const router = useRouter();
   const { user } = useAuth();
+  const { settings: appSettings } = useSettings();
   const canManageCheckIn = Boolean(user && hasPermission(user.role as UserRole, "checkIn"));
   const canManageCheckOut = Boolean(user && hasPermission(user.role as UserRole, "checkOut"));
   const canAccessRooms = Boolean(user && hasPermission(user.role as UserRole, "rooms"));
@@ -196,11 +202,16 @@ function ReservationsPage() {
       }
 
       const roomType = roomTypes.find((rt) => rt.id === formData.roomTypeId);
-      const nights = Math.max(
-        1,
-        Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24))
-      );
-      const totalPrice = roomType ? Number(roomType.base_price) * nights : 0;
+      const reservationPricing = roomType
+        ? calculateHotelStayPricing({
+            basePricePerNight: Number(roomType.base_price),
+            checkInDate: formData.checkInDate,
+            checkOutDate: formData.checkOutDate,
+            stayType: isShortStay ? "short_stay" : "overnight",
+            roomsCount: formData.roomCount,
+            taxConfig: appSettings.system.taxConfiguration,
+          })
+        : null;
 
       const isGroupBooking = formData.roomCount > 1;
       const reservationResponse = await fetch(isGroupBooking ? "/api/hotels/reservations/group" : "/api/hotels/reservations", {
@@ -213,7 +224,7 @@ function ReservationsPage() {
           checkOutDate: formData.checkOutDate,
           numberOfGuests: formData.numberOfGuests,
           roomCount: formData.roomCount,
-          totalPrice: totalPrice * formData.roomCount,
+          totalPrice: reservationPricing?.totalPayable ?? 0,
           source: "walk_in",
           stayType: isShortStay ? "short_stay" : "overnight",
         }),
@@ -505,7 +516,14 @@ function ReservationsPage() {
                           {res.status}
                         </span>
                       </td>
-                      <td className="py-2 px-4 font-medium">GHS {Number(res.total_price || 0).toFixed(2)}</td>
+                      <td className="py-2 px-4 font-medium">
+                        <div>GHS {Number(res.total_price || 0).toFixed(2)}</div>
+                        {Number(res.tax_amount || 0) > 0 && (
+                          <div className="text-[11px] font-normal text-muted-foreground">
+                            Incl. GRA tax GHS {Number(res.tax_amount).toFixed(2)}
+                          </div>
+                        )}
+                      </td>
                       {(canManageCheckIn || canManageCheckOut) && (
                         <td className="py-2 px-4 text-right">
                           <div className="inline-flex items-center justify-end gap-1.5">
@@ -701,6 +719,41 @@ className="rounded-lg appearance-auto [color-scheme:light]"
                 )}
               </div>
             </div>
+            {(() => {
+              const selectedRoomType = roomTypes.find((rt) => rt.id === formData.roomTypeId);
+              if (!selectedRoomType) return null;
+              const isShortStaySelected = isShortStayRoomType(selectedRoomType.name);
+              const stayPreview = calculateHotelStayPricing({
+                basePricePerNight: Number(selectedRoomType.base_price),
+                checkInDate: formData.checkInDate,
+                checkOutDate: formData.checkOutDate,
+                stayType: isShortStaySelected ? "short_stay" : "overnight",
+                roomsCount: formData.roomCount,
+                taxConfig: appSettings.system.taxConfiguration,
+              });
+              return (
+                <div className="rounded-2xl border border-orange-200 bg-gradient-to-r from-orange-50 via-amber-50 to-yellow-50 p-3.5 text-xs dark:border-orange-700 dark:from-orange-950/30 dark:via-amber-950/30 dark:to-yellow-950/30">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="font-semibold text-foreground">
+                      {selectedRoomType.name} ({stayPreview.nights} {isShortStaySelected ? "block" : stayPreview.nights === 1 ? "night" : "nights"}
+                      {stayPreview.roomsCount > 1 ? ` × ${stayPreview.roomsCount} rooms` : ""})
+                    </span>
+                    <span className="font-mono">GHS {Number(selectedRoomType.base_price).toFixed(2)} / unit</span>
+                  </div>
+                  <StatutoryLevyTotalsSection
+                    grossSubtotal={stayPreview.grossSubtotal}
+                    discountTotal={stayPreview.discountAmount}
+                    subtotal={stayPreview.taxableSubtotal}
+                    taxResult={stayPreview.taxResult}
+                    total={stayPreview.totalPayable}
+                    config={appSettings.system.taxConfiguration}
+                    currencyPrefix="GHS "
+                    module="rooms"
+                    totalLabel="Total Payable:"
+                  />
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row gap-2 sm:gap-3 justify-end pt-4">
