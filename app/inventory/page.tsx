@@ -41,6 +41,7 @@ import {
   X,
   Clock,
   ShieldCheck,
+  RotateCcw,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -204,6 +205,8 @@ function InventoryContent() {
   const [topUpDisapproveReason, setTopUpDisapproveReason] = useState("");
   const [isProcessingTopUpAction, setIsProcessingTopUpAction] = useState(false);
   const [isReviewDialogOpen, setIsReviewDialogOpen] = useState(false);
+  const [isResetPricesUnitsDialogOpen, setIsResetPricesUnitsDialogOpen] = useState(false);
+  const [isResettingInventory, setIsResettingInventory] = useState(false);
 
   const displayedTopUps = useMemo(() => {
     if (topUpFilterStatus === "pending") return pendingTopUps;
@@ -1200,6 +1203,37 @@ function InventoryContent() {
     } finally { setIsSubmittingTopUp(false); }
   };
 
+  const handleResetInventoryPricesAndUnits = async () => {
+    setIsResettingInventory(true);
+    try {
+      const response = await fetch("/api/inventory/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || "Unable to reset inventory prices and units.");
+      }
+      await loadInventory();
+      setIsResetPricesUnitsDialogOpen(false);
+      toast({
+        title: "Inventory Prices & Units Reset",
+        description: `Reset ${result?.resetCount ?? items.length} inventory item(s) to 0 units and ₵0.00 prices. Every item remains editable individually.`,
+      });
+    } catch (error) {
+      toast({
+        title: "Reset Failed",
+        description:
+          error instanceof Error
+            ? error.message
+            : "Unable to reset inventory prices and units.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsResettingInventory(false);
+    }
+  };
+
   const lowStockCount = items.filter(isLowStock).length;
 
   return (
@@ -1487,10 +1521,27 @@ function InventoryContent() {
         <Card className="min-w-0 flex-1 overflow-hidden rounded-2xl border border-orange-200 bg-white/70 shadow-md dark:border-orange-700 dark:bg-gray-800/70 sm:rounded-3xl sm:backdrop-blur-sm">
           <div className="absolute inset-0 bg-gradient-to-br from-orange-100/20 via-amber-100/20 to-yellow-100/20 dark:from-orange-900/20 dark:via-amber-900/20 dark:to-yellow-900/20"></div>
           <CardHeader className="relative z-10">
-            <CardTitle className="text-gray-800 dark:text-gray-200">
-              Inventory Items
-            </CardTitle>
-            <p className="text-sm text-muted-foreground">Search, filter, and manage current stock.</p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle className="text-gray-800 dark:text-gray-200">
+                  Inventory Items
+                </CardTitle>
+                <p className="text-sm text-muted-foreground">Search, filter, and manage current stock.</p>
+              </div>
+              {canMutateExistingInventory && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isResettingInventory || items.length === 0}
+                  onClick={() => setIsResetPricesUnitsDialogOpen(true)}
+                  className="min-h-10 rounded-2xl border-orange-300 bg-white/80 px-3 text-orange-800 hover:bg-orange-50 hover:text-orange-900 dark:border-orange-700 dark:bg-gray-800/80 dark:text-orange-200 dark:hover:bg-orange-950/40"
+                >
+                  <RotateCcw className="mr-1.5 h-4 w-4 shrink-0" />
+                  <span>Reset Inventory Prices and Units</span>
+                </Button>
+              )}
+            </div>
             <div className="mt-3 flex flex-col gap-3 sm:flex-row">
               <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
@@ -3486,6 +3537,61 @@ function InventoryContent() {
             )}
             <DialogFooter className="mt-4">
               <Button variant="outline" onClick={() => setHistoryEvidenceModalUrl(null)} className="rounded-2xl">Close</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog
+          open={isResetPricesUnitsDialogOpen}
+          onOpenChange={(open) => {
+            if (!isResettingInventory) {
+              setIsResetPricesUnitsDialogOpen(open);
+            }
+          }}
+        >
+          <DialogContent className="w-[calc(100vw-1.25rem)] sm:w-full sm:max-w-lg rounded-2xl sm:rounded-3xl border border-orange-200 bg-white/95 p-4 backdrop-blur-md dark:border-orange-700 dark:bg-gray-800/95 sm:p-6">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-orange-900 dark:text-orange-100">
+                <RotateCcw className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+                Reset Inventory Prices and Units
+              </DialogTitle>
+              <DialogDescription className="text-sm text-muted-foreground">
+                This will set stock quantities, container counts, total costs, cost per unit, container costs, and guest selling prices to <strong>0</strong> across all <strong>{items.length}</strong> inventory item(s).
+              </DialogDescription>
+            </DialogHeader>
+            <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3.5 text-xs text-orange-900 dark:border-orange-800 dark:bg-orange-950/30 dark:text-orange-200 space-y-1.5">
+              <p className="font-semibold">What stays intact &amp; editable:</p>
+              <p>• Item names, SKUs, categories, department scopes, unit labels (e.g. kg, unit, bottle), reorder levels, and menu recipe links remain preserved.</p>
+              <p>• Every item&apos;s stock quantity and prices remain individually editable via Edit or Stock Top-Up whenever you need to update them.</p>
+            </div>
+            <DialogFooter className="gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsResetPricesUnitsDialogOpen(false)}
+                disabled={isResettingInventory}
+                className="rounded-2xl border-orange-200 text-orange-800 hover:bg-orange-50 dark:border-orange-700 dark:text-orange-200"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleResetInventoryPricesAndUnits}
+                disabled={isResettingInventory}
+                className="rounded-2xl bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-500 font-semibold text-white shadow-md hover:from-orange-600 hover:via-amber-600 hover:to-yellow-600"
+              >
+                {isResettingInventory ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    Resetting...
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="mr-1.5 h-4 w-4" />
+                    Confirm Reset to 0
+                  </>
+                )}
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
