@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { downloadExcelWorkbook } from "@/lib/excel-export";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -1092,6 +1091,7 @@ function InventoryContent() {
       Supplier: log.details.supplier || "",
       "Recorded At": new Date(log.created_at).toLocaleString(),
     }));
+    const { downloadExcelWorkbook } = await import("@/lib/excel-export");
     await downloadExcelWorkbook(
       [
         {

@@ -34,7 +34,6 @@ import { useOptionalRealtime } from "@/components/realtime-provider";
 import { RoleGuard } from "@/components/role-guard";
 import { useSettings } from "@/components/settings-provider";
 import { calculateTaxes } from "@/lib/tax-calc";
-import { downloadExcelWorkbook } from "@/lib/excel-export";
 import {
   formatPaymentMethodLabel,
   getPropertyDateBoundaries,
@@ -373,6 +372,7 @@ function ReportsPage() {
       { Parameter: "Effective Statutory Rate (%)", Value: `${analytics.taxSummary.effectiveRate}%` },
     ];
 
+    const { downloadExcelWorkbook } = await import("@/lib/excel-export");
     await downloadExcelWorkbook(
       [
         { name: "Sales Transactions", rows },

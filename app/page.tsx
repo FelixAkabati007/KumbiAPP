@@ -50,13 +50,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LogoDisplay } from "@/components/logo-display";
-import { FinanceManagerOverview } from "@/components/dashboard/finance-manager-overview";
-import { GmCommandOverview } from "@/components/dashboard/gm-command-overview";
-import { HotelManagerOverview } from "@/components/dashboard/hotel-manager-overview";
-import { OperationsManagerOverview } from "@/components/dashboard/operations-manager-overview";
-import { RestaurantManagerOverview } from "@/components/dashboard/restaurant-manager-overview";
 import { useAuth } from "@/components/auth-provider";
-import { SignInForm } from "@/components/sign-in-form";
 import { useSettings } from "@/components/settings-provider";
 import { useToast } from "@/hooks/use-toast";
 import { useReceiptStats } from "@/hooks/use-receipt-stats";
@@ -88,11 +82,57 @@ import {
 import { UserNav } from "@/components/user-nav";
 import { NotificationBell } from "@/components/notification-bell";
 import { GlobalSearch } from "@/components/global-search";
-import { AnnouncementCard } from "@/components/announcement-card";
 import { Switch } from "@/components/ui/switch";
 import { useFeatureToggles } from "@/hooks/use-feature-toggles";
-import { AppUpdateMenu } from "@/components/app-update-menu";
 import { OfflineSyncIndicator } from "@/components/offline-sync-indicator";
+
+const SignInForm = dynamic(
+  () => import("@/components/sign-in-form").then((mod) => mod.SignInForm),
+  { ssr: false },
+);
+const AnnouncementCard = dynamic(
+  () => import("@/components/announcement-card").then((mod) => mod.AnnouncementCard),
+  { ssr: false },
+);
+const AppUpdateMenu = dynamic(
+  () => import("@/components/app-update-menu").then((mod) => mod.AppUpdateMenu),
+  { ssr: false },
+);
+const FinanceManagerOverview = dynamic(
+  () =>
+    import("@/components/dashboard/finance-manager-overview").then(
+      (mod) => mod.FinanceManagerOverview,
+    ),
+  { ssr: false },
+);
+const GmCommandOverview = dynamic(
+  () =>
+    import("@/components/dashboard/gm-command-overview").then(
+      (mod) => mod.GmCommandOverview,
+    ),
+  { ssr: false },
+);
+const HotelManagerOverview = dynamic(
+  () =>
+    import("@/components/dashboard/hotel-manager-overview").then(
+      (mod) => mod.HotelManagerOverview,
+    ),
+  { ssr: false },
+);
+const OperationsManagerOverview = dynamic(
+  () =>
+    import("@/components/dashboard/operations-manager-overview").then(
+      (mod) => mod.OperationsManagerOverview,
+    ),
+  { ssr: false },
+);
+const RestaurantManagerOverview = dynamic(
+  () =>
+    import("@/components/dashboard/restaurant-manager-overview").then(
+      (mod) => mod.RestaurantManagerOverview,
+    ),
+  { ssr: false },
+);
 
 const ChefRecipeCard = dynamic(
   () =>

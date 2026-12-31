@@ -105,7 +105,7 @@ export function LogoDisplay({
           alt="Company Logo"
           width={size === "sm" ? 32 : size === "md" ? 40 : 64}
           height={size === "sm" ? 32 : size === "md" ? 40 : 64}
-          unoptimized={Boolean(logo?.startsWith("data:"))}
+          unoptimized={Boolean(logo?.startsWith("data:") || logo?.startsWith("/api/"))}
           className="pointer-events-none h-full w-full object-contain rounded-full"
           sizes={size === "sm" ? "32px" : size === "md" ? "40px" : "64px"}
           onError={() => setIsValidImage(false)}

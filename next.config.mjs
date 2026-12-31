@@ -36,6 +36,10 @@ const nextConfig = {
   },
   images: {
     domains: ["scontent.facc5-2.fna.fbcdn.net", "images.unsplash.com"],
+    localPatterns: [
+      { pathname: "/api/settings/logo" },
+      { pathname: "/**" },
+    ],
     remotePatterns: [
       {
         protocol: "https",

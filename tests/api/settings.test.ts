@@ -36,7 +36,7 @@ describe("Settings API", () => {
           ],
         }); // profile
 
-      const res = await GET();
+      const res = await GET(new Request("http://localhost/api/settings"));
       const body = await res.json();
 
       expect(res.status).toBe(200);
@@ -51,7 +51,7 @@ describe("Settings API", () => {
         .mockResolvedValueOnce({ rows: [] }) // settings
         .mockResolvedValueOnce({ rows: [] }); // profile
 
-      const res = await GET();
+      const res = await GET(new Request("http://localhost/api/settings"));
       const body = await res.json();
 
       expect(res.status).toBe(200);

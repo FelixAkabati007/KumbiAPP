@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Card,
@@ -67,7 +68,14 @@ import {
   LiveSyncToolbar,
   useHotelLiveSync,
 } from "@/components/hotels/live-sync";
-import { ComplimentaryAuthorizationsPanel } from "@/components/admin/complimentary-authorizations-panel";
+
+const ComplimentaryAuthorizationsPanel = dynamic(
+  () =>
+    import("@/components/admin/complimentary-authorizations-panel").then(
+      (mod) => mod.ComplimentaryAuthorizationsPanel,
+    ),
+  { ssr: false },
+);
 
 interface CheckInData {
   id: string;

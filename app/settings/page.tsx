@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, Suspense } from "react";
+import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -52,19 +53,41 @@ import {
 import { LogoDisplay } from "@/components/logo-display";
 import Image from "next/image";
 import { useAuth } from "@/components/auth-provider";
-import { AccountDashboard } from "@/components/user-account/account-dashboard";
 import { testCashDrawer, openCashDrawer } from "@/lib/cash-drawer";
 import {
   testBarcodeScanner,
   configureBarcodeScanner,
 } from "@/lib/barcode-scanner";
-import { PrinterSettingsForm } from "@/components/settings/printer-settings-form";
-import { StaffManagementPanel } from "@/components/settings/staff-management-panel";
-import { HardwareDiagnostics } from "@/components/settings/hardware-diagnostics";
-import { StaffSchedulePanel } from "@/components/settings/staff-schedule-panel";
-import { DataResetPanel } from "@/components/settings/data-reset-panel";
 import { SettingsSaveBar } from "@/components/settings/settings-save-bar";
-import { LiveReceiptPreview } from "@/components/settings/live-receipt-preview";
+
+const AccountDashboard = dynamic(
+  () => import("@/components/user-account/account-dashboard").then((mod) => mod.AccountDashboard),
+  { ssr: false },
+);
+const PrinterSettingsForm = dynamic(
+  () => import("@/components/settings/printer-settings-form").then((mod) => mod.PrinterSettingsForm),
+  { ssr: false },
+);
+const StaffManagementPanel = dynamic(
+  () => import("@/components/settings/staff-management-panel").then((mod) => mod.StaffManagementPanel),
+  { ssr: false },
+);
+const HardwareDiagnostics = dynamic(
+  () => import("@/components/settings/hardware-diagnostics").then((mod) => mod.HardwareDiagnostics),
+  { ssr: false },
+);
+const StaffSchedulePanel = dynamic(
+  () => import("@/components/settings/staff-schedule-panel").then((mod) => mod.StaffSchedulePanel),
+  { ssr: false },
+);
+const DataResetPanel = dynamic(
+  () => import("@/components/settings/data-reset-panel").then((mod) => mod.DataResetPanel),
+  { ssr: false },
+);
+const LiveReceiptPreview = dynamic(
+  () => import("@/components/settings/live-receipt-preview").then((mod) => mod.LiveReceiptPreview),
+  { ssr: false },
+);
 
 function SettingsPageContent() {
   const searchParams = useSearchParams();
@@ -175,18 +198,24 @@ function SettingsPageContent() {
     window.dispatchEvent(new Event("featureTogglesUpdated"));
     toast({ title: "Feature setting updated", description: `${key === "kitchen_display" ? "Kitchen Display" : key === "order_board" ? "Order Board" : "Advanced Housekeeping"} is now ${enabled ? "on" : "off"}.` });
   };
-  const [activeTab, setActiveTab] = useState<string>(
-    tabParam === "account" ? "account" : tabParam === "staff" && canManageStaff ? "staff" : tabParam === "operations" && canManageOperationalSettings ? "operations" : "appearance"
-  );
+  const resolveSettingsTab = (tab: string | null | undefined) => {
+    if (tab === "notifications" || tab === "account") return tab;
+    if (tab === "system" && isAdmin) return "system";
+    if (tab === "security" && isAdmin) return "security";
+    if (tab === "operations" && canManageOperationalSettings) return "operations";
+    if (tab === "staff" && canManageStaff) return "staff";
+    return "appearance";
+  };
+  const [activeTab, setActiveTab] = useState<string>(() => resolveSettingsTab(tabParam));
 
   useEffect(() => {
-  setMounted(true);
+    setMounted(true);
   }, []);
 
   useEffect(() => {
-  const nextTab = tabParam === "account" ? "account" : tabParam === "staff" && canManageStaff ? "staff" : tabParam === "operations" && canManageOperationalSettings ? "operations" : "appearance";
-  setActiveTab(nextTab);
-  }, [tabParam, canManageOperationalSettings, canManageStaff]);
+    setActiveTab(resolveSettingsTab(tabParam));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabParam, isAdmin, canManageOperationalSettings, canManageStaff]);
 
   // Load settings on component mount
   useEffect(() => {
@@ -847,6 +876,10 @@ function SettingsPageContent() {
                           alt="Logo"
                           width={50}
                           height={50}
+                          unoptimized={Boolean(
+                            settings.account.logo.startsWith("data:") ||
+                              settings.account.logo.startsWith("/api/"),
+                          )}
                           className="rounded-lg"
                         />
                       )}

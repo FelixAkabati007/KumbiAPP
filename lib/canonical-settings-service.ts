@@ -85,7 +85,7 @@ async function persistCanonicalSettings({ request, actorId, actorRole, patch }: 
       await client.query(`INSERT INTO restaurant_profile (id, restaurant_name, owner_name, email, phone, address, logo, updated_at)
         VALUES (1, $1, $2, $3, $4, $5, $6, NOW())
         ON CONFLICT (id) DO UPDATE SET restaurant_name = EXCLUDED.restaurant_name, owner_name = EXCLUDED.owner_name,
-        ${updateEmailClause} phone = EXCLUDED.phone, address = EXCLUDED.address, logo = EXCLUDED.logo, updated_at = NOW()`,
+        ${updateEmailClause} phone = EXCLUDED.phone, address = EXCLUDED.address, logo = CASE WHEN $6::text LIKE '/api/settings/logo%' THEN restaurant_profile.logo ELSE EXCLUDED.logo END, updated_at = NOW()`,
         [account.restaurantName ?? "", account.ownerName ?? "", account.email ?? "", account.phone ?? "", account.address ?? "", account.logo ?? ""]);
     }
 

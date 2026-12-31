@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { PropertyClock, usePropertyTime } from "@/components/property-clock";
 import { Button } from "@/components/ui/button";
@@ -85,8 +86,13 @@ import {
   STATUTORY_LEVIES_HEADER,
 } from "@/lib/levy-presentation";
 import { RoleGuard } from "@/components/role-guard";
-import { DiscountModal, type DiscountConfig } from "@/components/pos/discount-modal";
+import type { DiscountConfig } from "@/components/pos/discount-modal";
 import { Tag } from "lucide-react";
+
+const DiscountModal = dynamic(
+  () => import("@/components/pos/discount-modal").then((mod) => mod.DiscountModal),
+  { ssr: false },
+);
 import {
   PaymentCompletionConfirmation,
   usePaymentCompletionConfirmation,
