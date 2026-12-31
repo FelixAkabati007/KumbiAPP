@@ -60,6 +60,7 @@ export async function middleware(req: NextRequest) {
       normalizedApiPath.startsWith("/api/public") ||
       normalizedApiPath === "/api/health" ||
       normalizedApiPath === "/api/favicon" ||
+      normalizedApiPath === "/api/settings/logo" ||
       normalizedApiPath.startsWith("/api/theme") ||
       normalizedApiPath.startsWith("/api/cron") ||
       normalizedApiPath === "/api/workforce/reminders/cron";
