@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { query } from "@/lib/db";
 import { findDefaultAccountByEmail } from "@/lib/default-accounts";
+import { createOfflineSyncToken } from "@/lib/pos-offline-token";
 
 export async function GET() {
   try {
@@ -9,6 +10,11 @@ export async function GET() {
     if (!session) {
       return NextResponse.json({ user: null });
     }
+
+    const offlineSyncToken = createOfflineSyncToken({
+      id: String(session.id),
+      role: String(session.role || "staff"),
+    });
 
     try {
       const result = await query(
@@ -19,7 +25,7 @@ export async function GET() {
         [String(session.id), String(session.email || "")],
       );
       if (result.rows.length > 0) {
-        return NextResponse.json({ user: result.rows[0] });
+        return NextResponse.json({ user: result.rows[0], offlineSyncToken });
       }
     } catch (dbErr) {
       console.warn("Auth me DB lookup warning (using session fallback):", dbErr);
@@ -35,6 +41,7 @@ export async function GET() {
         role: session.role || defaultAcct?.role || "staff",
         avatar_url: null,
       },
+      offlineSyncToken,
     });
   } catch (error) {
     console.error("Auth check error:", error);

@@ -5,6 +5,7 @@ import { query } from "@/lib/db";
 import { backfillCanonicalFinancialLedger } from "@/lib/finance-backfill";
 import { runOperationalOutboxDrain } from "@/lib/outbox-processor";
 import { getCanonicalTransactionTimestamp } from "@/lib/property-time";
+import { runDailyTrialBalanceReconciliation } from "@/lib/trial-balance";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export async function GET(request: Request) {
 
   await backfillCanonicalFinancialLedger(true);
   const drained = await runOperationalOutboxDrain().catch(() => null);
+  const trialBalance = await runDailyTrialBalanceReconciliation(canonicalNow).catch(() => null);
   await query("DELETE FROM signup_attempts WHERE created_at < NOW() - INTERVAL '24 hours'").catch(() => undefined);
 
   const pending = await query(`SELECT count(*)::int AS count FROM operational_outbox WHERE status = 'pending'`);
@@ -28,5 +30,6 @@ export async function GET(request: Request) {
     staleAttendanceClosed: autoCheckout.updated,
     outboxProcessed: drained?.outbox?.length ?? 0,
     pendingOutbox: pending.rows[0]?.count ?? 0,
+    trialBalance,
   });
 }

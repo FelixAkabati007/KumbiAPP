@@ -150,12 +150,15 @@ export class OfflineQueueService {
 
     for (const req of this.queue) {
       try {
+        const offlineSyncToken =
+          typeof window !== "undefined" ? window.localStorage?.getItem("kumbi_offline_sync_token") : null;
         const response = await fetch(req.url, {
           method: req.method,
           headers: {
             "Content-Type": "application/json",
             "Idempotency-Key": req.id,
             "X-Offline-Sync": "true",
+            ...(offlineSyncToken ? { "X-Offline-Sync-Token": offlineSyncToken } : {}),
           },
           body: req.body ? JSON.stringify(req.body) : undefined,
         });

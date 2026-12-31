@@ -424,7 +424,13 @@ describe("POS Checkout Automatic Inventory Decrement & Offline Queue Neon Sync (
 
   it("reconciles stuck (failed) offline orders in processOfflineQueue against strict Neon constraints, non-UUID discounts, orderNumber collisions, and depleted stock", async () => {
     const offlineStorage = await import("@/lib/offline-storage");
+    const { createOfflineSyncToken } = await import("@/lib/pos-offline-token");
     offlineStorage.clearAllQueues();
+    const offlineSyncToken = createOfflineSyncToken({
+      id: "99999999-9999-4999-8999-999999999999",
+      role: "waiterWaitress",
+    });
+    offlineStorage.setOfflineSyncToken(offlineSyncToken);
 
     await pg.query(
       `INSERT INTO inventory (name, sku, category, quantity, unit, quantity_per_container, container_count)
@@ -534,6 +540,7 @@ describe("POS Checkout Automatic Inventory Decrement & Offline Queue Neon Sync (
           "Content-Type": "application/json",
           "Idempotency-Key": "offline-stuck-key-9001",
           "X-Offline-Sync": "true",
+          "X-Offline-Sync-Token": offlineSyncToken,
         },
         body: JSON.stringify({
           orderNumber: "ORD-20261126-0007",

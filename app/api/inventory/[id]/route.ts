@@ -510,23 +510,13 @@ export async function DELETE(
     const url = new URL(req.url);
     const forceUnlink = url.searchParams.get("force") === "true";
 
-    // Preserve immutable historical audit/variance/movement records while removing
-    // restrictive foreign keys that would otherwise block deleting obsolete inventory items.
-    const fkDetachStatements = [
-      `DROP TRIGGER IF EXISTS inventory_top_up_audit_immutable ON inventory_top_up_audit`,
-      `ALTER TABLE inventory_top_up_audit DROP CONSTRAINT IF EXISTS inventory_top_up_audit_inventory_item_id_fkey`,
-      `ALTER TABLE inventory_variances DROP CONSTRAINT IF EXISTS inventory_variances_inventory_item_id_fkey`,
-      `ALTER TABLE inventory_movements DROP CONSTRAINT IF EXISTS inventory_movements_inventory_id_fkey`,
-      `ALTER TABLE inventory_events DROP CONSTRAINT IF EXISTS inventory_events_inventory_id_fkey`,
-      `ALTER TABLE inventory_item_uoms DROP CONSTRAINT IF EXISTS inventory_item_uoms_inventory_id_fkey`,
-      `ALTER TABLE menu_items DROP CONSTRAINT IF EXISTS menu_items_direct_inventory_id_fkey`,
-    ];
-    for (const stmt of fkDetachStatements) {
-      await query(stmt).catch(() => undefined);
-    }
-
+    // Soft-deactivate inventory items instead of dropping immutability triggers or foreign keys.
     const existingRes = await query<{ id: string; name: string }>(
-      `SELECT id::text AS id, name FROM inventory WHERE id::text = $1::text LIMIT 1`,
+      `SELECT id::text AS id, name
+       FROM inventory
+       WHERE id::text = $1::text
+         AND COALESCE((to_jsonb(inventory)->>'is_active')::boolean, true) = true
+       LIMIT 1`,
       [id],
     );
     if (existingRes.rows.length === 0) {
@@ -549,7 +539,7 @@ export async function DELETE(
       const names = linkedMenuRes.rows.map((r) => r.name);
       return NextResponse.json(
         {
-          error: `"${itemName}" is currently linked to ${names.length} menu item${names.length === 1 ? "" : "s"} (${names.slice(0, 5).join(", ")}${names.length > 5 ? "..." : ""}). Confirm unlink & delete to remove it from those menu items and delete permanently.`,
+          error: `"${itemName}" is currently linked to ${names.length} menu item${names.length === 1 ? "" : "s"} (${names.slice(0, 5).join(", ")}${names.length > 5 ? "..." : ""}). Confirm unlink & delete to remove it from those menu items and archive it safely.`,
           code: "LINKED_TO_MENU",
           linkedMenuItems: linkedMenuRes.rows,
         },
@@ -557,7 +547,7 @@ export async function DELETE(
       );
     }
 
-    const deletedCount = await transaction(async (client) => {
+    const archivedCount = await transaction(async (client) => {
       if (linkedMenuRes.rows.length > 0) {
         await client.query(
           `DELETE FROM recipe_ingredients WHERE inventory_item_id::text = $1::text`,
@@ -572,15 +562,21 @@ export async function DELETE(
         );
       }
 
-      await client
-        .query(`DELETE FROM inventory_item_uoms WHERE inventory_id::text = $1::text`, [id])
-        .catch(() => undefined);
-
-      const res = await client.query(`DELETE FROM inventory WHERE id::text = $1::text`, [id]);
-      return res.rowCount ?? 0;
+      const softRes = await client.query(
+        `UPDATE inventory
+         SET is_active = false,
+             is_guest_folio_item = false,
+             deleted_at = NOW(),
+             deleted_by = $2::uuid,
+             last_updated = NOW()
+         WHERE id::text = $1::text
+           AND COALESCE(is_active, true) = true`,
+        [id, session.id],
+      );
+      return softRes.rowCount ?? 0;
     });
 
-    if (deletedCount === 0) {
+    if (archivedCount === 0) {
       return NextResponse.json({ error: "Item not found" }, { status: 404 });
     }
 
@@ -592,12 +588,13 @@ export async function DELETE(
     }
 
     await logAudit({
-      action: "DELETE_INVENTORY",
+      action: "ARCHIVE_INVENTORY",
       entityType: "INVENTORY",
       entityId: id,
       performedBy: session?.id,
       details: {
         name: itemName,
+        softDeleted: true,
         unlinkedMenuItems: linkedMenuRes.rows.map((r) => r.name),
       },
       ipAddress: req.headers.get("x-forwarded-for") || "unknown",
@@ -605,6 +602,7 @@ export async function DELETE(
 
     return NextResponse.json({
       success: true,
+      archived: true,
       unlinkedMenuCount: linkedMenuRes.rows.length,
     });
   } catch (error) {

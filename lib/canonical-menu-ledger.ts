@@ -55,10 +55,12 @@ export async function getCanonicalMenuLedger(options?: { activeOnly?: boolean })
     FROM menu_items mi
     LEFT JOIN categories c ON c.id = mi.category_id
     LEFT JOIN inventory di ON di.id = mi.direct_inventory_id
+      AND COALESCE((to_jsonb(di)->>'is_active')::boolean, true) = true
     LEFT JOIN LATERAL (
       SELECT inv.quantity
       FROM inventory inv
       WHERE mi.inventory_mode = 'recipe'
+        AND COALESCE((to_jsonb(inv)->>'is_active')::boolean, true) = true
         AND (
           inv.menu_item_id = mi.id
           OR LOWER(TRIM(COALESCE(inv.name, ''))) = LOWER(TRIM(mi.name))
@@ -68,6 +70,7 @@ export async function getCanonicalMenuLedger(options?: { activeOnly?: boolean })
     ) legacy_i ON true
     LEFT JOIN recipe_ingredients ri ON ri.menu_item_id = mi.id
     LEFT JOIN inventory i ON i.id = ri.inventory_item_id
+      AND COALESCE((to_jsonb(i)->>'is_active')::boolean, true) = true
     LEFT JOIN LATERAL (
       SELECT u.base_unit, u.conversion_factor_to_base, u.yield_factor
       FROM inventory_item_uoms u

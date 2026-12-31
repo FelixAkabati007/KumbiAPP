@@ -89,6 +89,7 @@ export interface OfflineQueueStats {
 
 const STORAGE_KEYS = {
   AUTH_USER: "kumbi_offline_auth_user",
+  OFFLINE_SYNC_TOKEN: "kumbi_offline_sync_token",
   MENU_CATALOG: "kumbi_offline_menu_catalog",
   INVENTORY_SNAPSHOT: "kumbi_offline_inventory_snapshot",
   ORDERS_QUEUE: "kumbi_offline_orders_queue",
@@ -242,6 +243,19 @@ export function setOfflineCachedUser(
 
 export function clearOfflineCachedUser(): void {
   safeRemoveItem(STORAGE_KEYS.AUTH_USER);
+  safeRemoveItem(STORAGE_KEYS.OFFLINE_SYNC_TOKEN);
+}
+
+export function getOfflineSyncToken(): string | null {
+  return safeGetItem(STORAGE_KEYS.OFFLINE_SYNC_TOKEN);
+}
+
+export function setOfflineSyncToken(token: string | null): void {
+  if (!token) {
+    safeRemoveItem(STORAGE_KEYS.OFFLINE_SYNC_TOKEN);
+    return;
+  }
+  safeSetItem(STORAGE_KEYS.OFFLINE_SYNC_TOKEN, token);
 }
 
 /* =======================================================================
@@ -697,17 +711,20 @@ export async function processOfflineQueue(): Promise<SyncResult> {
     for (const order of orders) {
       try {
         updateQueuedOrder(order.id, { status: "syncing" });
+        const syncToken = getOfflineSyncToken();
         const res = await fetch("/api/orders/complete", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             "Idempotency-Key": order.id,
             "X-Offline-Sync": "true",
+            ...(syncToken ? { "X-Offline-Sync-Token": syncToken } : {}),
           },
           body: JSON.stringify({
             ...order.payload,
             idempotencyKey: order.id,
             offlineSync: true,
+            ...(syncToken ? { offlineSyncToken: syncToken } : {}),
           }),
         });
 

@@ -8,6 +8,7 @@ import {
   type PosOrderDiscount,
   type PosPricingOrderItem,
 } from "@/lib/pos-pricing";
+import { verifyOfflineSyncToken } from "@/lib/pos-offline-token";
 import {
   deductSingleOrderItemInventory,
   ensurePosOrderSchema,
@@ -26,12 +27,13 @@ export async function POST(req: Request) {
   try {
     const headerIdempotencyKey = req.headers.get("idempotency-key")?.trim() || "";
     const offlineSyncHeader = req.headers.get("x-offline-sync") === "true";
+    const offlineSyncTokenHeader = req.headers.get("x-offline-sync-token")?.trim() || "";
 
     const authResult = await requirePermission("pos");
     let session: ApiSession | null = authResult.session;
     if (authResult.error) {
       let allowedOfflineBypass = false;
-      if (offlineSyncHeader && authResult.error.status === 403) {
+      if (offlineSyncHeader && offlineSyncTokenHeader && authResult.error.status === 403) {
         const errPayload = await authResult.error
           .clone()
           .json()
@@ -42,7 +44,10 @@ export async function POST(req: Request) {
             import("@/lib/roles"),
           ]);
           const rawSession = await getSession();
-          if (rawSession && hasPermission(rawSession.role, "pos")) {
+          const verifiedToken = rawSession
+            ? verifyOfflineSyncToken(offlineSyncTokenHeader, rawSession.id)
+            : null;
+          if (rawSession && verifiedToken && hasPermission(rawSession.role, "pos")) {
             session = rawSession as ApiSession;
             allowedOfflineBypass = true;
           }
@@ -71,6 +76,7 @@ export async function POST(req: Request) {
       discountApprovalToken,
       idempotencyKey: bodyIdempotencyKey,
       offlineSync,
+      offlineSyncToken: bodyOfflineSyncToken,
     } = body as {
       orderNumber: string;
       total: number;
@@ -86,6 +92,7 @@ export async function POST(req: Request) {
       discountApprovalToken?: string;
       idempotencyKey?: string;
       offlineSync?: boolean;
+      offlineSyncToken?: string;
     };
 
     const effectiveIdempotencyKey =
@@ -93,7 +100,17 @@ export async function POST(req: Request) {
     if (effectiveIdempotencyKey.length > 160) {
       return NextResponse.json({ error: "Invalid idempotency key" }, { status: 400 });
     }
-    const isOfflineSync = Boolean(offlineSyncHeader || offlineSync);
+
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const activeSession: ApiSession = session;
+    const rawOfflineSyncToken =
+      offlineSyncTokenHeader || (typeof bodyOfflineSyncToken === "string" ? bodyOfflineSyncToken.trim() : "");
+    const isOfflineSync = Boolean(
+      (offlineSyncHeader || offlineSync) &&
+        verifyOfflineSyncToken(rawOfflineSyncToken, activeSession.id),
+    );
 
     if (!orderNumber || !Number.isFinite(Number(total)) || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -102,11 +119,6 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const activeSession: ApiSession = session;
-
     const pricingResult = await validateAndResolvePosOrderPricing({
       sessionRole: activeSession.role,
       items,
@@ -114,7 +126,7 @@ export async function POST(req: Request) {
       tax,
       orderDiscount,
       discountApprovalToken,
-      isOfflineSync: Boolean(offlineSyncHeader || offlineSync),
+      isOfflineSync,
     });
     if (!pricingResult.ok) {
       return NextResponse.json({ error: pricingResult.error }, { status: pricingResult.status });

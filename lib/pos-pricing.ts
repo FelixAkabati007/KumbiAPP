@@ -180,7 +180,8 @@ export async function validateAndResolvePosOrderPricing(input: {
     }
   }
 
-  // Resolve authoritative menu_items prices from DB when available
+  // Resolve authoritative menu_items prices from DB strictly for UUID items (plus name fallback for non-UUID legacy items)
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const itemIds = Array.from(
     new Set(
       items
@@ -188,30 +189,62 @@ export async function validateAndResolvePosOrderPricing(input: {
         .filter((id) => id.length > 0),
     ),
   );
+  const itemNamesLower = Array.from(
+    new Set(
+      items
+        .map((item) => item.name.trim().toLowerCase())
+        .filter((name) => name.length > 0),
+    ),
+  );
   const dbPriceById = new Map<string, number>();
-  if (itemIds.length > 0) {
+  const dbPriceByName = new Map<string, number>();
+  let hasCatalogRows = false;
+  if (itemIds.length > 0 || itemNamesLower.length > 0) {
     try {
-      const priceRes = await query<{ id: string; price: string | number }>(
-        `SELECT id::text AS id, price FROM menu_items WHERE id::text = ANY($1::text[])`,
-        [itemIds],
+      const catalogCountRes = await query<{ count: string }>(
+        `SELECT COUNT(*)::text AS count FROM menu_items`,
+      );
+      hasCatalogRows = Number(catalogCountRes?.rows?.[0]?.count ?? 0) > 0;
+      const priceRes = await query<{ id: string; name: string; price: string | number }>(
+        `SELECT id::text AS id, name, price
+         FROM menu_items
+         WHERE id::text = ANY($1::text[]) OR LOWER(TRIM(name)) = ANY($2::text[])`,
+        [itemIds, itemNamesLower],
       );
       for (const row of priceRes?.rows ?? []) {
         const numericDbPrice = Number(row.price);
         if (Number.isFinite(numericDbPrice) && numericDbPrice >= 0) {
           dbPriceById.set(String(row.id), numericDbPrice);
+          if (row.name) dbPriceByName.set(String(row.name).trim().toLowerCase(), numericDbPrice);
         }
       }
-    } catch {
-      // Mocked unit tests that omit menu_items table/rows safely fall through
+    } catch (err) {
+      const pgCode = (err as { code?: string })?.code;
+      if (pgCode !== "42P01") {
+        // Re-throw unexpected DB errors in production rather than trusting client prices blindly
+        if (process.env.NODE_ENV === "production") {
+          throw err;
+        }
+      }
     }
   }
 
   let authoritativeUnitPricesApplied = false;
   for (const item of items) {
     const itemId = typeof item.id === "string" ? item.id.trim() : "";
-    if (!itemId || !dbPriceById.has(itemId)) continue;
+    const resolvedDbPrice =
+      (itemId ? dbPriceById.get(itemId) : undefined) ??
+      dbPriceByName.get(item.name.trim().toLowerCase());
+    if (hasCatalogRows && itemId && uuidRegex.test(itemId) && resolvedDbPrice === undefined) {
+      return {
+        ok: false,
+        status: 409,
+        error: `Menu item "${item.name}" is missing from the active catalog. Please refresh POS.`,
+      };
+    }
+    if (resolvedDbPrice === undefined) continue;
     authoritativeUnitPricesApplied = true;
-    const authoritativePrice = dbPriceById.get(itemId)!;
+    const authoritativePrice = resolvedDbPrice;
     const submittedBase = Number(item.originalPrice ?? item.price);
     if (!isOfflineSync && Math.abs(authoritativePrice - submittedBase) > 0.01) {
       return {
@@ -225,9 +258,12 @@ export async function validateAndResolvePosOrderPricing(input: {
   const hasPerItemDiscounts = items.some((item) => Number(item.discountPercent ?? 0) > 0);
   const pricedItems = items.map((item) => {
     const itemId = typeof item.id === "string" ? item.id.trim() : "";
+    const catalogPrice =
+      (itemId ? dbPriceById.get(itemId) : undefined) ??
+      dbPriceByName.get(item.name.trim().toLowerCase());
     const basePrice =
-      itemId && dbPriceById.has(itemId)
-        ? dbPriceById.get(itemId)!
+      catalogPrice !== undefined
+        ? catalogPrice
         : Number(item.price);
     const itemDiscount = Number(item.discountPercent ?? 0);
     const effectivePct =

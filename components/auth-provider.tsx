@@ -7,6 +7,7 @@ import {
   setOfflineCachedUser,
   clearOfflineCachedUser,
   initOfflineSyncListeners,
+  setOfflineSyncToken,
 } from "@/lib/offline-storage";
 import { isPublicUnauthenticatedPath } from "@/lib/public-routes";
 import { unsubscribeDevicePushOnLogout } from "@/lib/notifications";
@@ -63,6 +64,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           hasVerifiedSessionRef.current = Boolean(data.user);
           if (data.user) {
             setOfflineCachedUser(data.user);
+            if (typeof data.offlineSyncToken === "string") {
+              setOfflineSyncToken(data.offlineSyncToken);
+            }
           }
         } else {
           // If explicit unauthorized (401/403), invalidate cached session
@@ -158,6 +162,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           hasVerifiedSessionRef.current = Boolean(data.user);
           if (data.user) {
             setOfflineCachedUser(data.user);
+            if (typeof data.offlineSyncToken === "string") {
+              setOfflineSyncToken(data.offlineSyncToken);
+            }
           }
           return { success: true };
         }

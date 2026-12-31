@@ -41,6 +41,7 @@ export async function GET() {
        FROM public.inventory i
        LEFT JOIN public.menu_items mi ON mi.id = i.menu_item_id
        WHERE LOWER(COALESCE(i.category, '')) = 'supply'
+         AND COALESCE((to_jsonb(i)->>'is_active')::boolean, true) = true
          AND COALESCE(LOWER(i.department_scope), 'shared') IN ('hotel', 'shared')
          AND COALESCE(i.is_guest_folio_item, false) = true
          AND i.selling_price IS NOT NULL

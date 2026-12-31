@@ -61,6 +61,7 @@ export async function GET() {
            AND u.is_active = true AND (u.effective_to IS NULL OR u.effective_to > CURRENT_TIMESTAMP)
          ORDER BY u.effective_from DESC LIMIT 1
        ) active_uom ON true
+       WHERE COALESCE((to_jsonb(i)->>'is_active')::boolean, true) = true
        ORDER BY i.last_updated DESC`,
     );
     const canonicalMenuLedger = await getCanonicalInventoryMenuLedger();
