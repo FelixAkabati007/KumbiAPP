@@ -59,7 +59,6 @@ export async function middleware(req: NextRequest) {
       (normalizedApiPath.startsWith("/api/auth") && normalizedApiPath !== "/api/auth/signup") ||
       normalizedApiPath.startsWith("/api/public") ||
       normalizedApiPath === "/api/health" ||
-      normalizedApiPath === "/api/favicon" ||
       normalizedApiPath === "/api/settings/logo" ||
       normalizedApiPath.startsWith("/api/theme") ||
       normalizedApiPath.startsWith("/api/cron") ||

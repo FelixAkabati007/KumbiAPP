@@ -1,8 +1,8 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
 export interface PublicBrandResponse {
   restaurantName: string;
@@ -14,7 +14,8 @@ export interface PublicBrandResponse {
   updatedAt: string;
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const includeLogo = new URL(req.url).searchParams.get("includeLogo") === "1";
   try {
     // 1. First attempt to fetch from restaurant_profile (source of truth for profile/brand)
     const profileRes = await query<{
@@ -73,9 +74,14 @@ export async function GET() {
       }
     }
 
+    if (!includeLogo && brand.logo.startsWith("data:")) {
+      const logoHash = crypto.createHash("md5").update(brand.logo).digest("hex").slice(0, 12);
+      brand.logo = `/api/settings/logo?v=${logoHash}`;
+    }
+
     return NextResponse.json(brand, {
       headers: {
-        "Cache-Control": "public, max-age=15, stale-while-revalidate=60",
+        "Cache-Control": "public, max-age=60, stale-while-revalidate=300",
         "X-Brand-Version": brand.updatedAt,
       },
     });

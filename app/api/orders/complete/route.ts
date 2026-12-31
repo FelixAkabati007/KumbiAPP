@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     let session: ApiSession | null = authResult.session;
     if (authResult.error) {
       let allowedOfflineBypass = false;
-      if ((offlineSyncHeader || Boolean(headerIdempotencyKey)) && authResult.error.status === 403) {
+      if (offlineSyncHeader && authResult.error.status === 403) {
         const errPayload = await authResult.error
           .clone()
           .json()
@@ -93,7 +93,7 @@ export async function POST(req: Request) {
     if (effectiveIdempotencyKey.length > 160) {
       return NextResponse.json({ error: "Invalid idempotency key" }, { status: 400 });
     }
-    const isOfflineSync = Boolean(offlineSyncHeader || offlineSync || effectiveIdempotencyKey);
+    const isOfflineSync = Boolean(offlineSyncHeader || offlineSync);
 
     if (!orderNumber || !Number.isFinite(Number(total)) || !Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
@@ -463,9 +463,12 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to complete order";
-    const status = message.toLowerCase().includes("out of stock") ? 409 : 500;
+    const isConflict = message.toLowerCase().includes("out of stock");
     console.error("Failed to complete POS order:", error);
-    return NextResponse.json({ error: message }, { status });
+    return NextResponse.json(
+      { error: isConflict ? message : "Failed to complete order" },
+      { status: isConflict ? 409 : 500 },
+    );
   }
 }
 

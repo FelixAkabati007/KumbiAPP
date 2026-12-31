@@ -182,7 +182,7 @@ export function ComplimentaryAuthorizationsPanel() {
     loadOptions();
     const refresh = window.setInterval(() => {
       if (document.visibilityState === "visible") void load();
-    }, 5000);
+    }, 30_000);
     const handleReservationRefresh = () => loadOptions();
     const handleAuthorizationRefresh = () => {
       void load();
@@ -190,10 +190,12 @@ export function ComplimentaryAuthorizationsPanel() {
     };
     window.addEventListener("reservationUpdated", handleReservationRefresh);
     window.addEventListener("complimentaryAuthorizationUpdated", handleAuthorizationRefresh);
+    window.addEventListener("hotelDataUpdated", handleAuthorizationRefresh);
     return () => {
       window.clearInterval(refresh);
       window.removeEventListener("reservationUpdated", handleReservationRefresh);
       window.removeEventListener("complimentaryAuthorizationUpdated", handleAuthorizationRefresh);
+      window.removeEventListener("hotelDataUpdated", handleAuthorizationRefresh);
     };
   }, []);
 

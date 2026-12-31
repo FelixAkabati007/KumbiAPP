@@ -33,11 +33,11 @@ describe("Logo Unification: Public Brand, Dynamic Favicon & Settings Sync", () =
         ],
       });
 
-      const res = await getPublicBrand();
+      const res = await getPublicBrand(new Request("http://localhost/api/public/brand"));
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.restaurantName).toBe("Kumbisaly Heritage Luxury Hotel");
-      expect(data.logo).toContain("data:image/png;base64");
+      expect(data.logo).toMatch(/^\/api\/settings\/logo\?v=[a-f0-9]+$/);
       expect(res.headers.get("Cache-Control")).toContain("public");
     });
 
@@ -47,7 +47,7 @@ describe("Logo Unification: Public Brand, Dynamic Favicon & Settings Sync", () =
         .mockResolvedValueOnce({ rows: [] }) // restaurant_profile
         .mockResolvedValueOnce({ rows: [] }); // settings
 
-      const res = await getPublicBrand();
+      const res = await getPublicBrand(new Request("http://localhost/api/public/brand"));
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.restaurantName).toBe("Kumbisaly Heritage Restaurant");

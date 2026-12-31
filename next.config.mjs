@@ -8,7 +8,7 @@ const nextConfig = {
   allowedDevOrigins: ["*.vercel.run", "*.v0.build"],
   productionBrowserSourceMaps: false,
   compiler: {
-    removeConsole: process.env.NODE_ENV === "production",
+    removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
   },
   // Keep output file tracing stable when multiple lockfiles exist
   outputFileTracingRoot: process.cwd(),

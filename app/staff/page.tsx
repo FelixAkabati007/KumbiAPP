@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Award, CalendarDays, Clock3, Gift, LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { REWARD_STATUS_LABELS, REWARD_TYPE_LABELS } from "@/lib/performance-utils";
 import { useAuth } from "@/components/auth-provider";
@@ -87,10 +87,36 @@ function attendanceStatus(record: AttendanceRecord | null, nextAction: "check_in
   return "Not checked in";
 }
 
+const StaffLiveShiftStatusBanner = memo(function StaffLiveShiftStatusBanner({
+  startTime,
+  endTime,
+  checkedInAt,
+  checkedOutAt,
+}: {
+  startTime: string;
+  endTime: string;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
+}) {
+  const { currentTime } = usePropertyTime();
+  const liveShift = computeLiveShiftStatus({
+    currentTime,
+    startTime,
+    endTime,
+    checkedInAt,
+    checkedOutAt,
+  });
+  if (!liveShift) return null;
+  return (
+    <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-sm font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+      {liveShift.label} · {liveShift.detail}
+    </p>
+  );
+});
+
 export default function StaffPage() {
   const { user, isLoading } = useAuth();
   const { lastEvent } = useRealtime();
-  const { currentTime } = usePropertyTime();
   const [record, setRecord] = useState<AttendanceRecord | null>(null);
   const [schedule, setSchedule] = useState<WorkSchedule | null>(null);
   const [personalPoints, setPersonalPoints] = useState<PersonalPointsData>({
@@ -343,20 +369,12 @@ export default function StaffPage() {
                   <p className="mt-1 font-semibold">{formatScheduleTime12h(schedule.end_time)}</p>
                 </div>
               </div>
-              {(() => {
-                const liveShift = computeLiveShiftStatus({
-                  currentTime,
-                  startTime: schedule.start_time,
-                  endTime: schedule.end_time,
-                  checkedInAt: record?.check_in_at,
-                  checkedOutAt: record?.check_out_at,
-                });
-                return liveShift ? (
-                  <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-sm font-medium text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
-                    {liveShift.label} · {liveShift.detail}
-                  </p>
-                ) : null;
-              })()}
+              <StaffLiveShiftStatusBanner
+                startTime={schedule.start_time}
+                endTime={schedule.end_time}
+                checkedInAt={record?.check_in_at}
+                checkedOutAt={record?.check_out_at}
+              />
             </>
           ) : (
             <p className="mt-5 rounded-xl border border-border bg-background p-3 text-sm text-muted-foreground">No schedule assigned for today.</p>

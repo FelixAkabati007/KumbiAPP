@@ -21,7 +21,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
   const scheduleRefresh = useCallback(() => {
     if (refreshTimer.current) return;
-    refreshTimer.current = setTimeout(() => { refreshTimer.current = null; router.refresh(); }, 150);
+    refreshTimer.current = setTimeout(() => { refreshTimer.current = null; router.refresh(); }, 1500);
   }, [router]);
 
   useEffect(() => {

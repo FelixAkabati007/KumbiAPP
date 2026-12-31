@@ -1173,6 +1173,7 @@ export const API_PERMISSIONS: Record<string, UserRole[]> = {
   "/api/events": rolesWithAnySection("events"),
   "/api/gym": rolesWithAnySection("gym", "finance"),
   "/api/settings": [...ALL_USER_ROLES],
+  "/api/favicon": ["admin", "manager"],
   "/api/hardware": [...ALL_USER_ROLES],
   "/api/attendance": [...ALL_USER_ROLES],
   "/api/workforce/schedule": [...ALL_USER_ROLES],

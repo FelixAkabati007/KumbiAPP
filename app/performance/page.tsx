@@ -109,6 +109,8 @@ export default function PerformancePage() {
   const [savingCatalog, setSavingCatalog] = useState(false);
   const [busyClaimId, setBusyClaimId] = useState<string | null>(null);
   const [claimingRewardId, setClaimingRewardId] = useState<string | null>(null);
+  const [visibleStaffLimit, setVisibleStaffLimit] = useState(50);
+  const [visibleClaimsLimit, setVisibleClaimsLimit] = useState(50);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -421,7 +423,7 @@ export default function PerformancePage() {
                   </TableHeader>
                   <TableBody>
                     {data.staff.length ? (
-                      data.staff.map((member) => (
+                      data.staff.slice(0, visibleStaffLimit).map((member) => (
                         <TableRow key={member.staff_id}>
                           <TableCell className="font-medium">{member.staff_name}</TableCell>
                           <TableCell>{member.department}</TableCell>
@@ -448,6 +450,18 @@ export default function PerformancePage() {
                     )}
                   </TableBody>
                 </Table>
+                {data.staff.length > visibleStaffLimit && (
+                  <div className="flex justify-center border-t p-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setVisibleStaffLimit((prev) => prev + 50)}
+                    >
+                      Show more staff ({Math.min(visibleStaffLimit, data.staff.length)} of {data.staff.length})
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </CardContent>
@@ -533,7 +547,7 @@ export default function PerformancePage() {
                   </TableHeader>
                   <TableBody>
                     {claims.length ? (
-                      claims.map((claim) => {
+                      claims.slice(0, visibleClaimsLimit).map((claim) => {
                         const isSelfClaim = claim.user_id === user?.id;
                         return (
                           <TableRow key={claim.id}>
@@ -612,6 +626,18 @@ export default function PerformancePage() {
                     )}
                   </TableBody>
                 </Table>
+                {claims.length > visibleClaimsLimit && (
+                  <div className="flex justify-center border-t p-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setVisibleClaimsLimit((prev) => prev + 50)}
+                    >
+                      Show more claims ({Math.min(visibleClaimsLimit, claims.length)} of {claims.length})
+                    </Button>
+                  </div>
+                )}
               </div>
             </div>
           </CardContent>

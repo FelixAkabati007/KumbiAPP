@@ -2,11 +2,15 @@
 
 import { RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOptionalRealtime } from "@/components/realtime-provider";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
+const HOTEL_TOPICS = new Set(["hotel.updated", "housekeeping.updated", "vip.updated", "dashboard.updated"]);
+
 export function useHotelLiveSync(onChange: () => Promise<void> | void) {
-  const [connected, setConnected] = useState(false);
+  const realtime = useOptionalRealtime();
+  const connected = Boolean(realtime?.connected);
   const [refreshing, setRefreshing] = useState(false);
   const callback = useRef(onChange);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -29,45 +33,28 @@ export function useHotelLiveSync(onChange: () => Promise<void> | void) {
     refreshTimer.current = setTimeout(() => { void refresh(); }, 150);
   }, [refresh]);
 
+  // Trigger hotel refresh from unified /api/realtime SSE events instead of opening a second DB-polling SSE stream
   useEffect(() => {
-    let source: EventSource | null = null;
-    let retry = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-    const connect = () => {
-      if (stopped || document.hidden || !navigator.onLine) return;
-      source?.close();
-      source = new EventSource("/api/hotels/events");
-      source.addEventListener("connected", () => { retry = 0; setConnected(true); });
-      source.addEventListener("ready", () => setConnected(true));
-      source.addEventListener("change", () => { scheduleRefresh(); window.dispatchEvent(new Event("hotelDataUpdated")); });
-      source.addEventListener("error", () => {
-        setConnected(false); source?.close();
-        if (!stopped && !document.hidden) {
-          const delay = Math.min(30000, 1000 * 2 ** retry++);
-          timer = setTimeout(connect, delay);
-        }
-      });
+    const topic = realtime?.lastEvent?.topic;
+    if (topic && HOTEL_TOPICS.has(topic)) {
+      scheduleRefresh();
+      window.dispatchEvent(new Event("hotelDataUpdated"));
+    }
+  }, [realtime?.lastEvent, scheduleRefresh]);
+
+  // Lightweight fallback poll only when SSE is disconnected and tab is visible
+  useEffect(() => {
+    if (connected) return;
+    const poll = () => {
+      if (!document.hidden && navigator.onLine) scheduleRefresh();
     };
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        if (timer) { clearTimeout(timer); timer = undefined; }
-        source?.close();
-        setConnected(false);
-      } else {
-        retry = 0;
-        connect();
-      }
-    };
-    connect();
-    document.addEventListener("visibilitychange", handleVisibilityChange);
+    const interval = setInterval(poll, 30_000);
+    document.addEventListener("visibilitychange", poll);
     return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-      source?.close();
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", poll);
     };
-  }, [scheduleRefresh]);
+  }, [connected, scheduleRefresh]);
 
   useEffect(() => () => {
     if (refreshTimer.current) clearTimeout(refreshTimer.current);

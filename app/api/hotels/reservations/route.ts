@@ -204,49 +204,89 @@ export async function GET(request: NextRequest) {
     });
     const totalPrice = stayPricing.totalPayable;
 
-    // Enforce capacity on the server so concurrent clients cannot book a
-    // fully occupied room type by bypassing the client dialog.
-    const availability = await query<{ available: string }>(
-      isShortStay
-        ? `SELECT COUNT(*) AS available
-           FROM rooms r
-           WHERE r.room_type_id = $1
-             AND r.room_number = ANY($2::text[])
-             AND COALESCE(r.is_active, true) = true
-             AND (
-               LOWER(TRIM(COALESCE(r.status, ''))) = 'available'
-               OR (
-                 LOWER(TRIM(COALESCE(r.status, ''))) = 'occupied'
+    const canonicalNow = await getCanonicalTransactionTimestamp();
+    const result = await transaction(async (client) => {
+      // Lock the room type row and verify net available capacity (including unassigned overlapping bookings) atomically.
+      await client.query(`SELECT id FROM room_types WHERE id = $1 FOR UPDATE`, [roomTypeId]);
+      const availability = await client.query<{ available: string }>(
+        isShortStay
+          ? `SELECT COUNT(*) AS available FROM (
+               SELECT r.id
+               FROM rooms r
+               WHERE r.room_type_id = $1
+                 AND r.room_number = ANY($2::text[])
+                 AND COALESCE(r.is_active, true) = true
+                 AND (
+                   LOWER(TRIM(COALESCE(r.status, ''))) = 'available'
+                   OR (
+                     LOWER(TRIM(COALESCE(r.status, ''))) = 'occupied'
+                     AND NOT EXISTS (
+                       SELECT 1 FROM reservations existing
+                       WHERE existing.room_id = r.id
+                         AND existing.status IN ('confirmed', 'pending', 'checked_in')
+                     )
+                   )
+                 )
+               LIMIT GREATEST(0, (
+                 (SELECT COUNT(*)
+                  FROM rooms r2
+                  WHERE r2.room_type_id = $1
+                    AND r2.room_number = ANY($2::text[])
+                    AND COALESCE(r2.is_active, true) = true
+                    AND (
+                      LOWER(TRIM(COALESCE(r2.status, ''))) = 'available'
+                      OR (
+                        LOWER(TRIM(COALESCE(r2.status, ''))) = 'occupied'
+                        AND NOT EXISTS (
+                          SELECT 1 FROM reservations ex_occ
+                          WHERE ex_occ.room_id = r2.id
+                            AND ex_occ.status IN ('confirmed', 'pending', 'checked_in')
+                        )
+                      )
+                    ))
+                 -
+                 (SELECT COUNT(*)
+                  FROM reservations ex_unassigned
+                  WHERE ex_unassigned.room_type_id = $1
+                    AND ex_unassigned.room_id IS NULL
+                    AND ex_unassigned.status IN ('confirmed', 'pending', 'checked_in')
+                    AND ex_unassigned.check_in_date = $3::date)
+               ))
+             ) available_short_stay_rooms`
+          : `SELECT COUNT(*) AS available FROM (
+               SELECT r.id
+               FROM rooms r
+               WHERE r.room_type_id = $3
+                 AND r.is_active = true
+                 AND LOWER(TRIM(COALESCE(r.status, ''))) NOT IN ('maintenance', 'out_of_order')
                  AND NOT EXISTS (
                    SELECT 1 FROM reservations existing
                    WHERE existing.room_id = r.id
                      AND existing.status IN ('confirmed', 'pending', 'checked_in')
-                  )
-               )
-             )`
-        : `SELECT COUNT(*) AS available
-           FROM rooms r
-           WHERE r.room_type_id = $3
-             AND r.is_active = true
-             AND LOWER(TRIM(COALESCE(r.status, ''))) = 'available'
-             AND NOT EXISTS (
-               SELECT 1 FROM reservations existing
-               WHERE existing.room_id = r.id
-                 AND existing.status IN ('confirmed', 'pending', 'checked_in')
-                 AND existing.check_in_date < $2
-                 AND existing.check_out_date > $1
-             )`,
-      isShortStay ? [roomTypeId, shortStayRoomNumbers] : [checkInDate, checkOutDate, roomTypeId]
-    );
-    if (Number(availability.rows[0]?.available ?? 0) <= 0) {
-      return NextResponse.json(
-        { error: "No rooms are available for the selected dates" },
-        { status: 409 }
+                     AND existing.check_in_date < $2
+                     AND existing.check_out_date > $1
+                 )
+               LIMIT GREATEST(0, (
+                 (SELECT COUNT(*)
+                  FROM rooms r2
+                  WHERE r2.room_type_id = $3
+                    AND r2.is_active = true
+                    AND LOWER(TRIM(COALESCE(r2.status, ''))) NOT IN ('maintenance', 'out_of_order'))
+                 -
+                 (SELECT COUNT(*)
+                  FROM reservations ex2
+                  WHERE ex2.room_type_id = $3
+                    AND ex2.status IN ('confirmed', 'pending', 'checked_in')
+                    AND ex2.check_in_date < $2
+                    AND ex2.check_out_date > $1)
+               ))
+             ) available_rooms`,
+        isShortStay ? [roomTypeId, shortStayRoomNumbers, checkInDay] : [checkInDate, checkOutDate, roomTypeId]
       );
-    }
+      if (Number(availability.rows[0]?.available ?? 0) <= 0) {
+        throw Object.assign(new Error("No rooms are available for the selected dates"), { status: 409 });
+      }
 
-    const canonicalNow = await getCanonicalTransactionTimestamp();
-    const result = await transaction(async (client) => {
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('kumbiapp-reservation-number'))`);
       const reservationNumberResult = await client.query(`SELECT 'RES' || TO_CHAR($1::timestamptz AT TIME ZONE 'Africa/Accra', 'YYYYMMDD') || LPAD((COUNT(*) + 1)::text, 5, '0') AS number FROM reservations WHERE created_at::date = ($1::timestamptz AT TIME ZONE 'Africa/Accra')::date`, [canonicalNow]);
       const reservationNumber = reservationNumberResult.rows[0]?.number;
@@ -268,6 +308,12 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
+    if ((error as { status?: number })?.status === 409) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "No rooms are available for the selected dates" },
+        { status: 409 }
+      );
+    }
     console.error("[v0] Error creating reservation:", error);
     return NextResponse.json(
       { error: process.env.NODE_ENV === "development" && error instanceof Error ? error.message : "Failed to create reservation" },

@@ -830,4 +830,4 @@ function ReportsPage() {
   );
 }
 
-export default dynamic(() => Promise.resolve(ReportsPage), { ssr: false });
+export default ReportsPage;

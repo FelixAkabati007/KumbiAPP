@@ -27,13 +27,36 @@ export async function fetchCanonicalSalesRows(
   params.push(SUCCESS_STATUSES);
 
   const outerFilters: string[] = [`row_rank = 1`];
+  const tlDateFilters: string[] = [
+    `LOWER(COALESCE(metadata->>'source', '')) NOT IN ('refund', 'payroll', 'expense', 'hotel-folio-charge', 'hotel_folio')`,
+  ];
+  const txDateFilters: string[] = [
+    `COALESCE(t.method::text, '') <> 'guest-folio'`,
+    `LOWER(COALESCE(t.metadata->>'source', '')) NOT IN ('hotel-folio-charge', 'hotel_folio', 'refund', 'expense', 'payroll')`,
+  ];
+  const ledgerDateFilters: string[] = [
+    `COALESCE(l.amount, 0) > 0`,
+    `l.direction = 'credit'`,
+    `COALESCE(l.journal_type, 'operational') NOT IN ('refund', 'reversal', 'adjustment', 'expense', 'payroll')`,
+    `COALESCE(l.source, '') NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')`,
+    `COALESCE(l.payment_method, '') <> 'guest-folio'`,
+  ];
 
   if (options.startDate) {
-    outerFilters.push(`(created_at AT TIME ZONE 'Africa/Accra')::date >= $${params.length + 1}::date`);
+    const idx = params.length + 1;
+    outerFilters.push(`(created_at AT TIME ZONE 'Africa/Accra')::date >= $${idx}::date`);
+    // Allow 1-day lookback in transaction_logs for late-posted ledger enrichment joins
+    tlDateFilters.push(`(created_at AT TIME ZONE 'Africa/Accra')::date >= ($${idx}::date - interval '1 day')::date`);
+    txDateFilters.push(`(t.created_at AT TIME ZONE 'Africa/Accra')::date >= $${idx}::date`);
+    ledgerDateFilters.push(`(l.occurred_at AT TIME ZONE 'Africa/Accra')::date >= $${idx}::date`);
     params.push(options.startDate);
   }
   if (options.endDate) {
-    outerFilters.push(`(created_at AT TIME ZONE 'Africa/Accra')::date <= $${params.length + 1}::date`);
+    const idx = params.length + 1;
+    outerFilters.push(`(created_at AT TIME ZONE 'Africa/Accra')::date <= $${idx}::date`);
+    tlDateFilters.push(`(created_at AT TIME ZONE 'Africa/Accra')::date <= ($${idx}::date + interval '1 day')::date`);
+    txDateFilters.push(`(t.created_at AT TIME ZONE 'Africa/Accra')::date <= $${idx}::date`);
+    ledgerDateFilters.push(`(l.occurred_at AT TIME ZONE 'Africa/Accra')::date <= $${idx}::date`);
     params.push(options.endDate);
   }
   if (options.source && ["hotel", "restaurant", "event", "gym"].includes(options.source)) {
@@ -95,7 +118,7 @@ export async function fetchCanonicalSalesRows(
         NULLIF(metadata->>'taxAmount', '')::numeric AS meta_tax,
         created_at
       FROM transaction_logs
-      WHERE LOWER(COALESCE(metadata->>'source', '')) NOT IN ('refund', 'payroll', 'expense', 'hotel-folio-charge', 'hotel_folio')
+      WHERE ${tlDateFilters.join(" AND ")}
     ),
     tl_by_key AS (
       SELECT DISTINCT ON (dedupe_key)
@@ -157,8 +180,7 @@ export async function fetchCanonicalSalesRows(
         t.created_at,
         2 AS precedence
       FROM transactions t
-      WHERE COALESCE(t.method::text, '') <> 'guest-folio'
-        AND LOWER(COALESCE(t.metadata->>'source', '')) NOT IN ('hotel-folio-charge', 'hotel_folio', 'refund', 'expense', 'payroll')
+      WHERE ${txDateFilters.join(" AND ")}
 
       UNION ALL
 
@@ -220,11 +242,7 @@ export async function fetchCanonicalSalesRows(
       LEFT JOIN events ev ON l.entity_type = 'event' AND ev.id::text = l.entity_id
       LEFT JOIN tl_by_key tlm
         ON tlm.dedupe_key = REGEXP_REPLACE(LOWER(TRIM(l.event_key::text)), '^(sale-|pos-order:|gym-payment:)', '')
-      WHERE COALESCE(l.amount, 0) > 0
-        AND l.direction = 'credit'
-        AND COALESCE(l.journal_type, 'operational') NOT IN ('refund', 'reversal', 'adjustment', 'expense', 'payroll')
-        AND COALESCE(l.source, '') NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')
-        AND COALESCE(l.payment_method, '') <> 'guest-folio'
+      WHERE ${ledgerDateFilters.join(" AND ")}
     ),
     ranked AS (
       SELECT *,

@@ -1,7 +1,7 @@
 "use client";
 
 import useSWR from "swr";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import {
   Bell,
   BellRing,
@@ -97,16 +97,74 @@ const fetcher = (url: string) =>
     return response.json();
   });
 
+const NotificationPropertyClockSubtitle = memo(function NotificationPropertyClockSubtitle() {
+  const { clockTime, clockPeriod } = usePropertyTime();
+  if (clockTime === "—") return null;
+  return (
+    <p className="text-[11px] font-normal text-muted-foreground">
+      Property Clock: {clockTime} {clockPeriod} ({PROPERTY_TIME_ZONE})
+    </p>
+  );
+});
+
+const NotificationShiftReminderDetails = memo(function NotificationShiftReminderDetails({
+  shiftName,
+  shiftStartTime,
+  shiftEndTime,
+  shiftZone,
+  shiftDate,
+  fallbackMessage,
+}: {
+  shiftName?: string;
+  shiftStartTime: string;
+  shiftEndTime?: string;
+  shiftZone: string;
+  shiftDate: string;
+  fallbackMessage: string;
+}) {
+  const { currentTime } = usePropertyTime();
+  const liveShiftStatus = computeLiveShiftStatus({
+    currentTime,
+    startTime: shiftStartTime,
+    endTime: shiftEndTime,
+    operationalDate: shiftDate,
+    timeZone: shiftZone,
+  });
+
+  if (!liveShiftStatus) {
+    return (
+      <p className="mt-1 text-xs text-muted-foreground leading-relaxed pl-8">
+        {fallbackMessage}
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-1 space-y-1 pl-8">
+      <p className="text-xs font-medium text-foreground">
+        {shiftName || "Scheduled shift"} · {formatScheduleTime12h(shiftStartTime)}
+        {shiftEndTime ? ` – ${formatScheduleTime12h(shiftEndTime)}` : ""} ({shiftZone})
+      </p>
+      <p className="text-xs text-muted-foreground">
+        <span className="font-semibold text-amber-700 dark:text-amber-300">
+          {liveShiftStatus.label}
+        </span>
+        {" · "}
+        {liveShiftStatus.detail}
+      </p>
+    </div>
+  );
+});
+
 export function NotificationBell() {
   const { toast } = useToast();
-  const { currentTime, clockTime, clockPeriod } = usePropertyTime();
   const { data, error, isLoading, mutate } = useSWR<{
     notifications: NotificationItem[];
     unreadCount?: number;
   }>(
     "/api/notifications",
     fetcher,
-    { refreshInterval: 15000, revalidateOnFocus: true, shouldRetryOnError: true },
+    { refreshInterval: 45000, refreshWhenHidden: false, revalidateOnFocus: true, shouldRetryOnError: false },
   );
 
   const notifications = useMemo(() => data?.notifications ?? [], [data?.notifications]);
@@ -245,11 +303,7 @@ export function NotificationBell() {
             <DropdownMenuLabel className="flex items-center justify-between gap-2 pb-2 pt-3 px-4">
               <div>
                 <span className="font-semibold text-base">Notifications</span>
-                {clockTime !== "—" && (
-                  <p className="text-[11px] font-normal text-muted-foreground">
-                    Property Clock: {clockTime} {clockPeriod} ({PROPERTY_TIME_ZONE})
-                  </p>
-                )}
+                <NotificationPropertyClockSubtitle />
               </div>
               {unreadCount > 0 ? (
                 <button
@@ -373,16 +427,6 @@ export function NotificationBell() {
                   const shiftName = item.metadata?.scheduleName ?? legacySchedule.scheduleName;
                   const shiftZone = item.metadata?.timeZone ?? PROPERTY_TIME_ZONE;
                   const shiftDate = item.metadata?.operationalDate ?? getPropertyDateKey(item.created_at, shiftZone);
-                  const liveShiftStatus =
-                    isShiftReminder && shiftStartTime
-                      ? computeLiveShiftStatus({
-                          currentTime,
-                          startTime: shiftStartTime,
-                          endTime: shiftEndTime,
-                          operationalDate: shiftDate,
-                          timeZone: shiftZone,
-                        })
-                      : null;
                   const status = item.metadata?.status ?? "pending_review";
                   const hasEvidence = Boolean(item.metadata?.evidencePathname);
 
@@ -463,20 +507,15 @@ export function NotificationBell() {
                         </div>
 
                         {/* Message */}
-                        {isShiftReminder && liveShiftStatus ? (
-                          <div className="mt-1 space-y-1 pl-8">
-                            <p className="text-xs font-medium text-foreground">
-                              {shiftName || "Scheduled shift"} · {formatScheduleTime12h(shiftStartTime)}
-                              {shiftEndTime ? ` – ${formatScheduleTime12h(shiftEndTime)}` : ""} ({shiftZone})
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              <span className="font-semibold text-amber-700 dark:text-amber-300">
-                                {liveShiftStatus.label}
-                              </span>
-                              {" · "}
-                              {liveShiftStatus.detail}
-                            </p>
-                          </div>
+                        {isShiftReminder && shiftStartTime ? (
+                          <NotificationShiftReminderDetails
+                            shiftName={shiftName}
+                            shiftStartTime={shiftStartTime}
+                            shiftEndTime={shiftEndTime}
+                            shiftZone={shiftZone}
+                            shiftDate={shiftDate}
+                            fallbackMessage={item.message}
+                          />
                         ) : (
                           <p className="mt-1 text-xs text-muted-foreground leading-relaxed pl-8">
                             {item.message}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -51,8 +52,12 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
-import { OrderPrepSheetDialog } from "@/components/kitchen/order-prep-sheet-dialog";
 import { isKitchenFoodCategory } from "@/lib/kitchen-prep";
+
+const OrderPrepSheetDialog = dynamic(
+  () => import("@/components/kitchen/order-prep-sheet-dialog").then((m) => m.OrderPrepSheetDialog),
+  { ssr: false },
+);
 import {
   OrderProvider,
   useOrders,

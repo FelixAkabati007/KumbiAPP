@@ -1,5 +1,3 @@
-import { query } from "@/lib/db";
-
 export const PROPERTY_TIME_ZONE = "Africa/Accra";
 export const HOTEL_BOOKING_WINDOW_HOURS = 24;
 
@@ -26,14 +24,25 @@ export function formatPropertyDateTime(value: Date | string) {
 }
 
 const AISENSE_TIME_ENDPOINT = "https://aisenseapi.com/services/v1/datetime/+0000";
+const TIME_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedExternalOffsetMs = 0;
+let cachedExternalFetchedAt = 0;
 
 export async function getAuthoritativeNow() {
+  const nowMs = Date.now();
+  if (cachedExternalFetchedAt > 0 && nowMs - cachedExternalFetchedAt < TIME_CACHE_TTL_MS) {
+    return new Date(nowMs + cachedExternalOffsetMs);
+  }
   try {
-    const response = await fetch(AISENSE_TIME_ENDPOINT, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    const response = await fetch(AISENSE_TIME_ENDPOINT, { cache: "no-store", signal: AbortSignal.timeout(1500) });
     if (!response.ok) throw new Error(`Time API returned ${response.status}`);
     const payload = (await response.json()) as { datetime?: string };
     const value = payload.datetime ? new Date(payload.datetime) : null;
-    if (value && !Number.isNaN(value.getTime())) return value;
+    if (value && !Number.isNaN(value.getTime())) {
+      cachedExternalOffsetMs = value.getTime() - Date.now();
+      cachedExternalFetchedAt = Date.now();
+      return value;
+    }
   } catch {
     // Fall back to the runtime clock when the public service is unavailable.
   }
@@ -46,26 +55,11 @@ export async function propertyNowIso() {
 
 /**
  * Canonical transaction clock for every server-side business event.
- * Callers may retain their client timestamp as metadata, but persisted
- * transaction timestamps must come from this authoritative property clock.
+ * Never performs blocking external HTTP calls inside DB write paths;
+ * uses the server UTC clock directly (rendered in Africa/Accra when displayed).
  */
 export async function getCanonicalTransactionTimestamp() {
-  try {
-    const result = await query<{ time_zone: string; source: string; version: number }>(
-      `SELECT time_zone, source, version
-       FROM public.canonical_clock_config
-       WHERE config_key = $1
-       LIMIT 1`,
-      ["property"],
-    );
-    const config = result.rows[0];
-    if (config && config.time_zone === PROPERTY_TIME_ZONE && config.source === "dashboard-live-clock" && config.version === 1) {
-      return propertyNowIso();
-    }
-  } catch {
-    // Graceful fallback to propertyNowIso if clock config table is not seeded
-  }
-  return propertyNowIso();
+  return new Date().toISOString();
 }
 
 export { AISENSE_TIME_ENDPOINT };

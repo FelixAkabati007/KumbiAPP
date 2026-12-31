@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { MenuItemImage } from "@/components/menu-item-image";
 import { Button } from "@/components/ui/button";
@@ -37,7 +38,6 @@ import {
 } from "lucide-react";
 import { canAccessPageRoute } from "@/lib/roles";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { RecipeManager } from "@/components/menu/recipe-manager";
 import { useAuth } from "@/components/auth-provider";
 import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
@@ -50,7 +50,15 @@ import {
 import type { MenuItem } from "@/lib/types";
 import { RoleGuard } from "@/components/role-guard";
 import { useToast } from "@/components/ui/use-toast";
-import { MenuChangeHistorySheet } from "@/components/menu/menu-change-history-sheet";
+
+const RecipeManager = dynamic(
+  () => import("@/components/menu/recipe-manager").then((m) => m.RecipeManager),
+  { ssr: false },
+);
+const MenuChangeHistorySheet = dynamic(
+  () => import("@/components/menu/menu-change-history-sheet").then((m) => m.MenuChangeHistorySheet),
+  { ssr: false },
+);
 
 // Type guards
 const isValidMenuItem = (item: unknown): item is MenuItem => {
@@ -80,8 +88,6 @@ const isValidCategory = (
 
 // Helper function to create empty menu item
 const createEmptyMenuItem = (): MenuItem => {
-  // low-priority diagnostic
-  console.debug("🆕 [MenuPage] Creating empty menu item");
   return {
     id: "",
     name: "",
@@ -97,8 +103,6 @@ const createEmptyMenuItem = (): MenuItem => {
 };
 
 function MenuContent() {
-  console.debug("🚀 [MenuPage] Component initializing");
-
   const { user, isLoading: authLoading } = useAuth();
   const canManageMenu = user?.role !== "kitchen";
   const canDeleteMenu = user?.role === "admin" || user?.role === "manager";
@@ -128,6 +132,7 @@ function MenuContent() {
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventorySearch, setInventorySearch] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [visibleMenuLimit, setVisibleMenuLimit] = useState(48);
 
   const filteredInventoryOptions = useMemo(() => {
     const search = inventorySearch.trim().toLowerCase();
@@ -136,11 +141,6 @@ function MenuContent() {
       return preferred && (!search || `${item.name} ${item.category ?? ""}`.toLowerCase().includes(search));
     });
   }, [inventoryOptions, inventorySearch]);
-  console.debug("👤 [MenuPage] Current user:", {
-    id: user?.id ?? null,
-    role: user?.role ?? null,
-    authLoading: Boolean(authLoading),
-  });
 
   useEffect(() => {
     if (!isDialogOpen) return;
@@ -198,12 +198,6 @@ function MenuContent() {
 
   // Memoize filtered items computation
   const memoizedFilteredItems = useMemo(() => {
-    console.debug("🔍 [MenuPage] Filtering items", {
-      searchTerm: searchTerm || null,
-      selectedCategory: selectedCategory || null,
-      totalItems: items.length,
-    });
-
     let filtered = items;
 
     // Apply category filter
@@ -222,13 +216,17 @@ function MenuContent() {
       );
     }
 
-    console.debug("✅ [MenuPage] Filtered items:", {
-      filteredCount: filtered.length,
-      originalCount: items.length,
-    });
-
     return filtered;
   }, [items, searchTerm, selectedCategory]);
+
+  useEffect(() => {
+    setVisibleMenuLimit(48);
+  }, [searchTerm, selectedCategory]);
+
+  const visibleMenuItems = useMemo(
+    () => memoizedFilteredItems.slice(0, visibleMenuLimit),
+    [memoizedFilteredItems, visibleMenuLimit],
+  );
 
   // Memoized dialog/form handlers and utility callbacks
   // These must be declared unconditionally (before any early returns)
@@ -705,7 +703,7 @@ function MenuContent() {
         <div className="unit-selector-scroll-viewport min-h-0 flex-1 overflow-y-auto pr-1">
           {/* Menu Items Grid */}
           <div className="grid grid-cols-1 gap-3 pb-6 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4">
-          {memoizedFilteredItems.map((item) => (
+          {visibleMenuItems.map((item) => (
             <Card
               key={item.id}
               className="overflow-hidden bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm border border-orange-200 dark:border-orange-700 rounded-2xl shadow-md transition-shadow duration-200 hover:shadow-xl relative"
@@ -813,6 +811,17 @@ function MenuContent() {
             </Card>
           ))}
           </div>
+          {memoizedFilteredItems.length > visibleMenuLimit && (
+            <div className="flex justify-center pb-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setVisibleMenuLimit((prev) => prev + 48)}
+              >
+                Load More ({visibleMenuItems.length} of {memoizedFilteredItems.length})
+              </Button>
+            </div>
+          )}
 
           {/* Empty State */}
           {memoizedFilteredItems.length === 0 && (

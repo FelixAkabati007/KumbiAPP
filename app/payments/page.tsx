@@ -26,7 +26,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LogoDisplay } from "@/components/logo-display";
-import { PropertyClock, usePropertyTime } from "@/components/property-clock";
+import { PropertyClock } from "@/components/property-clock";
 import type { SalesData, OrderItem } from "@/lib/types";
 import { RoleGuard } from "@/components/role-guard";
 import { useAuth } from "@/components/auth-provider";
@@ -156,7 +156,21 @@ export default function PaymentsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
   const { showLoading, hideLoading } = useLoading();
-  const { currentTime } = usePropertyTime();
+  const [accraTodayKey, setAccraTodayKey] = useState<string>(() => formatAccraDateKey(new Date()));
+
+  useEffect(() => {
+    const syncDayKey = () => {
+      if (document.hidden) return;
+      const next = formatAccraDateKey(new Date());
+      setAccraTodayKey((prev) => (prev === next ? prev : next));
+    };
+    const timer = setInterval(syncDayKey, 60_000);
+    document.addEventListener("visibilitychange", syncDayKey);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", syncDayKey);
+    };
+  }, []);
 
   useEffect(() => {
     async function load(silent = false) {
@@ -226,19 +240,21 @@ export default function PaymentsPage() {
     // Initial load
     load(false);
 
-    // Poll for updates instead of storage event (since we are using DB now)
-    const interval = setInterval(() => load(true), 30000); // Refresh every 30s
+    // Poll for updates instead of storage event (since we are using DB now), skipping background tabs
+    const interval = setInterval(() => {
+      if (!document.hidden && navigator.onLine) void load(true);
+    }, 30000); // Refresh every 30s
     return () => clearInterval(interval);
   }, [showLoading, hideLoading, sourceFilter]);
 
   const filteredData = useMemo(() => {
     let filtered = [...data];
 
-    // Apply date filter anchored to Africa/Accra authoritative time
-    const now = currentTime || new Date();
-    const todayDateKey = formatAccraDateKey(now);
-    const thisMonthKey = formatAccraMonthKey(now);
-    const startOfWeekDateKey = getStartOfWeekAccra(now);
+    // Apply date filter anchored to Africa/Accra calendar day (updated on day/minute change, never 1s ticks)
+    const anchorNoon = new Date(accraTodayKey + "T12:00:00Z");
+    const todayDateKey = accraTodayKey;
+    const thisMonthKey = accraTodayKey.slice(0, 7);
+    const startOfWeekDateKey = getStartOfWeekAccra(anchorNoon);
 
     filtered = filtered.filter((item) => {
       const itemDateKey = formatAccraDateKey(item.date);
@@ -248,10 +264,10 @@ export default function PaymentsPage() {
           return itemDateKey === todayDateKey;
         }
         case "week":
-          return itemDateKey >= startOfWeekDateKey || itemDate >= new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+          return itemDateKey >= startOfWeekDateKey || itemDate >= new Date(anchorNoon.getTime() - 7 * 24 * 60 * 60 * 1000);
         case "month": {
           const itemMonthKey = formatAccraMonthKey(item.date);
-          return itemMonthKey === thisMonthKey || itemDate >= new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+          return itemMonthKey === thisMonthKey || itemDate >= new Date(anchorNoon.getTime() - 30 * 24 * 60 * 60 * 1000);
         }
         default:
           return true;
@@ -277,7 +293,7 @@ export default function PaymentsPage() {
     }
 
     return filtered;
-  }, [data, dateFilter, paymentFilter, searchQuery, currentTime]);
+  }, [data, dateFilter, paymentFilter, searchQuery, accraTodayKey]);
 
   const paymentAnalytics = useMemo(() => {
     const totalRevenue = filteredData.reduce(
@@ -314,8 +330,7 @@ export default function PaymentsPage() {
 
     // Daily revenue trend (last 7 days): computed across the dataset strictly in Africa/Accra authoritative time
     const dailyRevenue: Record<string, number> = {};
-    const referenceDate = currentTime || new Date();
-    const todayKey = formatAccraDateKey(referenceDate);
+    const todayKey = accraTodayKey;
     const anchorNoon = new Date(todayKey + "T12:00:00Z");
 
     const last7Days = Array.from({ length: 7 }, (_, i) => {
@@ -354,7 +369,7 @@ export default function PaymentsPage() {
       paymentBreakdown,
       dailyRevenue,
     };
-  }, [data, filteredData, paymentFilter, searchQuery, currentTime]);
+  }, [data, filteredData, paymentFilter, searchQuery, accraTodayKey]);
 
   const getPaymentMethodIcon = (method: string) => {
     switch (method.toLowerCase()) {

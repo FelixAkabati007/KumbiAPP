@@ -90,6 +90,7 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
 const poolMax = Number(process.env.DB_POOL_MAX ?? (process.env.NODE_ENV === "production" ? 10 : 20));
 const idleTimeoutMillis = Number(process.env.DB_IDLE_TIMEOUT_MS ?? 10000);
 const connectionTimeoutMillis = Number(process.env.DB_CONNECTION_TIMEOUT_MS ?? 10000);
+const queryTimeoutMillis = Number(process.env.DB_QUERY_TIMEOUT_MS ?? 20000);
 
 // Configures Neon to use the 'ws' package for WebSocket connections in Node environments
 if (typeof WebSocket === "undefined") {
@@ -114,6 +115,7 @@ function getOrCreatePoolForUrl(connectionString: string): Pool {
     max: poolMax,
     idleTimeoutMillis,
     connectionTimeoutMillis,
+    query_timeout: queryTimeoutMillis,
   });
 
   if (poolInstance.listenerCount("error") === 0) {
@@ -213,7 +215,13 @@ export async function query<R extends QueryResultRow = QueryResultRow>(
 
       attempt++;
       const pgError = error as { code?: string; message?: string };
+      const upperSql = text.trim().replace(/^\/\*[\s\S]*?\*\/\s*/, "").toUpperCase();
+      const isReadOnlyQuery =
+        upperSql.startsWith("SELECT") ||
+        (upperSql.startsWith("WITH") &&
+          !/\b(INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|TRUNCATE)\b/.test(upperSql));
       const isRetryable =
+        isReadOnlyQuery &&
         !isDatabaseQuotaExceededError(error) &&
         (pgError.code === "57P01" ||
           pgError.code === "57P02" ||

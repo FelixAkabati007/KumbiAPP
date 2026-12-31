@@ -82,6 +82,7 @@ export async function runOperationalOutboxDrain(): Promise<OutboxDrainResult> {
 
     const results: Array<{ id: string; status: string }> = [];
     for (const event of claimed.rows) {
+      await client.query("SAVEPOINT sp_outbox_item");
       try {
         if (event.event_type === "hotel.checked_out") {
           const payload = event.payload as { roomId: string; reservationId: string; guestId: string; paid: number };
@@ -119,8 +120,10 @@ export async function runOperationalOutboxDrain(): Promise<OutboxDrainResult> {
           `UPDATE operational_outbox SET status = 'processed', processed_at = now(), last_error = NULL WHERE id = $1`,
           [event.id],
         );
+        await client.query("RELEASE SAVEPOINT sp_outbox_item");
         results.push({ id: String(event.id), status: "processed" });
       } catch (error) {
+        await client.query("ROLLBACK TO SAVEPOINT sp_outbox_item");
         await client.query(
           `UPDATE operational_outbox SET status = CASE WHEN attempts >= 5 THEN 'failed' ELSE 'pending' END, available_at = now() + interval '1 minute', last_error = $2 WHERE id = $1`,
           [event.id, error instanceof Error ? error.message : "Unknown outbox error"],

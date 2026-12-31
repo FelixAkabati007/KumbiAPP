@@ -273,6 +273,7 @@ CREATE TABLE IF NOT EXISTS signup_attempts (
 );
 CREATE INDEX IF NOT EXISTS idx_signup_attempts_ip ON signup_attempts(ip);
 CREATE INDEX IF NOT EXISTS idx_signup_attempts_email ON signup_attempts(email);
+CREATE INDEX IF NOT EXISTS idx_signup_attempts_created_at ON signup_attempts(created_at);
 -- 8. Audit Logs
 CREATE TABLE IF NOT EXISTS audit_logs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

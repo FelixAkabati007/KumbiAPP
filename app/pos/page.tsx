@@ -4,6 +4,22 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from "react"
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { PropertyClock, usePropertyTime } from "@/components/property-clock";
+
+const PosReceiptDateTimeRows = React.memo(function PosReceiptDateTimeRows() {
+  const { formattedDate, formattedTime } = usePropertyTime();
+  return (
+    <>
+      <div className="flex justify-between">
+        <span className="font-semibold">Date:</span>
+        <span>{formattedDate || new Date().toLocaleDateString()}</span>
+      </div>
+      <div className="flex justify-between">
+        <span className="font-semibold">Time:</span>
+        <span>{formattedTime || new Date().toLocaleTimeString()}</span>
+      </div>
+    </>
+  );
+});
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -108,7 +124,9 @@ function POSContent() {
   const { toast } = useToast();
   const { user, logout } = useAuth();
   const { settings } = useReceiptSettings();
-  const { lastEvent } = useRealtime();
+  const { connected: realtimeConnected, lastEvent } = useRealtime();
+  const realtimeConnectedRef = useRef(realtimeConnected);
+  realtimeConnectedRef.current = realtimeConnected;
   const [activeTab, setActiveTab] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -171,7 +189,6 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
   const [barcodeInput, setBarcodeInput] = useState("");
   const [orderNumber, setOrderNumber] = useState("");
   const [orderId, setOrderId] = useState("");
-  const [currentDate, setCurrentDate] = useState<Date | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
   const [shiftSummaryOpen, setShiftSummaryOpen] = useState(false);
   const [shiftSummaryLoading, setShiftSummaryLoading] = useState(false);
@@ -196,7 +213,6 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
       performedBy?: { id?: string; email?: string; name?: string };
     }>
   >([]);
-  const { formattedDate: propertyDate, formattedTime: propertyTime } = usePropertyTime();
   const paymentConfirmation = usePaymentCompletionConfirmation();
 
   const loadMyTables = useCallback(async () => {
@@ -297,33 +313,21 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
     }
   }, [toast, user?.email, user?.id]);
 
-  // Background menu stock refresh when returning to tab or periodic sync for roles without direct /api/inventory polling
+  // Background menu stock refresh when returning to tab or periodic fallback when SSE is disconnected
   useEffect(() => {
-    const refreshMenuStock = () => {
+    const refreshMenuStock = (isIntervalPoll = false) => {
       if (document.hidden || !navigator.onLine) return;
+      if (isIntervalPoll && realtimeConnectedRef.current) return;
       void getMenuItems().then((items) => {
         if (items.length > 0) setMenuItems(items);
       });
     };
-    const interval = setInterval(refreshMenuStock, 30000);
-    document.addEventListener("visibilitychange", refreshMenuStock);
+    const handleVisibility = () => refreshMenuStock(false);
+    const interval = setInterval(() => refreshMenuStock(true), 30000);
+    document.addEventListener("visibilitychange", handleVisibility);
     return () => {
       clearInterval(interval);
-      document.removeEventListener("visibilitychange", refreshMenuStock);
-    };
-  }, []);
-
-  useEffect(() => {
-    const updateClock = () => {
-      if (document.hidden) return;
-      setCurrentDate(new Date());
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 30000);
-    document.addEventListener("visibilitychange", updateClock);
-    return () => {
-      if (timer) clearInterval(timer);
-      document.removeEventListener("visibilitychange", updateClock);
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, []);
 
@@ -391,8 +395,9 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
     let cancelled = false;
     let inFlight = false;
     const controller = new AbortController();
-    const loadAvailability = async () => {
+    const loadAvailability = async (isIntervalPoll = false) => {
       if (cancelled || inFlight || document.hidden || !navigator.onLine) return;
+      if (isIntervalPoll && realtimeConnectedRef.current) return;
       inFlight = true;
       try {
         const response = await fetch("/api/inventory", { cache: "no-store", signal: controller.signal });
@@ -419,25 +424,38 @@ const ORDER_TYPES = ["dine-in", "takeout", "delivery"] as const;
         inFlight = false;
       }
     };
-    loadAvailability();
-    const interval = window.setInterval(loadAvailability, 30000);
-    document.addEventListener("visibilitychange", loadAvailability);
-    window.addEventListener("online", loadAvailability);
-    window.addEventListener("kumbi:offline-synced", loadAvailability);
-    window.addEventListener("kumbi:pos-inventory-refresh", loadAvailability);
+    const handleImmediateRefresh = () => {
+      void loadAvailability(false);
+    };
+    void loadAvailability(false);
+    const interval = window.setInterval(() => {
+      void loadAvailability(true);
+    }, 30000);
+    document.addEventListener("visibilitychange", handleImmediateRefresh);
+    window.addEventListener("online", handleImmediateRefresh);
+    window.addEventListener("kumbi:offline-synced", handleImmediateRefresh);
+    window.addEventListener("kumbi:pos-inventory-refresh", handleImmediateRefresh);
     return () => {
       cancelled = true;
       controller.abort();
       window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", loadAvailability);
-      window.removeEventListener("online", loadAvailability);
-      window.removeEventListener("kumbi:offline-synced", loadAvailability);
-      window.removeEventListener("kumbi:pos-inventory-refresh", loadAvailability);
+      document.removeEventListener("visibilitychange", handleImmediateRefresh);
+      window.removeEventListener("online", handleImmediateRefresh);
+      window.removeEventListener("kumbi:offline-synced", handleImmediateRefresh);
+      window.removeEventListener("kumbi:pos-inventory-refresh", handleImmediateRefresh);
     };
   }, [user]);
 
   // Reload menu items periodically or when triggered (via polling if needed)
   // We can add a refresh button or poll. For now, initial load is enough.
+
+  const cartQtyById = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const ci of currentOrder) {
+      map[ci.id] = (map[ci.id] ?? 0) + ci.quantity;
+    }
+    return map;
+  }, [currentOrder]);
 
   const filteredItems = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLowerCase();
@@ -1435,7 +1453,7 @@ ${levyRowsHtml(levyResult.breakdown, appSettings.system.taxConfiguration, subtot
                     {(() => {
                       const unitsLeft = getItemUnitsLeft(item);
                       const displayUnits = unitsLeft ?? 0;
-                      const inCart = currentOrder.find((ci) => ci.id === item.id)?.quantity ?? 0;
+                      const inCart = cartQtyById[item.id] ?? 0;
                       const remainingAfterCart = Math.max(0, displayUnits - inCart);
                       return (
                         <div
@@ -2032,18 +2050,7 @@ ${levyRowsHtml(levyResult.breakdown, appSettings.system.taxConfiguration, subtot
                         <span>{orderId}</span>
                       </div>
                     )}
-                    <div className="flex justify-between">
-                      <span className="font-semibold">Date:</span>
-                      <span>
-                        {propertyDate || (currentDate ? currentDate.toLocaleDateString() : "")}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="font-semibold">Time:</span>
-                      <span>
-                        {propertyTime || (currentDate ? currentDate.toLocaleTimeString() : "")}
-                      </span>
-                    </div>
+                    <PosReceiptDateTimeRows />
                     <div className="flex justify-between">
                       <span className="font-semibold">Type:</span>
                       <span>{orderType.toUpperCase()}</span>

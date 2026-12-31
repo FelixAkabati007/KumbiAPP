@@ -61,21 +61,24 @@ export async function GET() {
     ),
   ]);
 
-  return NextResponse.json({
-    role: session.role,
-    generatedAt: new Date().toISOString(),
-    metrics: {
-      pendingAttendance,
-      pendingRefunds,
-      pendingInventoryReviews: pendingTopUps + pendingVariances,
-      pendingTopUps,
-      pendingVariances,
-      openMaintenanceTickets,
-      submittedExpenses,
-      pendingEventRefunds,
-      unresolvedComplaints,
-      activeCheckedInGuests,
-      openTerminations,
+  return NextResponse.json(
+    {
+      role: session.role,
+      generatedAt: new Date().toISOString(),
+      metrics: {
+        pendingAttendance,
+        pendingRefunds,
+        pendingInventoryReviews: pendingTopUps + pendingVariances,
+        pendingTopUps,
+        pendingVariances,
+        openMaintenanceTickets,
+        submittedExpenses,
+        pendingEventRefunds,
+        unresolvedComplaints,
+        activeCheckedInGuests,
+        openTerminations,
+      },
     },
-  });
+    { headers: { "Cache-Control": "private, max-age=5, stale-while-revalidate=15" } },
+  );
 }

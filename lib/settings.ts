@@ -263,7 +263,7 @@ const defaultSettings: AppSettings = {
 export async function fetchPublicBrand(): Promise<Partial<AppSettings["account"]> | null> {
   if (typeof window === "undefined") return null;
   try {
-    const res = await fetch(`/api/public/brand?t=${Date.now()}`);
+    const res = await fetch("/api/public/brand");
     if (res.ok) {
       const brand = await res.json();
       if (brand && typeof brand === "object") {
@@ -291,28 +291,33 @@ export async function fetchPublicBrand(): Promise<Partial<AppSettings["account"]
   return null;
 }
 
-// Async function to fetch settings from API
+let pendingSettingsFetch: Promise<AppSettings> | null = null;
+
+// Async function to fetch settings from API (deduplicated across simultaneous mount callers)
 export async function fetchSettings(): Promise<AppSettings> {
   if (typeof window === "undefined") return defaultSettings;
-  try {
-    const res = await fetch("/api/v1/settings");
-    if (!res.ok) {
-      if (res.status === 404 || res.status === 401 || res.status === 403) {
-        // Fallback to public brand endpoint when unauthenticated (e.g. login, sign-up pages)
-        const publicBrand = await fetchPublicBrand();
-        const base = getSettings();
-        if (publicBrand) {
-          return {
-            ...base,
-            account: { ...base.account, ...publicBrand },
-          };
+  if (pendingSettingsFetch) return pendingSettingsFetch;
+
+  pendingSettingsFetch = (async () => {
+    try {
+      const res = await fetch("/api/v1/settings");
+      if (!res.ok) {
+        if (res.status === 404 || res.status === 401 || res.status === 403) {
+          // Fallback to public brand endpoint when unauthenticated (e.g. login, sign-up pages)
+          const publicBrand = await fetchPublicBrand();
+          const base = getSettings();
+          if (publicBrand) {
+            return {
+              ...base,
+              account: { ...base.account, ...publicBrand },
+            };
+          }
+          return base;
         }
-        return base;
+        throw new Error(`Failed to fetch settings: ${res.statusText}`);
       }
-      throw new Error(`Failed to fetch settings: ${res.statusText}`);
-    }
-    const data = await res.json();
-    if (Object.keys(data).length === 0) return getSettings();
+      const data = await res.json();
+      if (Object.keys(data).length === 0) return getSettings();
 
     // Cache updated brand logo in localStorage for instant cold-starts and cross-tab sync
     if (data.account?.logo && typeof window !== "undefined") {
@@ -367,7 +372,12 @@ export async function fetchSettings(): Promise<AppSettings> {
       };
     }
     return base;
+  } finally {
+    pendingSettingsFetch = null;
   }
+  })();
+
+  return pendingSettingsFetch;
 }
 
 // Kept for synchronous compatibility during migration, but prefers API if possible

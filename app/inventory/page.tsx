@@ -559,9 +559,20 @@ function InventoryContent() {
     });
   }, [activeTab, items, searchQuery]);
 
+  const [visibleInventoryLimit, setVisibleInventoryLimit] = useState(60);
+
   const groupedInventoryItems = useMemo(
     () => [...filteredItems].sort((a, b) => getStockGroup(a).localeCompare(getStockGroup(b)) || a.name.localeCompare(b.name)),
     [filteredItems]
+  );
+
+  useEffect(() => {
+    setVisibleInventoryLimit(60);
+  }, [activeTab, searchQuery]);
+
+  const visibleInventoryItems = useMemo(
+    () => groupedInventoryItems.slice(0, visibleInventoryLimit),
+    [groupedInventoryItems, visibleInventoryLimit],
   );
 
   const selectedCategory = ["ingredient", "beverage", "supply"].includes(activeTab) ? activeTab : null;
@@ -1588,9 +1599,9 @@ function InventoryContent() {
             <ScrollArea className="h-[min(62vh,42rem)] min-h-[20rem] sm:h-[calc(100vh-400px)]">
               <div className="p-3 pt-0 sm:p-6 sm:pt-0">
                 <div className="space-y-2">
-                  {groupedInventoryItems.map((item, index) => {
+                  {visibleInventoryItems.map((item, index) => {
                     const stockGroup = getStockGroup(item);
-                    const previousGroup = index > 0 ? getStockGroup(groupedInventoryItems[index - 1]) : null;
+                    const previousGroup = index > 0 ? getStockGroup(visibleInventoryItems[index - 1]) : null;
                     return (
                       <div key={item.id}>
                         {stockGroup !== previousGroup && (
@@ -1768,6 +1779,19 @@ function InventoryContent() {
                       </div>
                     );
                   })}
+
+                  {groupedInventoryItems.length > visibleInventoryLimit && (
+                    <div className="flex justify-center pt-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setVisibleInventoryLimit((prev) => prev + 60)}
+                      >
+                        Load More Items ({visibleInventoryItems.length} of {groupedInventoryItems.length})
+                      </Button>
+                    </div>
+                  )}
 
                   {groupedInventoryItems.length === 0 && (
                     <div className="text-center py-12 text-gray-500 dark:text-gray-400">

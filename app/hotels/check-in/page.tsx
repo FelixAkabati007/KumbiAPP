@@ -55,7 +55,7 @@ import { useAuth } from "@/components/auth-provider";
 import { hasPermission, type UserRole } from "@/lib/roles";
 import { RoleGuard } from "@/components/role-guard";
 import { LogoDisplay } from "@/components/logo-display";
-import { PropertyClock, usePropertyTime } from "@/components/property-clock";
+import { PropertyClock } from "@/components/property-clock";
 import { getShortStayAlertStatus, formatCountdown } from "@/lib/hotels/short-stay";
 import { playNotificationSound } from "@/lib/notifications";
 import { printHotelReceipt, type HotelReceiptItem } from "@/lib/hotel-receipt-print";
@@ -234,7 +234,18 @@ function CheckInPage() {
     string | null
   >(null);
   const { toast } = useToast();
-  const { currentTime: authoritativeTime } = usePropertyTime();
+  const [authoritativeTime, setAuthoritativeTime] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const tick = () => {
+      if (!document.hidden) setAuthoritativeTime(new Date());
+    };
+    const timer = setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, []);
   const shortStaySyncKeysRef = useRef<Set<string>>(new Set());
 
   // Room selection dialog state for check-in

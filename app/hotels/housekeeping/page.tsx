@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -29,7 +30,11 @@ import { LogoDisplay } from "@/components/logo-display";
 import { PropertyClock } from "@/components/property-clock";
 import { useAuth } from "@/components/auth-provider";
 import { LiveSyncToolbar, useHotelLiveSync } from "@/components/hotels/live-sync";
-import { HousekeepingSuppliesPanel } from "@/components/hotels/housekeeping-supplies-panel";
+
+const HousekeepingSuppliesPanel = dynamic(
+  () => import("@/components/hotels/housekeeping-supplies-panel").then((m) => m.HousekeepingSuppliesPanel),
+  { ssr: false },
+);
 
 interface HousekeepingTask {
   id: string;

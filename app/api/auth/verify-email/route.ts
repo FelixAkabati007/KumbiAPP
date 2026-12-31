@@ -40,6 +40,12 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
+    if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
+      return NextResponse.json(
+        { success: false, error: "Verification token has expired", code: "invalid_token" },
+        { status: 400 }
+      );
+    }
 
     const userRes = await query<{ id: string; email: string; role: string }>(
       `UPDATE users SET email_verified = TRUE WHERE email = $1 RETURNING id, email, role`,

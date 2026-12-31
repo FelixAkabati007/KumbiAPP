@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getSession, comparePassword } from "@/lib/auth";
 import { createDiscountApprovalToken, SUPERVISOR_DISCOUNT_ROLES } from "@/lib/pos-pricing";
+import { recordAndCheckLoginAttempt } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -45,12 +46,27 @@ export async function POST(req: Request) {
       );
     }
 
+    const clientIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+    const isRateLimited = await recordAndCheckLoginAttempt(
+      `verify-mgr:${credential.toLowerCase()}`,
+      clientIp,
+      10,
+      10
+    );
+    if (isRateLimited) {
+      return NextResponse.json(
+        { error: "Too many manager verification attempts. Please wait a few minutes." },
+        { status: 429 }
+      );
+    }
+
     // Lookup supervisory user (admin, manager, generalManager, or restaurantManager)
     const res = await query(
       `SELECT id, name, email, role, password_hash 
        FROM users 
        WHERE (LOWER(email) = LOWER($1) OR LOWER(name) = LOWER($1))
          AND role IN ('admin', 'manager', 'generalManager', 'restaurantManager')
+         AND COALESCE(is_active, true) = true
        LIMIT 1`,
       [credential]
     );

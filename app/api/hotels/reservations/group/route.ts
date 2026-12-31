@@ -45,8 +45,11 @@ export async function POST(request: NextRequest) {
     const serverGroupTotal = groupPricing.totalPayable;
 
     const result = await transaction(async (client) => {
-      const available = await client.query(`SELECT (SELECT COUNT(*) FROM rooms WHERE room_type_id = $3 AND is_active = true AND status = 'available') - (SELECT COUNT(*) FROM reservations WHERE room_type_id = $3 AND status IN ('confirmed', 'checked_in') AND check_in_date < $2 AND check_out_date > $1) AS available`, [checkInDate, checkOutDate, roomTypeId]);
-      if (Number(available.rows[0]?.available ?? 0) < count) throw new Error(`Only ${Math.max(0, Number(available.rows[0]?.available ?? 0))} rooms are available for these dates`);
+      await client.query(`SELECT id FROM room_types WHERE id = $1 FOR UPDATE`, [roomTypeId]);
+      const available = await client.query(`SELECT ((SELECT COUNT(*) FROM rooms WHERE room_type_id = $3 AND is_active = true AND LOWER(TRIM(COALESCE(status, ''))) NOT IN ('maintenance', 'out_of_order')) - (SELECT COUNT(*) FROM reservations WHERE room_type_id = $3 AND status IN ('confirmed', 'pending', 'checked_in') AND check_in_date < $2 AND check_out_date > $1)) AS available`, [checkInDate, checkOutDate, roomTypeId]);
+      if (Number(available.rows[0]?.available ?? 0) < count) {
+        throw Object.assign(new Error(`Only ${Math.max(0, Number(available.rows[0]?.available ?? 0))} rooms are available for these dates`), { status: 409 });
+      }
       await client.query(`SELECT pg_advisory_xact_lock(hashtext('kumbiapp-group-booking-number'))`);
       const ref = await client.query(`SELECT 'GRP' || TO_CHAR(CURRENT_DATE, 'YYYYMMDD') || LPAD((COUNT(*) + 1)::text, 4, '0') AS reference FROM booking_groups WHERE created_at::date = CURRENT_DATE`);
       const bookingReference = ref.rows[0].reference;
@@ -69,6 +72,12 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
+    if ((error as { status?: number })?.status === 409) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Insufficient room availability" },
+        { status: 409 }
+      );
+    }
     console.error("Error creating group reservation:", error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Failed to create group reservation" }, { status: 500 });
   }

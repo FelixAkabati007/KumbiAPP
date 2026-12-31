@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { putBlob } from "@/lib/blob-storage";
+import { requireRole } from "@/lib/api-auth";
 import sharp from "sharp";
 import { query } from "@/lib/db";
 
 export const runtime = "nodejs";
 
 const BLOB_PREFIX = "brand/favicons";
-const SUPPORTED_FORMATS = ["image/x-icon", "image/png", "image/svg+xml"];
+const SUPPORTED_FORMATS = ["image/x-icon", "image/vnd.microsoft.icon", "image/png"];
 const MIN_DIMENSIONS = 16;
 const MAX_DIMENSIONS = 512;
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB source limit; output is optimized below 512px
@@ -19,6 +20,9 @@ interface ValidationResult {
 
 export async function POST(request: NextRequest) {
   try {
+    const { error } = await requireRole("admin", "manager");
+    if (error) return error;
+
     const formData = await request.formData();
     const file = formData.get("favicon") as File;
 
@@ -78,8 +82,7 @@ async function validateFile(file: File): Promise<ValidationResult> {
     );
   }
 
-  // For non-SVG images, check dimensions using sharp
-  if (file.type !== "image/svg+xml") {
+    // Non-SVG check replaced by raster-only validation using sharp
     try {
       const buffer = Buffer.from(await file.arrayBuffer());
       const metadata = await sharp(buffer).metadata();
@@ -109,7 +112,6 @@ async function validateFile(file: File): Promise<ValidationResult> {
     } catch {
       errors.push("Could not process image file");
     }
-  }
 
   return {
     isValid: errors.length === 0,
@@ -135,15 +137,6 @@ async function processAndUploadFavicon(file: File) {
     });
     urls[`png${size}`] = blob.url;
     if (size === 32) urls.ico = blob.url;
-  }
-
-  if (file.type === "image/svg+xml") {
-    const svgBlob = await putBlob(`${BLOB_PREFIX}/favicon-${version}.svg`, buffer, {
-      access: "public",
-      contentType: "image/svg+xml",
-      addRandomSuffix: false,
-    });
-    urls.svg = svgBlob.url;
   }
 
   return urls;

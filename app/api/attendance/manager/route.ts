@@ -155,6 +155,27 @@ export async function GET() {
       if (entry.userId) scheduleByIdentity.set(entry.userId, entry.schedule);
     }
 
+    const fallbackScheduleByTarget = new Map<string, Promise<WorkforceSchedule | undefined>>();
+    const resolveFallbackScheduleCached = (
+      targetId: string,
+      staffRole?: string,
+      department?: string,
+    ) => {
+      const cacheKey = `${targetId}:${staffRole || ""}:${department || ""}`;
+      let pending = fallbackScheduleByTarget.get(cacheKey);
+      if (!pending) {
+        pending = resolveWorkforceSchedule(
+          targetId,
+          nowIso,
+          undefined,
+          staffRole,
+          department,
+        ).catch(() => undefined);
+        fallbackScheduleByTarget.set(cacheKey, pending);
+      }
+      return pending;
+    };
+
     const enrichedRecords = await Promise.all(
       recordsRes.rows.map(async (row) => {
         let schedule =
@@ -164,13 +185,11 @@ export async function GET() {
         if (!schedule) {
           const targetId = String(row.user_id || row.staff_id || "");
           if (targetId) {
-            schedule = await resolveWorkforceSchedule(
+            schedule = await resolveFallbackScheduleCached(
               targetId,
-              nowIso,
-              undefined,
               row.staff_role ? String(row.staff_role) : undefined,
               row.department ? String(row.department) : undefined,
-            ).catch(() => undefined);
+            );
           }
         }
 

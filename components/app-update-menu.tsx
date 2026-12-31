@@ -49,12 +49,11 @@ const fetcher = async (url: string): Promise<SoftwareUpdateResponse> => {
     typeof document !== "undefined"
       ? document.documentElement.dataset.appBuild || ""
       : "";
-  const endpoint = `${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}${
-    currentBuild ? `&build=${encodeURIComponent(currentBuild)}` : ""
-  }`;
+  const endpoint = currentBuild
+    ? `${url}${url.includes("?") ? "&" : "?"}build=${encodeURIComponent(currentBuild)}`
+    : url;
 
   const res = await fetch(endpoint, {
-    cache: "no-store",
     credentials: "same-origin",
   });
 
@@ -101,15 +100,16 @@ export function AppUpdateMenu({
   const [isReleaseDialogOpen, setIsReleaseDialogOpen] = useState(false);
   const [isJustUpdatedState, setIsJustUpdatedState] = useState(false);
 
-  // Real-time synchronization via SWR: polls every 15s, revalidates on window focus & reconnect
+  // Real-time synchronization via SWR: polls every 5m when visible; instant updates arrive via useSystemSync & BroadcastChannel
   const { data, error, isValidating, mutate } = useSWR<SoftwareUpdateResponse>(
     "/api/release",
     fetcher,
     {
-      refreshInterval: 15000,
+      refreshInterval: 300_000,
+      refreshWhenHidden: false,
       revalidateOnFocus: true,
       revalidateOnReconnect: true,
-      dedupingInterval: 3000,
+      dedupingInterval: 10_000,
       errorRetryCount: 3,
       errorRetryInterval: 5000,
     }
