@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { requireSession } from "@/lib/api-auth";
+import { canAccessApiRoute } from "@/lib/roles";
 import { logAudit } from "@/lib/audit";
 import { updateSystemState } from "@/lib/system-sync";
 import { publishRealtime } from "@/lib/realtime";
@@ -25,6 +27,12 @@ async function ensureCategory(slug: string): Promise<string> {
 
 export async function GET() {
   try {
+    const { session, error } = await requireSession();
+    if (error) return error;
+    if (!canAccessApiRoute(session.role, "/api/menu")) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const res = await query<{
       id: string;
       name: string;

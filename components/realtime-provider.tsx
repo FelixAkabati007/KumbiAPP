@@ -30,7 +30,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let source: EventSource | null = null;
-    let fallback: ReturnType<typeof setInterval> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
     let reconnectDelay = 3000;
@@ -38,7 +37,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       if (stopped || document.hidden || !navigator.onLine) return;
       source?.close();
       source = new EventSource("/api/realtime");
-      source.onopen = () => { setConnected(true); reconnectDelay = 3000; if (fallback) { clearInterval(fallback); fallback = null; } };
+      source.onopen = () => { setConnected(true); reconnectDelay = 3000; };
       const handleEvent = (message: MessageEvent<string>) => {
         if (document.hidden) return;
         try {
@@ -54,7 +53,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       source.onerror = () => {
         setConnected(false);
         source?.close();
-        if (!fallback) fallback = setInterval(() => { if (!document.hidden && navigator.onLine) router.refresh(); }, 60_000);
         if (!stopped && !reconnectTimer) {
           reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, reconnectDelay);
           reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
@@ -74,7 +72,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     return () => {
       stopped = true;
       source?.close();
-      if (fallback) clearInterval(fallback);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
       document.removeEventListener("visibilitychange", handleVisibilityChange);

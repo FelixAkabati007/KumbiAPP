@@ -7,6 +7,6 @@ describe("short-stay checkout SQL parameter typing", () => {
     const source = readFileSync(join(process.cwd(), "lib/services/hotel-folio.ts"), "utf8");
     expect(source).toContain("'system', $5::text || ':short-stay:' || block_number");
     expect(source).toContain("existing.source_id = $5::text || ':short-stay:' || block_number");
-    expect(source).toContain("[reservationId, folio.rows[0].id, stay.room_rate, billableBlocks, reservationId]");
+    expect(source).toContain("[reservationId, folio.rows[0].id, taxedBlockTotal, billableBlocks, reservationId]");
   });
 });

@@ -33,19 +33,40 @@ export function useHotelLiveSync(onChange: () => Promise<void> | void) {
     let source: EventSource | null = null;
     let retry = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
     const connect = () => {
+      if (stopped || document.hidden || !navigator.onLine) return;
+      source?.close();
       source = new EventSource("/api/hotels/events");
       source.addEventListener("connected", () => { retry = 0; setConnected(true); });
       source.addEventListener("ready", () => setConnected(true));
       source.addEventListener("change", () => { scheduleRefresh(); window.dispatchEvent(new Event("hotelDataUpdated")); });
       source.addEventListener("error", () => {
         setConnected(false); source?.close();
-        const delay = Math.min(30000, 1000 * 2 ** retry++);
-        timer = setTimeout(connect, delay);
+        if (!stopped && !document.hidden) {
+          const delay = Math.min(30000, 1000 * 2 ** retry++);
+          timer = setTimeout(connect, delay);
+        }
       });
     };
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (timer) { clearTimeout(timer); timer = undefined; }
+        source?.close();
+        setConnected(false);
+      } else {
+        retry = 0;
+        connect();
+      }
+    };
     connect();
-    return () => { if (timer) clearTimeout(timer); source?.close(); };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      source?.close();
+    };
   }, [scheduleRefresh]);
 
   useEffect(() => () => {

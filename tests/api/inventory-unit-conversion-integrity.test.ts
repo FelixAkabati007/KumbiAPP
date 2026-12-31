@@ -448,6 +448,6 @@ describe("Inventory Unit Conversion Integrity", () => {
     expect(inventoryPage).toContain('href="/menu"');
     expect(inventoryPage).toContain("Menu Management");
     expect(menuPage).toContain('href="/inventory"');
-    expect(menuPage).toContain("Inventory Management");
+    expect(menuPage).toContain(">Inventory<");
   });
 });

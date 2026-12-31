@@ -48,6 +48,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isDatabaseReady] = useState(true);
   const authRequestRef = React.useRef<Promise<void> | null>(null);
+  const hasVerifiedSessionRef = React.useRef(false);
+  const userIdRef = React.useRef<string | null>(null);
+  userIdRef.current = user?.id ?? null;
 
   const checkAuth = useCallback(async () => {
     if (authRequestRef.current) return authRequestRef.current;
@@ -57,12 +60,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (res.ok) {
           const data = await res.json();
           setUser(data.user);
+          hasVerifiedSessionRef.current = Boolean(data.user);
           if (data.user) {
             setOfflineCachedUser(data.user);
           }
         } else {
           // If explicit unauthorized (401/403), invalidate cached session
           if (res.status === 401 || res.status === 403) {
+            hasVerifiedSessionRef.current = false;
             clearOfflineCachedUser();
             setUser(null);
           } else {
@@ -70,6 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const cached = getOfflineCachedUser();
             if (cached) {
               setUser(cached);
+              hasVerifiedSessionRef.current = true;
             } else {
               setUser(null);
             }
@@ -108,7 +114,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isPublicUnauthenticatedPath(pathname)) {
+      hasVerifiedSessionRef.current = false;
       setUser(null);
+      setIsLoading(false);
+      return;
+    }
+
+    // Once authenticated & verified in this client session, avoid re-fetching
+    // /api/auth/me and flashing loading states on every route transition.
+    if (hasVerifiedSessionRef.current && userIdRef.current) {
       setIsLoading(false);
       return;
     }
@@ -141,6 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.success) {
           setUser(data.user);
+          hasVerifiedSessionRef.current = Boolean(data.user);
           if (data.user) {
             setOfflineCachedUser(data.user);
           }
@@ -209,6 +224,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.error("Logout failed:", error);
     } finally {
       clearOfflineCachedUser();
+      hasVerifiedSessionRef.current = false;
       setUser(null);
       setIsLoading(false);
     }

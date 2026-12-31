@@ -43,8 +43,8 @@ export async function GET(request: Request) {
           else if (token !== previousToken) { previousToken = token; send("change", { token }); }
         } catch { send("error", { message: "Live hotel sync temporarily unavailable" }); }
       };
-      const interval = setInterval(poll, 1000);
-      send("connected", { intervalMs: 1000 });
+      const interval = setInterval(poll, 10_000);
+      send("connected", { intervalMs: 10_000 });
       await poll();
       const heartbeat = setInterval(() => send("heartbeat", { at: Date.now() }), 15000);
       request.signal.addEventListener("abort", () => clearInterval(heartbeat));

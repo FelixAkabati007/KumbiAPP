@@ -14,7 +14,7 @@ describe("reservation navbar Check-In / Check-Out shortcut & handoff", () => {
       "utf8",
     );
 
-    expect(reservationsSource).toContain("Check-In / Check-Out");
+    expect(reservationsSource).toContain("Check-In / Out");
     expect(reservationsSource).toContain('"/hotels/check-in"');
     expect(reservationsSource).toContain('hasPermission(user.role as UserRole, "checkIn")');
     expect(reservationsSource).toContain('hasPermission(user.role as UserRole, "checkOut")');

@@ -352,8 +352,10 @@ describe("Event Cancellation, Linked Refunds, Finance Integrity & Documents", ()
     expect(pnlRoute).toContain("NOT IN ('event_booking', 'event_booking_void', 'hotel_folio')");
 
     const salesRoute = readFileSync(join(process.cwd(), "app/api/reports/sales/route.ts"), "utf8");
-    expect(salesRoute).toContain("NOT IN ('event_booking', 'event_booking_void')");
-    expect(salesRoute).not.toContain("FROM hotel_receipts WHERE receipt_type = 'event_booking'");
+    const salesQueryLib = readFileSync(join(process.cwd(), "lib/server/sales-report-query.ts"), "utf8");
+    expect(salesRoute).toContain("fetchCanonicalSalesRows");
+    expect(salesQueryLib).toContain("NOT IN ('event_booking', 'event_booking_void'");
+    expect(salesQueryLib).not.toContain("FROM hotel_receipts WHERE receipt_type = 'event_booking'");
 
     const reverseRoute = readFileSync(join(process.cwd(), "app/api/events/[id]/payments/reverse/route.ts"), "utf8");
     expect(reverseRoute).toContain("('event_payment', 'event_refund', 'event_payment_reversal')");

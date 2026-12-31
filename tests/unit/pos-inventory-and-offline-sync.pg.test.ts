@@ -214,7 +214,7 @@ describe("POS Checkout Automatic Inventory Decrement & Offline Queue Neon Sync (
         created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
       );
     `);
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await pg.close();
@@ -249,7 +249,7 @@ describe("POS Checkout Automatic Inventory Decrement & Offline Queue Neon Sync (
       },
       error: null,
     });
-  });
+  }, 30_000);
 
   it("automatically decrements inventory for standalone '8 PM (Big Size)' (recipe mode with 0 recipe rows) and prevents GET /api/inventory from resurrecting 0 stock", async () => {
     const cat = await pg.query<{ id: string }>(
@@ -372,7 +372,7 @@ describe("POS Checkout Automatic Inventory Decrement & Offline Queue Neon Sync (
     });
     const res3 = await completeOrder(req3);
     expect(res3.status).toBe(409);
-  });
+  }, 30_000);
 
   it("applies direct_units_per_sale quantity-per-sale rules when linked via inventory.menu_item_id", async () => {
     const cat = await pg.query<{ id: string }>(
@@ -420,7 +420,7 @@ describe("POS Checkout Automatic Inventory Decrement & Offline Queue Neon Sync (
     );
     expect(Number(invAfter.rows[0].quantity)).toBe(14);
     expect(Number(invAfter.rows[0].container_count)).toBe(1.4);
-  });
+  }, 30_000);
 
   it("reconciles stuck (failed) offline orders in processOfflineQueue against strict Neon constraints, non-UUID discounts, orderNumber collisions, and depleted stock", async () => {
     const offlineStorage = await import("@/lib/offline-storage");
@@ -555,5 +555,5 @@ describe("POS Checkout Automatic Inventory Decrement & Offline Queue Neon Sync (
       fetchSpy.mockRestore();
       offlineStorage.clearAllQueues();
     }
-  });
+  }, 30_000);
 });

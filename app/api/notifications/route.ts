@@ -15,46 +15,57 @@ import { propertyDayExpression } from "@/lib/operational-day";
 
 export const dynamic = "force-dynamic";
 
+const MAINTENANCE_INTERVAL_MS = 180_000;
+let lastMaintenanceAt = 0;
+
 export async function GET() {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const canonicalNow = await getCanonicalTransactionTimestamp();
-
-  await Promise.all([
-    ensureNotificationsSchema(),
-    ensureTopUpReviewSchema(),
-    maybeDispatchDueWorkforceReminders(canonicalNow),
-  ]);
+  await ensureNotificationsSchema();
   const candidateIds = await resolveNotificationRecipientIds(session);
 
-  await query(
-    `INSERT INTO notification_logs (notification_id, recipient_user_id, title, message, type, created_at, opened_at, archived_at, archived_reason)
-     SELECT id, recipient_user_id, title, message, type, created_at, opened_at, CURRENT_TIMESTAMP,
-       CASE WHEN type = 'shift_reminder' THEN 'shift_day_ended' ELSE 'opened_notification_expired' END
-     FROM notifications n
-     WHERE n.recipient_user_id::text = ANY($1::text[])
-       AND n.archived_at IS NULL
-       AND (
-         (n.expires_at IS NOT NULL AND n.expires_at <= CURRENT_TIMESTAMP)
-         OR (n.type = 'shift_reminder' AND ${propertyDayExpression("n.created_at")} < ${propertyDayExpression("$2::timestamptz")})
-       )
-       AND NOT EXISTS (SELECT 1 FROM notification_logs l WHERE l.notification_id = n.id)`,
-    [candidateIds, canonicalNow],
-  ).catch(() => null);
+  const nowMs = Date.now();
+  const shouldRunMaintenance =
+    process.env.NODE_ENV === "test" || nowMs - lastMaintenanceAt >= MAINTENANCE_INTERVAL_MS;
 
-  await query(
-    `UPDATE notifications
-     SET archived_at = CURRENT_TIMESTAMP,
-         archived_reason = CASE WHEN type = 'shift_reminder' THEN 'shift_day_ended' ELSE 'opened_notification_expired' END
-     WHERE recipient_user_id::text = ANY($1::text[])
-       AND archived_at IS NULL
-       AND (
-         (expires_at IS NOT NULL AND expires_at <= CURRENT_TIMESTAMP)
-         OR (type = 'shift_reminder' AND ${propertyDayExpression("created_at")} < ${propertyDayExpression("$2::timestamptz")})
-       )`,
-    [candidateIds, canonicalNow],
-  ).catch(() => null);
+  if (shouldRunMaintenance) {
+    lastMaintenanceAt = nowMs;
+    const canonicalNow = await getCanonicalTransactionTimestamp();
+
+    await Promise.all([
+      ensureTopUpReviewSchema(),
+      maybeDispatchDueWorkforceReminders(canonicalNow),
+    ]);
+
+    await query(
+      `INSERT INTO notification_logs (notification_id, recipient_user_id, title, message, type, created_at, opened_at, archived_at, archived_reason)
+       SELECT id, recipient_user_id, title, message, type, created_at, opened_at, CURRENT_TIMESTAMP,
+         CASE WHEN type = 'shift_reminder' THEN 'shift_day_ended' ELSE 'opened_notification_expired' END
+       FROM notifications n
+       WHERE n.recipient_user_id::text = ANY($1::text[])
+         AND n.archived_at IS NULL
+         AND (
+           (n.expires_at IS NOT NULL AND n.expires_at <= CURRENT_TIMESTAMP)
+           OR (n.type = 'shift_reminder' AND ${propertyDayExpression("n.created_at")} < ${propertyDayExpression("$2::timestamptz")})
+         )
+         AND NOT EXISTS (SELECT 1 FROM notification_logs l WHERE l.notification_id = n.id)`,
+      [candidateIds, canonicalNow],
+    ).catch(() => null);
+
+    await query(
+      `UPDATE notifications
+       SET archived_at = CURRENT_TIMESTAMP,
+           archived_reason = CASE WHEN type = 'shift_reminder' THEN 'shift_day_ended' ELSE 'opened_notification_expired' END
+       WHERE recipient_user_id::text = ANY($1::text[])
+         AND archived_at IS NULL
+         AND (
+           (expires_at IS NOT NULL AND expires_at <= CURRENT_TIMESTAMP)
+           OR (type = 'shift_reminder' AND ${propertyDayExpression("created_at")} < ${propertyDayExpression("$2::timestamptz")})
+         )`,
+      [candidateIds, canonicalNow],
+    ).catch(() => null);
+  }
 
   const result = await query<NotificationListRow>(
     `SELECT id::text AS id, recipient_user_id::text AS recipient_user_id, title, message, type, read_at, opened_at, created_at, metadata

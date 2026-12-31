@@ -87,9 +87,9 @@ export function isDatabaseUnavailableError(error: unknown): boolean {
   );
 }
 
-const poolMax = Number(process.env.DB_POOL_MAX ?? (process.env.NODE_ENV === "production" ? 5 : 20));
+const poolMax = Number(process.env.DB_POOL_MAX ?? (process.env.NODE_ENV === "production" ? 10 : 20));
 const idleTimeoutMillis = Number(process.env.DB_IDLE_TIMEOUT_MS ?? 10000);
-const connectionTimeoutMillis = Number(process.env.DB_CONNECTION_TIMEOUT_MS ?? 5000);
+const connectionTimeoutMillis = Number(process.env.DB_CONNECTION_TIMEOUT_MS ?? 10000);
 
 // Configures Neon to use the 'ws' package for WebSocket connections in Node environments
 if (typeof WebSocket === "undefined") {

@@ -118,6 +118,17 @@ describe("security, boundary, and backend recommendation fixes", () => {
       params: Promise.resolve({ id: "m1" }),
     });
     expect(menuRes.status).toBe(401);
+
+    const { GET: getMenuList } = await import("@/app/api/menu/route");
+    const menuListUnauth = await getMenuList();
+    expect(menuListUnauth.status).toBe(401);
+
+    mockRequireSession.mockResolvedValueOnce({
+      session: { id: "u-hk", role: "housekeeping" },
+      error: null,
+    });
+    const menuListForbidden = await getMenuList();
+    expect(menuListForbidden.status).toBe(403);
   });
 
   it("blocks hardcoded default password override when DB user exists or is deactivated", async () => {

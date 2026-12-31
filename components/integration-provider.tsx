@@ -43,8 +43,19 @@ export function IntegrationProvider({
   const userId = auth?.user?.id ?? null;
   const userRole = auth?.user?.role as UserRole | undefined;
   const rolePerms = userRole ? rolePermissions[userRole] : undefined;
-  const enableRefunds = Boolean(rolePerms?.refunds);
-  const enableHardware = Boolean(rolePerms?.pos || rolePerms?.receipt || rolePerms?.system);
+  const isHardwareRoute =
+    pathname === "/pos" ||
+    pathname === "/receipt" ||
+    pathname === "/system" ||
+    pathname === "/settings" ||
+    pathname.startsWith("/orders");
+  const isRefundRoute =
+    pathname === "/refunds" ||
+    pathname === "/pos" ||
+    pathname === "/system";
+  const enableRefunds = Boolean(rolePerms?.refunds) && isRefundRoute;
+  const enableHardware =
+    Boolean(rolePerms?.pos || rolePerms?.receipt || rolePerms?.system) && isHardwareRoute;
   const [isInitialized, setIsInitialized] = useState(false);
   const [systemStatus, setSystemStatus] = useState<SystemStatus | null>(null);
   const [events, setEvents] = useState<IntegrationEvent[]>([]);

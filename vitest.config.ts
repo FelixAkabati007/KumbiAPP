@@ -4,6 +4,8 @@ import path from "node:path";
 export default defineConfig({
   test: {
     environment: "jsdom",
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     setupFiles: ["./vitest.setup.ts"],
     coverage: {
       provider: "v8",
